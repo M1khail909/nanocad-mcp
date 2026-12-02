@@ -2,6 +2,14 @@
 
 [Documentation](docs/en/index.md)
 
+## Build 464
+
+- Added distance-along-curve measurements for open lines, arcs and polylines. Results include station coordinates and local tangent directions.
+- Added ordering of selected curves into an outer hatch boundary and its holes. Associative hatch edits retain dimension links on surviving curves and identify dimensions attached to a curve that would leave the fill.
+- Added edge queries on direct solid faces for chamfers and fillets. Planar section measurements now accept several directed segments and report material, void and boundary intervals for each.
+- Added parameter tracing through dependent variables and part features. Drawing views can be filtered by source body to identify views and their dimension anchors on a sheet.
+- Added on-demand result schemas and mode-specific geometry help. Updated the instructions for saving an open DWG.
+
 ## Build 463
 
 - Added dependency inspection for drawing curves and block insertions. Curves report associated hatch loops, dimension attachment points and restrictions on moving diameter labels. Block insertions report other references to the same definition.
