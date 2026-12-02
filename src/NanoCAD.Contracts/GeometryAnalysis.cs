@@ -8,6 +8,7 @@ public sealed record GeometryAnalysisArguments(Arguments Read, string Mode, doub
     public SolidMeasurement409? SolidMeasurement { get; init; }
     public SolidSectionRequest? Section { get; init; }
     public CurveStations? Stations { get; init; }
+    public bool PrepareHatchBoundary { get; init; }
     public string? GuideHandle { get; init; }
     public string[]? GuideHandles { get; init; }
 }
@@ -37,7 +38,9 @@ public static class GeometryAnalysisValidation
         foreach (var p in input.EnumerateObject())
         {
             if (!names.Add(p.Name)) throw new DomainException("INVALID_ARGUMENT", "Duplicate argument: " + p.Name);
-            if (p.Name is not ("mode" or "point" or "workplane")) read.Add(p.Name, p.Value);
+            if (p.Name is not ("mode" or "point" or "workplane") &&
+                !(p.Name == "consumer" && input.TryGetProperty("mode", out var contourMode) && contourMode.ValueKind == JsonValueKind.String && contourMode.GetString() == SelectedContours.Mode))
+                read.Add(p.Name, p.Value);
         }
         var args = Validation.Parse("inspect_objects", Wire.Element(read));
         if (args.BridgeId == null || args.ExpectedRevision == null)
@@ -45,10 +48,14 @@ public static class GeometryAnalysisValidation
         if (input.TryGetProperty("mode", out var selected) && selected.ValueKind == JsonValueKind.String && selected.GetString() == SelectedContours.Mode)
         {
             if (args.DocumentId == null || args.Handles is not { Length: > 0 } || names.Except(
-                ["bridge_instance_id", "document_id", "expected_revision", "mode", "handles", "workplane"]).Any())
-                throw new DomainException("INVALID_ARGUMENT", "selected_contours requires current handles, bridge, document and expected revision, plus an optional workplane.");
+                ["bridge_instance_id", "document_id", "expected_revision", "mode", "handles", "workplane", "consumer"]).Any())
+                throw new DomainException("INVALID_ARGUMENT", "selected_contours requires current handles, bridge, document and expected revision. Optional fields are workplane and consumer.");
+            bool prepareHatch = input.TryGetProperty("consumer", out var consumer);
+            if (prepareHatch && (consumer.ValueKind != JsonValueKind.String || consumer.GetString() != "hatch"))
+                throw new DomainException("INVALID_ARGUMENT", "The supported selected_contours consumer is hatch.");
             return new(args, SelectedContours.Mode, null, input.TryGetProperty("workplane", out var selectedFrame)
-                ? DrawingWorkplane.Parse(selectedFrame) : DrawingWorkplane.XY);
+                ? DrawingWorkplane.Parse(selectedFrame) : DrawingWorkplane.XY)
+            { PrepareHatchBoundary = prepareHatch };
         }
         if (input.TryGetProperty("mode", out var solidMode) && solidMode.ValueKind == JsonValueKind.String && SolidGeometryAnalysisValidation.Handles(solidMode.GetString()))
             return SolidGeometryAnalysisValidation.Parse(args, solidMode.GetString()!, input);

@@ -115,6 +115,7 @@ public sealed record Arguments(string? BridgeId, string? DocumentId, string? Exp
     public bool IncludeGeometrySources { get; init; }
     public int? GeometrySourceMarker { get; init; }
     public MarkerDimensionPage? MarkerDimensions { get; init; }
+    public string? DrawingViewSourceBody { get; init; }
     public string[]? SketchConstraintParameterIds { get; init; }
     public bool MeasureSmooth { get; init; }
     public SketchConstraintSpec[]? ProposedConstraints { get; init; }
@@ -130,6 +131,7 @@ public sealed record Arguments(string? BridgeId, string? DocumentId, string? Exp
     public string? HistoryFocus { get; init; }
     public bool IncludeDownstreamHistory { get; init; }
     public string? VariableFeatureId { get; init; }
+    public string? ImpactVariableId { get; init; }
     public QueryBlock407? QueryBlock { get; init; }
     public string[]? DetailSections { get; init; }
     public bool EraseAssessment { get; init; }

@@ -14,7 +14,8 @@ public static class SelectedContours
 
     // A proximity chain A~B~C is ambiguous when A and C differ by more than the tolerance.
     // Each vertex keeps all actual endpoints; no coordinates are snapped or averaged.
-    public static Selection Build(IEnumerable<Source> selection, double tolerance, Action check)
+    public static Selection Build(IEnumerable<Source> selection, double tolerance, Action check) => Build(selection, tolerance, check, true);
+    public static Selection Build(IEnumerable<Source> selection, double tolerance, Action check, bool includeNearestGaps)
     {
         var sources = selection.OrderBy(s => s.Handle, StringComparer.Ordinal).ToArray();
         var ends = sources.Where(s => !s.Closed)
@@ -88,6 +89,7 @@ public static class SelectedContours
             }
             components.Add(new(status, sorted, order?.ToArray(), junctions));
         }
+        if (!includeNearestGaps) return new(components.ToArray(), []);
         var loose = nodes.Where(n => n.ends.Length == 1).Select(n => n.ends[0]).ToArray();
         var gaps = new List<Gap>();
         var distances = new double[loose.Length];

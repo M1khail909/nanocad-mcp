@@ -23,6 +23,14 @@ internal static class GeometryAnalysisTests
         await test("selected contours retain reversed source handles, nearest gaps, junctions and ambiguous endpoint clusters", () =>
         {
             var input = Input(SelectedContours.Mode, "DA", "FA");
+            var hatch = new Dictionary<string, object>(input) { ["consumer"] = "hatch" };
+            if (!GeometryAnalysisValidation.Parse(Wire.Element(hatch)).PrepareHatchBoundary || GeometryAnalysisValidation.Parse(Wire.Element(input)).PrepareHatchBoundary)
+                throw new Exception("Hatch boundary preparation must be explicit.");
+            hatch["consumer"] = "region";
+            Reject(hatch);
+            hatch["mode"] = "metrics";
+            hatch["consumer"] = "hatch";
+            Reject(hatch);
             if (GeometryAnalysisValidation.Parse(Wire.Element(input)).Workplane != DrawingWorkplane.XY) throw new Exception("Default contour plane missing.");
             input["point"] = new[] { 0, 0, 0 }; Reject(input);
             SelectedContours.Source Edge(string h, double x, double y, double xx, double yy) => new(h, new(x, y), new(xx, yy), false);
@@ -85,7 +93,21 @@ internal static class GeometryAnalysisTests
             if (GeometryAnalysisValidation.Parse(Wire.Element(input)).Section!.Segment![0] != new Point2(4, 2)) throw new Exception("Segment order was lost.");
             input["segment"] = new[] { pair[0], pair[0] };
             Reject(input);
+            input["segment"] = pair;
+            input["segments"] = new[] { pair, pair.Reverse().ToArray() };
+            Reject(input);
+            input.Remove("segment");
+            var batch = GeometryAnalysisValidation.Parse(Wire.Element(input)).Section!;
+            if (batch.Segment != null || batch.Segments?.Length != 2 || batch.Segments[1][0] != new Point2(4, 2))
+                throw new Exception("Directed segments lost their original order or form.");
             input["mode"] = SolidSectionAnalysis.Section;
+            Reject(input);
+            input["mode"] = SolidSectionAnalysis.Intervals;
+            input["segments"] = Array.Empty<object>();
+            Reject(input);
+            input["segments"] = new[] { pair, new[] { pair[0], pair[0] } };
+            Reject(input);
+            input.Remove("segments");
             Reject(input);
             return Task.CompletedTask;
         });

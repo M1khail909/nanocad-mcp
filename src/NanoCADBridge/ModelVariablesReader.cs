@@ -18,11 +18,11 @@ internal static class ModelVariablesReader
         if (id.IsErased || id.IsEffectivelyErased) throw new DomainException("OBJECT_ERASED", "The variable source body was erased.");
         if (transaction.GetObject(id, OpenMode.ForRead) is not Entity entity || entity.OwnerId != modelId)
             throw new DomainException("OUT_OF_SCOPE", "Variable source must be a top-level Model Space body.");
-        return ReadMultiCad(state, bits, new EntityRef(instance, state.Id, args.Handles[0]), cancellationToken, cancel, args.VariableFeatureId);
+        return ReadMultiCad(state, bits, new EntityRef(instance, state.Id, args.Handles[0]), cancellationToken, cancel, args.VariableFeatureId, args.ImpactVariableId);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static object ReadMultiCad(DocumentState state, long handle, EntityRef source, CancellationToken cancellationToken, Action? cancel, string? featureId)
+    private static object ReadMultiCad(DocumentState state, long handle, EntityRef source, CancellationToken cancellationToken, Action? cancel, string? featureId, string? variableId)
     {
         void Budget()
         {
@@ -46,6 +46,8 @@ internal static class ModelVariablesReader
         if (ids == null) throw new DomainException("VARIABLES_UNAVAILABLE", "The SDK did not return a variable inventory; no empty-inventory claim is made.");
         HashSet<Multicad.McObjectId>? relevant = null;
         var unknownConsumers = new List<string>();
+        var impact = variableId == null ? null : new ModelVariableImpact(variableId, ids, body,
+            manager.GetDependentOnVariables, manager.GetDependentOn3dObjects, Budget);
         if (featureId != null)
         {
             var members = ModelInventoryBudget.History(body, Budget);
@@ -89,6 +91,8 @@ internal static class ModelVariablesReader
         {
             Budget();
             if (relevant != null && !relevant.Contains(id)) continue;
+            ModelVariableImpact.Links? traced = null;
+            if (impact != null && !impact.Reached.TryGetValue(id, out traced)) continue;
             var info = manager.GetVariableInfo(id);
             if (info == null) throw new DomainException("VARIABLES_UNAVAILABLE", "Variable metadata is unavailable.");
             bool available = manager.GetVariableValue(id, out double value);
@@ -169,13 +173,13 @@ internal static class ModelVariablesReader
                 constraint_id = dimension?.ConstraintId,
                 control_kind = dimension?.Kind ?? typed?.Role,
                 native_control = typed?.Role == ModelHoleNativeControl.Role && nativeHoleBindings.TryGetValue(id, out var nativeHole) ? ModelHoleNativeControl.Observation(nativeHole) : null,
-                downstream_variables = References(manager.GetDependentOnVariables(id)),
-                downstream_objects = References(manager.GetDependentOn3dObjects(id))
+                downstream_variables = References(traced == null ? manager.GetDependentOnVariables(id) : traced.Variables),
+                downstream_objects = References(traced == null ? manager.GetDependentOn3dObjects(id) : traced.Objects)
             };
             bytes.Add(observed); variables.Add(observed);
         }
         Budget();
-        return new
+        var result = new
         {
             network = "MCS",
             identity_scope = "bridge_document_revision",
@@ -188,5 +192,9 @@ internal static class ModelVariablesReader
             variables,
             parameter_binding_notes = bindingNotes
         };
+        if (impact == null) return result;
+        var focused = System.Text.Json.JsonSerializer.SerializeToNode(result, Wire.Json)!.AsObject();
+        focused["parameter_impact"] = System.Text.Json.JsonSerializer.SerializeToNode(impact.Result, Wire.Json);
+        return focused;
     }
 }

@@ -34,6 +34,7 @@ If the family is unclear, get_guidance(topic="commands") and its optional sectio
 | Choose creation or an existing-object editor | topic="operation", operation="create_entities" or "modify_entities", without variant, gives selection advice and the branch index |
 | Locate a field in a tool response | topic="result_schema", operation=tool name; for a geometry measurement add its mode as variant, or use `brep.face_query` / `brep.edge_query` for a direct solid |
 | Choose direct/parametric construction, a driver, profile or retained pattern | topic="parametric" |
+| Check what a parameter drives | Use get_model_variables with variable_id for the driver's consumers, then get_drawing_views with source_body_handle on the relevant sheet. For a projected dimension that must follow the edit, pass its handle in set_model_parameter.observe_dimension_handles and check the new physical measurement. |
 | Choose annotation, dimensions, drawing views or sheet representation | topic="documentation" |
 | Place or measure a cloud, or derive a contour from its section | topic="point_clouds"; cloud source data stays read-only |
 | Resolve pending, unknown, stale or failed work | topic="recovery" |

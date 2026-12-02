@@ -30,5 +30,16 @@ internal static class ModelVariablesTests
             File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("NANOCAD_MCP_HOME")!, "tools-list.json"), JsonSerializer.Serialize(ToolCatalog.Tools, Wire.Json));
             return Task.CompletedTask;
         });
+        await test("model variable impact selects one current driver without an upstream feature filter", () =>
+        {
+            var id = Guid.NewGuid().ToString("B");
+            var input = new { bridge_instance_id = bridge, document_id = document, expected_revision = "1", handle = "150", variable_id = id };
+            var args = Validation.Parse("get_model_variables", Wire.Element(input));
+            if (args.ImpactVariableId != id.ToUpperInvariant() || args.VariableFeatureId != null)
+                throw new Exception("Wrong impact selector.");
+            Reject(new { input.bridge_instance_id, input.document_id, input.expected_revision, input.handle, variable_id = "depth" });
+            Reject(new { input.bridge_instance_id, input.document_id, input.expected_revision, input.handle, input.variable_id, feature_id = id });
+            return Task.CompletedTask;
+        });
     }
 }

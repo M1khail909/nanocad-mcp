@@ -243,6 +243,25 @@ internal static class SchemaCompactor
         schema["description"] = $"Full field definitions and supported cases: get_guidance(topic=schema, operation={operation}).";
         switch (operation)
         {
+            case "query_objects":
+                Hint("space", "Model by default. Paper selects the active paper sheet outside its model viewport.");
+                Hint("bounds", "WCS XY or XYZ corners in drawing units. Filters extents; unavailable bounds are counted separately.");
+                Hint("text", "Literal notes or explicit dimension overrides. Defaults to case-insensitive contains.");
+                Hint("block_definition", "Exact handle or name of the definition; both must match when supplied.");
+                Hint("body_name", "Exact case-insensitive native part name or legacy label. Check body_name_match_source.");
+                Hint("cursor", "Keep all filters and the revision unchanged. Expires after two minutes of inactivity.");
+                Hint("summary_only", "Sum page counts by type/layer and union their bounds until complete=true.");
+                break;
+            case "inspect_block":
+                Hint("handle", "Block definition handle from get_structure or top-level insertion from query_objects. Definition geometry uses its parent frame.");
+                Hint("occurrence_path", "Use the path returned for a block node to read its accumulated placement.");
+                Hint("max_depth", "Additional levels; defaults to four for the root and zero for a selected occurrence.");
+                break;
+            case "inspect_point_cloud":
+                Hint("handle", "One top-level Model cloud insertion.");
+                Hint("mode", "metadata includes loaded state, units and bounds. The native counter is unverified as a raw point count. features reads existing features of a loaded source.");
+                Hint("cursor", "Follow next_cursor through empty incomplete pages, keeping bridge, document, revision, handle and filters unchanged.");
+                break;
             case "inspect_sketch_constraints":
             case "inspect_constraints":
                 // Share the compact call-site vocabulary. Focused guidance and the
@@ -267,6 +286,7 @@ internal static class SchemaCompactor
                 Hint("preserve_motion", "Members moving together along the given sketch-plane direction.");
                 break;
             case "get_drawing_views":
+                Hint("source_body_handle", "Trace one Model solid to views and dimension anchors on the selected paper layout.");
                 Hint("sheet_placement", "Paper XY. Select the root and include_aligned_group to preview related views. Read label conflicts before applying suggested_operations.");
                 Hint("geometry_source_marker", "Use a current view geometry marker and the same drawing revision.");
                 Hint("marker_dimensions", "Find dimensions anchored to the selected view marker. Follow the returned page index.");

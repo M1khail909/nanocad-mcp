@@ -111,7 +111,8 @@ internal static class AuditServerRoutingTests
                                 throw new Exception("Compact constraint preview changed its call envelope.");
                             continue;
                         }
-                        if (tool.Name is "nanocad.inspect_model_history" or "nanocad.set_model_parameter" or "nanocad.analyze_point_cloud" or "nanocad.get_drawing_views")
+                        if (tool.Name is "nanocad.inspect_model_history" or "nanocad.set_model_parameter" or "nanocad.analyze_point_cloud" or
+                            "nanocad.get_drawing_views" or "nanocad.query_objects" or "nanocad.inspect_block" or "nanocad.inspect_point_cloud")
                         {
                             var operationName = tool.Name["nanocad.".Length..];
                             if (!JsonNode.DeepEquals(WithoutDescriptions(tool.InputSchema), WithoutDescriptions(published.InputSchema)) ||

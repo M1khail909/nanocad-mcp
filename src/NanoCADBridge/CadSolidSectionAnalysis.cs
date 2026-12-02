@@ -22,7 +22,32 @@ internal static class CadSolidSectionAnalysis
         var region = section.Region;
         var units = state.Document.Database.Insunits;
         double? empty = section.Status is "outside" or "empty_window" ? 0 : null;
-        object? measurement = request.Segment == null ? null : Measure(section, request.Segment, check);
+        object? measurement = null;
+        if (request.Segment != null) measurement = Measure(section, request.Segment, check);
+        else if (request.Segments != null)
+        {
+            // Boundary extraction belongs to the whole section; an unavailable shared boundary affects all probes.
+            section.BoundaryCurves();
+            var budget = new SerializedCapacity357(Wire.PayloadBudget - 8192, check);
+            var segments = new List<object>();
+            foreach (var endpoints in request.Segments)
+            {
+                check();
+                object entry;
+                try { entry = Measure(section, endpoints, check); }
+                catch (DomainException error) when (error.Error.code is "INVALID_GEOMETRY" or "NATIVE_RELATION_MISMATCH" or "POINT_OUTSIDE_SECTION_PLANE")
+                {
+                    entry = Unavailable(endpoints, error.Error.message);
+                }
+                catch (Teigha.Runtime.Exception error) when (error.ErrorStatus.ToString() is "NotImplemented" or "NotImplementedYet" or "NotApplicable" or "DegenerateGeometry")
+                {
+                    entry = Unavailable(endpoints, "The native segment observation returned " + error.ErrorStatus + ".");
+                }
+                budget.Add(entry);
+                segments.Add(entry);
+            }
+            measurement = new { segments };
+        }
         return new
         {
             mode = args.Mode,
@@ -33,11 +58,19 @@ internal static class CadSolidSectionAnalysis
             status = section.Status,
             area = region?.Area ?? empty,
             perimeter = region?.Perimeter ?? empty,
-            faces = region != null && request.Segment == null ? (object)CadRegionBooleanEditor.SectionFaces(region, check) : null,
+            faces = region != null && args.Mode == SolidSectionAnalysis.Section ? (object)CadRegionBooleanEditor.SectionFaces(region, check) : null,
             window = request.Window?.Select(p => new[] { p.X, p.Y }),
             measurement
         };
     }
+
+    private static object Unavailable(Point2[] endpoints, string reason) => new
+    {
+        status = "unavailable",
+        local_endpoints = endpoints.Select(p => new[] { p.X, p.Y }).ToArray(),
+        unavailable_reason = reason,
+        intervals = (object?)null
+    };
 
     private static object Measure(CadPlanarSection section, Point2[] ends, Action check)
     {
@@ -132,6 +165,7 @@ internal static class CadSolidSectionAnalysis
         }
         var cuts = positions.ToArray();
         var intervals = new List<object>();
+        var classifications = new string[cuts.Length - 1];
         var budget = new SerializedCapacity357(Wire.PayloadBudget - 8192, check);
         bool complete = true;
         for (int i = 1; i < cuts.Length; i++)
@@ -142,17 +176,33 @@ internal static class CadSolidSectionAnalysis
             if (b - a <= tolerance) classification = "undetermined";
             else if (overlaps.Any(o => middle >= o.Start && middle <= o.End)) classification = "boundary";
             else classification = section.Classify(from + axis * middle);
+            classifications[i - 1] = classification;
             complete &= classification != "undetermined";
             var span = new { classification, start = Station(a), end = Station(b), length = b - a };
             budget.Add(span);
             intervals.Add(span);
+        }
+        object Contact(double t)
+        {
+            int i = Array.BinarySearch(cuts, t);
+            string? before = i > 0 ? classifications[i - 1] : null;
+            string? after = i < classifications.Length ? classifications[i] : null;
+            string kind = (before, after) switch
+            {
+                (null, _) or (_, null) => "endpoint",
+                ("undetermined", _) or (_, "undetermined") => "undetermined",
+                ("boundary", _) or (_, "boundary") => "boundary_span",
+                _ => before == after ? "touch" : "crossing"
+            };
+            var p = from + axis * t;
+            return new { distance = t, local = section.Local(p), wcs = P(p), kind };
         }
         return new
         {
             status = complete ? "complete" : "partial",
             segment = new[] { Station(0), Station(length) },
             length,
-            boundary_contacts = contacts.Select(Station),
+            boundary_contacts = contacts.Select(Contact).ToArray(),
             intervals,
             point_tolerance = tolerance
         };

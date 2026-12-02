@@ -12,6 +12,13 @@ public static class DrawingViewsValidation
         var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var p in input.EnumerateObject())
             if (!values.TryAdd(p.Name, p.Value)) throw new DomainException("INVALID_ARGUMENT", "Duplicate argument: " + p.Name);
+        string? sourceBody = null;
+        if (values.Remove("source_body_handle", out var body))
+        {
+            if (body.ValueKind != JsonValueKind.String || values.Keys.Any(key => key is not ("layout_handle" or "bridge_instance_id" or "document_id" or "expected_revision")))
+                throw new DomainException("INVALID_ARGUMENT", "Supply one source_body_handle and one paper layout without placement or projected geometry options.");
+            sourceBody = Validation.NormalizeHandle(body.GetString()!);
+        }
         var placement = values.Remove("sheet_placement", out var plan) ? SheetPlacementRequest.Parse(plan) : null;
         if (placement != null && (values.ContainsKey("source_identity_view_handle") || values.ContainsKey("geometry_view_handle")))
             throw new DomainException("INVALID_ARGUMENT", "Request sheet placement as a separate read from projection detail or source identity.");
@@ -73,6 +80,6 @@ public static class DrawingViewsValidation
         if (!values.Remove("layout_handle", out var layout) || values.ContainsKey("handle"))
             throw new DomainException("INVALID_ARGUMENT", "Explicit layout_handle from get_structure layouts is required.");
         values.Add("handle", layout);
-        return ModelVariablesValidation.Parse(Wire.Element(values)) with { GeometryViewHandle = geometryViewHandle, GeometryStartIndex = start, GeometryPageSize = size, DrawingViewSourceIdentityHandle = sourceIdentityHandle, IncludeGeometrySources = geometrySources, GeometrySourceMarker = marker, MarkerDimensions = dimensions, SheetPlacement = placement };
+        return ModelVariablesValidation.Parse(Wire.Element(values)) with { GeometryViewHandle = geometryViewHandle, GeometryStartIndex = start, GeometryPageSize = size, DrawingViewSourceIdentityHandle = sourceIdentityHandle, IncludeGeometrySources = geometrySources, GeometrySourceMarker = marker, MarkerDimensions = dimensions, SheetPlacement = placement, DrawingViewSourceBody = sourceBody };
     }
 }

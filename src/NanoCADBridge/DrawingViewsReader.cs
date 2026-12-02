@@ -721,6 +721,8 @@ internal static class DrawingViewsReader
             throw new DomainException("OUT_OF_SCOPE", "layout_handle must identify a layout in the requested drawing.");
         var block = (BlockTableRecord)tx.GetObject(layout.BlockTableRecordId, OpenMode.ForRead);
         if (!block.IsLayout || block.OwnerId != db.BlockTableId) throw new DomainException("OUT_OF_SCOPE", "Invalid layout block record.");
+        if (args.DrawingViewSourceBody != null && layout.ModelType)
+            throw new DomainException("OUT_OF_SCOPE", "Choose one paper layout for a body-to-drawing dependency read.");
         return ReadMultiCad(args, state, tx, layout, block, instance, cancellation);
     }
 
@@ -744,7 +746,7 @@ internal static class DrawingViewsReader
         object Plane(Multicad.Geometry.Plane3d plane) => new { origin = Point(plane.Origin), axis_u = Vector(plane.DirU), axis_v = Vector(plane.DirV), normal = Vector(plane.Normal) };
         var items = new List<object>();
         var found = new List<(Entity Entity, Multicad.McObjectId Id, Multicad.Mc3D.DrawingView View)>();
-        var layoutDimensions = args.MarkerDimensions == null ? null : new List<ObjectId>();
+        var layoutDimensions = args.MarkerDimensions == null && args.DrawingViewSourceBody == null ? null : new List<ObjectId>();
         var layoutHandles = new Dictionary<Multicad.McObjectId, List<string>>();
         LocalSource? selectedSource = null;
         foreach (ObjectId nativeId in block)
@@ -756,14 +758,19 @@ internal static class DrawingViewsReader
             if (entity is Dimension) layoutDimensions?.Add(nativeId);
             var id = Multicad.McObjectId.FromHandle(entity.Handle.Value, document.ID);
             if (id.IsNull) continue;
-            if (!layoutHandles.TryGetValue(id, out var handles)) { handles = new List<string>(); layoutHandles.Add(id, handles); }
-            handles.Add(entity.Handle.ToString());
+            if (args.DrawingViewSourceBody == null)
+            {
+                if (!layoutHandles.TryGetValue(id, out var handles)) { handles = new List<string>(); layoutHandles.Add(id, handles); }
+                handles.Add(entity.Handle.ToString());
+            }
             var view = id.GetObjectOfType<Multicad.Mc3D.DrawingView>();
             if (view == null) continue;
             if (view.ID != id) throw new DomainException("OBJECT_IDENTITY_MISMATCH", "DrawingView lookup returned a different identity.");
 
             found.Add((entity, id, view));
         }
+        if (args.DrawingViewSourceBody is { } body)
+            return CadBodyDrawingDependencies.Read(body, layout, block, document, state, tx, found, layoutDimensions!, scanned, instance, Budget);
         foreach (var entry in found)
         {
             Budget(); var entity = entry.Entity; var id = entry.Id; var view = entry.View;

@@ -18,8 +18,14 @@ internal static class SolidSectionSchema
         var pair = JsonNode.Parse("""{"type":"array","minItems":2,"maxItems":2,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}""")!;
         pair["description"] = intervals ? "Ordered finite segment endpoints in local coordinates of the section workplane, in drawing units."
             : "Optional local XY minimum and maximum corners. The returned section is the actual planar area clipped to this rectangle; its boundary can include window edges.";
-        props[intervals ? "segment" : "window"] = pair;
-        if (intervals) result["required"]!.AsArray().Add("segment");
+        if (intervals)
+        {
+            pair["uniqueItems"] = true;
+            props["segment"] = pair;
+            props["segments"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["items"] = pair.DeepClone() };
+            result["oneOf"] = JsonNode.Parse("""[{"required":["segment"]},{"required":["segments"]}]""");
+        }
+        else props["window"] = pair;
         return result;
     }
 
@@ -32,6 +38,32 @@ internal static class SolidSectionSchema
               "window":{"type":["array","null"]},"measurement":{"type":["object","null"]}}}
             """)!.AsObject();
         result["properties"]!["mode"] = new JsonObject { ["const"] = intervals ? SolidSectionAnalysis.Intervals : SolidSectionAnalysis.Section };
+        if (intervals)
+            result["properties"]!["measurement"] = JsonNode.Parse("""
+                {"oneOf":[{"$ref":"#/$defs/section_probe"},{"type":"object","required":["segments"],"properties":{
+                 "segments":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/section_probe"}}}}]}
+                """);
         return result;
+    }
+
+    internal static void AddMeasurementDefinitions(JsonObject definitions)
+    {
+        definitions["section_station"] = JsonNode.Parse("""
+            {"type":"object","required":["distance","local","wcs"],"properties":{"distance":{"type":"number"},
+             "local":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}},
+             "wcs":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}}}
+            """);
+        definitions["section_probe"] = JsonNode.Parse("""
+            {"type":"object","required":["status","intervals"],"properties":{
+             "status":{"enum":["complete","partial","unsupported_boundary","unavailable"]},
+             "segment":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/section_station"}},
+             "length":{"type":"number"},"point_tolerance":{"type":"number"},"unavailable_reason":{"type":"string"},
+             "local_endpoints":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}},
+             "boundary_contacts":{"type":"array","items":{"$ref":"#/$defs/section_station","properties":{
+              "kind":{"enum":["endpoint","touch","crossing","boundary_span","undetermined"]}}}},
+             "intervals":{"type":["array","null"],"items":{"type":"object","required":["classification","start","end","length"],
+              "properties":{"classification":{"enum":["material","void","boundary","undetermined"]},"length":{"type":"number"},
+                            "start":{"$ref":"#/$defs/section_station"},"end":{"$ref":"#/$defs/section_station"}}}}}}
+            """);
     }
 }

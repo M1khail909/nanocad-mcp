@@ -7,6 +7,19 @@ internal static class DrawingViewsTests
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
         Dictionary<string, object> Input() => new() { ["bridge_instance_id"] = Guid.NewGuid().ToString("D"), ["document_id"] = Guid.NewGuid().ToString("D"), ["expected_revision"] = "12", ["layout_handle"] = "000aB" };
+        await test("body drawing dependencies select one paper layout without projected geometry options", () =>
+        {
+            var input = Input();
+            input["source_body_handle"] = "000af";
+            if (Validation.Parse("get_drawing_views", Wire.Element(input)).DrawingViewSourceBody != "AF")
+                throw new Exception("Selected body identity was lost.");
+            input["geometry_view_handle"] = "AC";
+            try { Validation.Parse("get_drawing_views", Wire.Element(input)); throw new Exception("Mixed drawing view queries were accepted."); }
+            catch (DomainException) { }
+            var schema = AuditServerContractSupport.Output("get_drawing_views").GetRawText();
+            if (!schema.Contains("body_dependencies") || !schema.Contains("unclassified_dimensions")) throw new Exception("Drawing impact output is missing.");
+            return Task.CompletedTask;
+        });
         await test("group placement compacts scattered views, clears title graphics and accounts for attached dimensions", () =>
         {
             var border = new SheetBox(0, 0, 40, 25);

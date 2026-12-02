@@ -10,6 +10,8 @@ internal static class DrawingViewsSchema
         var schema = JsonNode.Parse(ModelVariablesSchema.Input().GetRawText())!.AsObject();
         var properties = schema["properties"]!.AsObject(); var handle = properties["handle"]!.DeepClone();
         properties.Remove("handle"); properties["layout_handle"] = handle;
+        properties["source_body_handle"] = handle.DeepClone();
+        properties["source_body_handle"]!["description"] = "Find views with this direct Model solid as a source on one paper layout, and dimensions with verified stored anchors on those views. The result distinguishes uncertain source counts and unreadable dimensions.";
         JsonNode NumericArray(int length) => new JsonObject
         {
             ["type"] = "array",
@@ -63,6 +65,7 @@ internal static class DrawingViewsSchema
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["sheet_placement"]},"then":{"not":{"anyOf":[{"required":["geometry_view_handle"]},{"required":["source_identity_view_handle"]}]}}}"""));
         schema["dependentRequired"]!["marker_dimensions"] = new JsonArray("geometry_view_handle", "geometry_source_marker");
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["marker_dimensions"]},"then":{"not":{"required":["source_identity_view_handle"]}}}"""));
+        schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["source_body_handle"]},"then":{"not":{"anyOf":[{"required":["geometry_view_handle"]},{"required":["sheet_placement"]},{"required":["source_identity_view_handle"]}]}}}"""));
         schema["required"] = new JsonArray("bridge_instance_id", "document_id", "expected_revision", "layout_handle");
         return JsonSerializer.SerializeToElement(schema);
     }

@@ -360,6 +360,11 @@ internal static class OutputSchemas
         var item = result["properties"]!["items"]!["items"]!.AsObject();
         AddOptional(item, "native_owner_document_id", Nullable(Text()));
         AddOptional(result, "selected_source_identity", PaperDrawingViewsSchema356.SelectedSources(Ref("ref")));
+        AddOptional(result, "body_dependencies", Object(("source_body_ref", Ref("ref")), ("complete", Bool()),
+            ("views", Array(Object(("view_handle", Text()), ("source_scope", Text())))),
+            ("dimensions", Array(Object(("dimension_handle", Text()), ("view_handle", Text()), ("source_scope", Text()), ("anchor_slots", Array(Integer()))))),
+            ("unclassified_views", Array(Object(("view_handle", Text()), ("reason", Text())))),
+            ("unclassified_dimensions", Array(Object(("dimension_handle", Text()), ("reason", Nullable(Text())))))));
         AddOptional(result, "sheet_placement", AnyObject());
         AddOptional(result, "marker_dimensions", Object(("view_ref", Ref("ref")), ("marker", Integer()), ("scope", Text()),
             ("start_index", Integer()), ("total_dimensions", Integer()), ("examined_count", Integer()),
@@ -447,6 +452,10 @@ internal static class OutputSchemas
         foreach (string field in new[] { "owner_kind", "sketch_id", "constraint_id", "control_kind" }) item[field] = Nullable(Text());
         item["native_control"] = Nullable(Object(("native_value_category", Integer()), ("native_extent", Integer()), ("value_unit", Text()), ("scope", Text())));
         schema["properties"]!["focused_feature_id"] = Nullable(Text());
+        schema["properties"]!["parameter_impact"] = Object(("variable_id", Text()), ("part_mc_id", Text()),
+            ("variable_consumer_feature_ids", Array(Text())), ("downstream_history_ids", Nullable(Array(Text()))),
+            ("other_consumer_ids", Array(Text())), ("unavailable_inventories", Array(Object(("variable_id", Text()), ("inventory", Text())))),
+            ("history_unavailable_reason", Nullable(Text())));
         schema["properties"]!["unavailable_consumer_inventories"] = Array(Text());
         schema["properties"]!["parameter_binding_notes"] = Array(Object(("host_object_id", Text()), ("code", Text()), ("reason", Text())));
         return schema;
@@ -571,8 +580,9 @@ internal static class OutputSchemas
         Add(guideContacts, "overlap_evaluated", new JsonObject { ["const"] = false });
         result["oneOf"]!.AsArray().Add(guideContacts);
         result["oneOf"]!.AsArray().Add(JsonNode.Parse("""
-            {"type":"object","required":["mode","workplane","units","endpoint_tolerance","components","nearest_gaps","contacts","confirmed_hole_count","classification_complete"],
-             "properties":{"mode":{"const":"selected_contours"},"components":{"type":"array"},"nearest_gaps":{"type":"array"},"contacts":{"type":"array"},"confirmed_hole_count":{"type":"integer"},"classification_complete":{"type":"boolean"}}}
+            {"type":"object","required":["mode"],"oneOf":[{"required":["workplane","units","endpoint_tolerance","components","nearest_gaps","contacts","confirmed_hole_count","classification_complete"]},{"required":["hatch_boundary"]}],
+             "properties":{"mode":{"const":"selected_contours"},"components":{"type":"array"},"nearest_gaps":{"type":"array"},"contacts":{"type":"array"},"confirmed_hole_count":{"type":"integer"},"classification_complete":{"type":"boolean"},
+             "hatch_boundary":{"type":"object","required":["status"],"oneOf":[{"required":["boundary_groups"],"properties":{"status":{"const":"ordered"},"boundary_groups":{"type":"array","minItems":1,"items":{"type":"array","minItems":1,"items":{"type":"string"}}}}},{"required":["reason"],"properties":{"status":{"const":"unavailable"},"reason":{"type":"string"},"component":{"type":"integer"}}}]}}}
             """));
         return result;
     }
@@ -764,6 +774,7 @@ internal static class OutputSchemas
             ["properties"] = Object(("visible", Bool()), ("color", Color()),
                 ("linetype", Text()), ("lineweight", Object(("mode", Text()), ("value_hundredth_mm", Nullable(Integer())), ("native_value", Integer()))))
         };
+        if (operation == "analyze_geometry") SolidSectionSchema.AddMeasurementDefinitions(definitions);
         // Observation, not a widening of the legacy curve create/edit schema.
         // Optional for older bridges; all current native curve readers publish it.
         foreach (string curveType in new[] { "line", "arc", "circle", "polyline", "polyline3d", "ellipse", "spline", "helix" })

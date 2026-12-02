@@ -118,34 +118,19 @@ internal static class CadHatchAssociationGeometry362
         { cancel(); result[0] = merged; result.RemoveAt(result.Count - 1); }
         return result.ToArray();
     }
-    static bool SameDerivedPieces(Edge[] expected, Edge[] actual, Action cancel)
+    static bool SameAssociatedPieces(Edge[] expected, Edge[] actual, Action cancel)
     {
-        if (expected.Length != actual.Length) return false;
-        // A derived Hatch can enumerate the certified ring's curves in storage
-        // order. Match every complete primitive once, including arc direction,
-        // sweep and center. Duplicates, ambiguity and missing spans fail.
-        var used = new bool[actual.Length];
-        foreach (var piece in expected)
-        {
-            int match = -1;
-            for (int index = 0; index < actual.Length; index++)
-            {
-                cancel();
-                if (used[index] || !(SameEdge(piece, actual[index], false) || SameEdge(piece, actual[index], true))) continue;
-                if (match >= 0) return false;
-                match = index;
-            }
-            if (match < 0) return false;
-            used[match] = true;
-        }
-        return true;
+        HatchBoundaryGeometry.Piece Convert(Edge e) => new(e.Kind, (e.Start.X, e.Start.Y), (e.End.X, e.End.Y),
+            (e.Center.X, e.Center.Y), e.Radius, e.Sweep, e.Clockwise);
+        return HatchBoundaryGeometry.SameAssociatedPieces(expected.Select(Convert).ToArray(), actual.Select(Convert).ToArray(),
+            Tolerance.Global.EqualPoint, Tolerance.Global.EqualVector, cancel);
     }
-    static bool Chain(Edge[] expected, Edge[] actual, Action cancel, bool derived = false)
+    static bool Chain(Edge[] expected, Edge[] actual, Action cancel, bool individuallyStored = false)
     {
         var wanted = Coalesced(expected, cancel); var stored = Coalesced(actual, cancel);
         if (wanted.Length == 1 && wanted[0].Kind == "circle" && Near(wanted[0].Sweep, 2 * Math.PI, Tolerance.Global.EqualVector))
             return FullConic(wanted[0], stored, cancel);
-        return Segments(wanted, stored, cancel) || (derived && SameDerivedPieces(expected, actual, cancel));
+        return Segments(wanted, stored, cancel) || (individuallyStored && SameAssociatedPieces(expected, actual, cancel));
     }
     static Edge[] PolylineEdges(Vertex[] vertices, Action cancel)
     {
@@ -174,6 +159,29 @@ internal static class CadHatchAssociationGeometry362
         return result.ToArray();
     }
     static string Key(IEnumerable<string> handles) => string.Join(",", handles.OrderBy(value => value, StringComparer.Ordinal));
+    static object EdgeWitness(Edge[] edges, Action cancel)
+    {
+        var rows = new List<object>(); int bytes = 2;
+        foreach (var edge in edges)
+        {
+            cancel();
+            var row = new
+            {
+                kind = edge.Kind,
+                start = new[] { edge.Start.X, edge.Start.Y },
+                end = new[] { edge.End.X, edge.End.Y },
+                center = new[] { edge.Center.X, edge.Center.Y },
+                radius = edge.Radius,
+                minor_radius = edge.MinorRadius,
+                sweep = edge.Sweep,
+                clockwise = edge.Clockwise
+            };
+            var size = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(row, Wire.Json).Length + 1;
+            if (bytes + size > 3072) break;
+            bytes += size; rows.Add(row);
+        }
+        return new { count = edges.Length, complete = rows.Count == edges.Length, rows };
+    }
     internal static void Verify(Hatch hatch, Boundary[] expected, Action cancel, bool verifyGeometry = true)
     {
         Need(hatch.NumberOfLoops == expected.Length, "NATIVE_HATCH_ASSOCIATION_MISMATCH", "Native loop count differs from the explicit outer and holes.");
@@ -191,6 +199,7 @@ internal static class CadHatchAssociationGeometry362
                 ((loop.LoopType & HatchLoopTypes.External) != 0) == (key == Key(expected[0].SourceHandles)), "NATIVE_HATCH_ASSOCIATION_MISMATCH", "Native loop validity/outer-hole role differs from the request.");
             if (!verifyGeometry) continue;
             bool match;
+            Edge[] storedEdges = [];
             if (source!.Spline443 is { } spline)
             {
                 var curves = loop.IsPolyline ? CadHatchSpline443.StoredPolyline(loop, cancel) : loop.Curves.Cast<Curve2d>().ToArray();
@@ -200,7 +209,8 @@ internal static class CadHatchAssociationGeometry362
             else if (loop.IsPolyline)
             {
                 var vertices = new List<Vertex>(); foreach (BulgeVertex value in loop.Polyline) { cancel(); vertices.Add(new(value.Vertex, value.Bulge)); }
-                match = source!.Kind == "Line_Arc_chain" ? Chain(source.Edges, PolylineEdges(vertices.ToArray(), cancel), cancel) :
+                if (source!.Kind == "Line_Arc_chain") storedEdges = PolylineEdges(vertices.ToArray(), cancel);
+                match = source.Kind == "Line_Arc_chain" ? Chain(source.Edges, storedEdges, cancel) :
                     source.Vertices.Length > 0 ? Polyline(source.Vertices, vertices.ToArray(), cancel) : source.Kind == "Circle" && CirclePolyline(source.Edges[0], vertices.ToArray());
             }
             else
@@ -208,10 +218,24 @@ internal static class CadHatchAssociationGeometry362
                 var curves = loop.Curves; var edges = new List<Edge>();
                 try { foreach (Curve2d curve in curves) { cancel(); edges.Add(Capture(curve)); } }
                 finally { var released = new HashSet<Curve2d>(ReferenceEqualityComparer.Instance); foreach (Curve2d curve in curves) if (released.Add(curve)) curve.Dispose(); }
-                match = source!.Kind == "Line_Arc_chain" ? Chain(source.Edges, edges.ToArray(), cancel, (loop.LoopType & HatchLoopTypes.Derived) != 0) :
-                    source.Vertices.Length > 0 ? Segments(source.Edges, edges.ToArray(), cancel) : FullConic(source.Edges[0], edges.ToArray(), cancel);
+                storedEdges = edges.ToArray();
+                // Associated native curves may retain individual source directions even without the Derived bit.
+                match = source!.Kind == "Line_Arc_chain" ? Chain(source.Edges, storedEdges, cancel, individuallyStored: true) :
+                    source.Vertices.Length > 0 ? Segments(source.Edges, storedEdges, cancel) : FullConic(source.Edges[0], storedEdges, cancel);
             }
-            Need(match, "NATIVE_HATCH_ASSOCIATION_MISMATCH", "Stored native loop geometry differs from its unchanged source primitive inventory.");
+            if (!match)
+                throw new DomainException("NATIVE_HATCH_ASSOCIATION_MISMATCH", "Stored native loop geometry differs from its unchanged source primitive inventory.", false,
+                    new
+                    {
+                        loop_index = index,
+                        loop_type = loop.LoopType.ToString(),
+                        loop.IsPolyline,
+                        source_kind = source!.Kind,
+                        source_handle = source.Handle,
+                        coordinate_system = "hatch_ocs",
+                        expected = EdgeWitness(source.Edges, cancel),
+                        actual = EdgeWitness(storedEdges, cancel)
+                    });
         }
     }
 }

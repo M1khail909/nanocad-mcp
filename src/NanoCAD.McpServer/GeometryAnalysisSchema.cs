@@ -45,6 +45,7 @@ internal static class GeometryAnalysisSchema
         stations["properties"]!["distances"] = JsonNode.Parse("""{"type":"array","minItems":1,"items":{"type":"number"}}""");
         foreach (var name in new[] { "station_from", "distances", "workplane" }) stations["required"]!.AsArray().Add(name);
         stations["description"] = "Locate distances along one open Line, Arc or lightweight Polyline centerline in an explicit plane. Distances are in drawing units from the chosen end. Results follow input order. Points and unit tangents use WCS; traversal from end reverses tangent directions. A corner has separate incoming and outgoing directions. Distances outside [0,length] have no witness. These positions do not create DWG associations.";
+        contours["properties"]!["consumer"] = new JsonObject { ["const"] = "hatch" };
         return JsonSerializer.SerializeToElement(new JsonObject
         {
             ["type"] = "object",

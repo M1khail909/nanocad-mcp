@@ -10,6 +10,9 @@ internal static class ModelVariablesSchema
         var input = JsonNode.Parse(Input().GetRawText())!.AsObject();
         input["properties"]!["feature_id"] = ModelDatumPlaneSchema353.Id();
         input["properties"]!["feature_id"]!["description"] = "Limit the variable network to variables owned by this current feature and their native upstream formula inputs. Returned expressions retain their units and current direct consumers.";
+        input["properties"]!["variable_id"] = ModelDatumPlaneSchema353.Id();
+        input["properties"]!["variable_id"]!["description"] = "Trace a driver through native dependent variables and the selected part's history. Read parameter_impact for observed consumers and missing inventories.";
+        input["not"] = new JsonObject { ["required"] = new JsonArray("feature_id", "variable_id") };
         return JsonSerializer.SerializeToElement(input);
     }
     public static JsonElement Input() => JsonSerializer.SerializeToElement(JsonNode.Parse("""

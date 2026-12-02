@@ -25,7 +25,11 @@ internal sealed class ModelHistoryFocus
     private readonly List<ModelConcentricHole.CreatorLink> placementLinks = new();
     internal bool Include(string id) => selected.Contains(id) || upstream.Contains(id) || consumers.Contains(id) || downstream?.Contains(id) == true;
 
-    internal ModelHistoryFocus(List<McObjectId> contents, string bodyId, string request, bool includeDownstream, Action cancel)
+    internal IEnumerable<string> DownstreamIds => downstream!.OrderBy(id => id, Identity);
+    internal IEnumerable<string> ExternalDownstreamIds => externalDownstream!.OrderBy(id => id, Identity);
+
+    internal ModelHistoryFocus(List<McObjectId> contents, string bodyId, string request, bool includeDownstream, Action cancel,
+        IReadOnlySet<string>? driverConsumers = null)
     {
         if (request == "issues")
         {
@@ -36,7 +40,7 @@ internal sealed class ModelHistoryFocus
         }
         var graph = new Dictionary<string, string[]>(Identity);
         var activeIssues = new HashSet<string>(Identity);
-        List<McObjectId>? nativeDependents = null;
+        HashSet<McObjectId>? nativeDependents = null;
         foreach (var id in contents)
         {
             cancel();
@@ -59,6 +63,8 @@ internal sealed class ModelHistoryFocus
                     problem ??= "native_dependency_list_unavailable";
                 }
                 var nativeIds = native?.ToArray() ?? [];
+                if (driverConsumers != null && nativeIds.Any(d => d.IsNull))
+                    throw new DomainException("DEPENDENCY_INVENTORY_UNAVAILABLE", "A native history dependency is unidentified.");
                 if (issueNodes != null && nativeIds.Any(d => d.IsNull)) problem ??= "null_native_dependency_id";
                 var direct = nativeIds.Where(d => !d.IsNull).Select(d => d.ToString()).ToArray();
                 dependencies = direct.Where(d => !Identity.Equals(d, bodyId)).Distinct(Identity).ToArray();
@@ -72,13 +78,16 @@ internal sealed class ModelHistoryFocus
                 if (includeDownstream && id.GetObjectOfType<HoleFeature>() is { } hole && hole.ID == id &&
                     Identity.Equals(hole.HostSolidID.ToString(), bodyId) && ModelConcentricHole.ReadCreatorLink(hole, native!) is { } link)
                     placementLinks.Add(link);
-                if (includeDownstream && Identity.Equals(key, request))
+                if (includeDownstream && (driverConsumers?.Contains(key) ?? Identity.Equals(key, request)))
                 {
                     if (node.ID != id || !Identity.Equals(node.HostSolidID.ToString(), bodyId))
                         throw new DomainException("DEPENDENCY_OWNERSHIP_MISMATCH", "The selected history item does not belong to this part.");
                     var all = node.GetAllDependent(false) ?? throw new DomainException("DEPENDENCY_INVENTORY_UNAVAILABLE", "The native downstream inventory is unavailable.");
+                    if (driverConsumers != null && all.Any(d => d.IsNull))
+                        throw new DomainException("DEPENDENCY_INVENTORY_UNAVAILABLE", "A native downstream history identity is unavailable.");
                     ModelInventoryBudget.Ids(all, cancel);
-                    nativeDependents = all.ToList();
+                    (nativeDependents ??= new()).UnionWith(all);
+                    if (driverConsumers != null) selected.Add(key);
                 }
                 string status = node.Status.ToString();
                 if (status == "Unknown") unknownStatus.Add(key);
@@ -88,7 +97,12 @@ internal sealed class ModelHistoryFocus
                 issueNodes[key] = new(key, null, null, true, [], "not_a_history_item");
             graph[key] = dependencies;
         }
-        if (request == "issues") selected.UnionWith(activeIssues);
+        if (driverConsumers != null)
+        {
+            if (!selected.SetEquals(driverConsumers))
+                throw new DomainException("DEPENDENCY_INVENTORY_UNAVAILABLE", "A parameter consumer has no readable history item in the selected part.");
+        }
+        else if (request == "issues") selected.UnionWith(activeIssues);
         else
         {
             if (!graph.ContainsKey(request)) throw new DomainException("OBJECT_NOT_FOUND", "The selected native identity is absent from this part's current contents.");

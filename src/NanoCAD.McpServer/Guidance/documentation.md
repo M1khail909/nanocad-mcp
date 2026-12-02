@@ -1,5 +1,7 @@
 # Plan the complete editable drawing
 
+To trace one existing body's drawing dependencies, call `get_drawing_views` with its `source_body_handle` and one paper `layout_handle`. Inspect `body_dependencies.views` for direct native source membership and `body_dependencies.dimensions` for stored dimension anchor slots on those views. A dimension on a multi-source view requires separate marker-to-body evidence to identify the measured body. Check the unclassified lists before concluding the sheet has no affected dimensions.
+
 Lay out each sheet as a whole. Reserve space for the projected views, dimensions, section labels, notes and title block. After placing or moving views, inspect the whole sheet with capture_view in nanoCAD before dimensioning. Check that the projections read together and that there is room on the appropriate sides for the dimensions. Use native dimension entities for measurements, with their extension lines, arrows and measured values. Use text for notes.
 
 After dimensioning a view group, look at its actual DWG image closely enough to read the values and follow the extension lines to their features. Check that arrows, labels, hatching and adjacent views remain distinguishable. Move the affected view, dimension line or label as appropriate, preserve its references, then inspect it again. Use sheet_placement to test candidate space before a write. Actual text widths, crossings and legibility still need the rendered sheet.

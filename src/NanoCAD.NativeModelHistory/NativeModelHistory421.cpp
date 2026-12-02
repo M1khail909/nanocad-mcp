@@ -166,7 +166,14 @@ NanoCAD_ReadProjectedDimensionAssociationV2(const wchar_t* documentGuid, const w
                 if (!viewId.isNull() && viewId != candidate->ID()) return E_INVALIDARG;
                 viewId = candidate->ID();
             }
-            if (viewId.isNull()) return S_FALSE;
+            if (viewId.isNull())
+            {
+                // Preserve the native distinction between empty slots and references whose targets could not be read.
+                static_assert(sizeof(stored->m_Snaps) / sizeof(stored->m_Snaps[0]) == 3);
+                for (int slot = 0; slot < 3; ++slot)
+                    flags[slot * 4] = stored->m_Snaps[slot].isNull() ? 1 : 0;
+                return S_FALSE;
+            }
         }
         state[0] = 1;
         if (viewId.isNull()) return E_FAIL;

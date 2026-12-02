@@ -38,7 +38,7 @@ internal static class CadProjectedDimensionAssociationReader
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static object? ReadLoaded(Db.Dimension source, EntitySummary summary, Action cancel, bool includeDesignSource = true)
+    internal static object? ReadLoaded(Db.Dimension source, EntitySummary summary, Action cancel, bool includeDesignSource = true, bool viewAnchorsOnly = false)
     {
         bool recognized = false;
         bool storedAvailable = false;
@@ -110,6 +110,13 @@ internal static class CadProjectedDimensionAssociationReader
             int status = read(owner.ID.ToString(), dimensionId, state, flags, markers, parameters, data,
                 points, lengths, text, 0, out int requiredText);
             recognized = state[0] == 1;
+            if (viewAnchorsOnly && status == 1 && !recognized && state[4] == 0 &&
+                flags[0] == 1 && flags[4] == 1 && flags[8] == 1)
+            {
+                storedAvailable = true;
+                classification = "no_stored_view_anchors";
+                return Observation(true, null);
+            }
             if (!recognized) return null;
             Need(state[3] is 0 or 1 && state[4] is 0 or 1, "The native association classifiers are malformed.");
             nativeAssociative = state[3] == 1; nativeViewClassifier = state[4] == 1;
@@ -207,6 +214,13 @@ internal static class CadProjectedDimensionAssociationReader
                     view.DbEntity.Document?.ID == owner.ID,
                     "A dimension reference is not a DrawingView in the dimension's actual owning space.");
                 var rawView = Physical(pair.Key, source.OwnerId);
+                if (viewAnchorsOnly)
+                {
+                    var anchorView = new { view_ref = Ref(rawView.ObjectId), view_mc_id = pair.Key.ToString() };
+                    budget.Add(anchorView);
+                    links.Add(anchorView);
+                    continue;
+                }
                 var sources = view.GetTop3dEntitiesInView();
                 Need(sources != null, "The referenced view's source inventory is unavailable.");
                 var sourceRefs = new List<EntityRef>(); var nativeSources = new HashSet<McObjectId>();

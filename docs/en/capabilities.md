@@ -32,6 +32,10 @@ For `analyze_geometry` in `cylindrical_fit` mode, select the outside cylindrical
 
 For a drawing curve or a block insertion, request the `drawing_dependencies` section of `inspect_objects`. For curves it reads persistent native relationships, including associative Hatch loops and actively attached dimensions where the reciprocal source can be verified. An independent paper label has no such link. For a block it distinguishes the selected insertion from the shared definition. Moving the insertion and changing a definition member have different effects on its peers.
 
+For an associative Hatch on existing curves, `analyze_geometry` with `mode="selected_contours"` and `consumer="hatch"` orders one outer boundary followed by its holes. Supply these native curve groups to create a Hatch or update the boundary of an existing one. An open, intersecting or nested selection receives an explanation. Updating a boundary preserves its source curves, so an old curve can still be inspected after it leaves the fill. A dimension on a retained curve keeps its native source. When a dimensioned curve would leave the fill, the edit identifies the affected dimension and snap roles before writing.
+
+To inspect the effect of a part change on a paper layout, supply a Model solid's `source_body_handle` and the sheet's `layout_handle` to `get_drawing_views`. The response lists views that directly use the selected solid and dimensions with stored anchor slots on those views. With a multi-source view, identifying the particular feature used by a dimension requires a separate marker read. The result records any unreadable view selectors or dimension anchors.
+
 For direct solid edits, use `inspect_solid_topology` with `face_query.identity_space="brep"`. Refine an analytic face by its geometry, cylinder role or shared boundary. Review every page and any unresolved surfaces before choosing. The selected face ID and body snapshot token refer to the direct solid. The measurement reference can be passed to `analyze_geometry`. Native feature-history selection retains its separate identity space.
 
 For a guided direct Loft, supply the finite `guide_handles` and ordered section `handles` together to `loft_guide_contacts`. The result lists the native contact points for each guide and section at the same drawing revision. With at least two sections and exactly one point reported per pair, `loft_sources` provides the source fields for the direct Loft. Select the interpolation and inspect the resulting solid section. Coincident spans are not evaluated.
@@ -44,7 +48,13 @@ Naming a parametric body sets its top-level caption in the 3D History panel and 
 
 For a selected face, you can list its boundary edges or trace it to the feature that created it when nanoCAD provides that link. Inspect the feature's parameters and dependencies to find what controls a dimension. Parametric fillets and chamfers accept individual edges. A concentric hole can follow its boss as the boss moves, and an existing Simple Fixed through hole can be updated after the part changes length.
 
+### Following a parameter into a drawing
+
+On a parametric part, `get_model_variables(variable_id=…)` returns the driver, its downstream variables and their recorded 3D consumers. `parameter_impact` identifies consumers in the selected part, downstream history, other native identities and unreadable inventories. Use `get_drawing_views` with `source_body_handle` on the relevant layout to find views and dimensions attached to them. A dimension on that view may measure geometry independent of the driver. Supply `observe_dimension_handles` to `set_model_parameter` to compare its stored anchors and measured values across the edit.
+
 ## Sections and drawing views
+
+Use `section_material_intervals` with `segments` to measure several directed lines through one planar section of a solid. Each line has its own distances, material intervals, contacts and status, in request order. The original `segment` form remains available for one measurement.
 
 A planar section shows the cut profile of a solid. A measurement line reports the intervals of material and void along the cut, including cuts whose boundary contains spline or elliptical segments. For a loaded point cloud, the assistant can compare points against a solid section and show which parts of the profile have scan coverage.
 

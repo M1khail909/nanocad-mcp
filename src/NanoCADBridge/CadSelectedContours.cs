@@ -59,7 +59,7 @@ internal static class CadSelectedContours
                     }
                 }
             }
-            var graph = SelectedContours.Build(sources, Tol, check);
+            var graph = SelectedContours.Build(sources, Tol, check, includeNearestGaps: !args.PrepareHatchBoundary);
             var groups = graph.Components;
             var byHandle = groups.SelectMany((g, i) => g.handles.Select(h => (h, i))).ToDictionary(p => p.h, p => p.i);
             var contacts = new List<object>();
@@ -111,7 +111,7 @@ internal static class CadSelectedContours
                         if (g == h) selfConflict.Add(g);
                         contact = new { kind = "relation_unavailable", first = first.Handle, first_segment = first.Segment, second = second.Handle, second_segment = second.Segment, reason = ex.Message };
                     }
-                    capacity.Add(contact); contacts.Add(contact);
+                    if (!args.PrepareHatchBoundary) { capacity.Add(contact); contacts.Add(contact); }
                 }
             for (int i = 0; i < groups.Length; i++)
             {
@@ -126,6 +126,7 @@ internal static class CadSelectedContours
                 catch (Teigha.Runtime.Exception) { issues[i].Add("native_loop_unverified"); }
             }
             var rows = new List<object>(); int holes = 0; bool complete = true;
+            var roles = new string[groups.Length];
             for (int i = 0; i < groups.Length; i++)
             {
                 var group = groups[i];
@@ -157,7 +158,9 @@ internal static class CadSelectedContours
                     if (available) role = enclosing.Count % 2 != 0 ? "hole" : enclosing.Count == 0 ? "outer" : "island";
                 }
                 if (role == "hole") holes++;
+                roles[i] = role;
                 complete &= role != "undetermined";
+                if (args.PrepareHatchBoundary) continue;
                 var row = new
                 {
                     index = i,
@@ -172,6 +175,12 @@ internal static class CadSelectedContours
                     issues = issues[i].OrderBy(v => v, StringComparer.Ordinal).ToArray()
                 };
                 capacity.Add(row); rows.Add(row);
+            }
+            if (args.PrepareHatchBoundary)
+            {
+                var prepared = HatchBoundary(groups, roles, issues, curves, check);
+                capacity.Add(prepared);
+                return new { mode = args.Mode, hatch_boundary = prepared };
             }
             capacity.Add(graph.Gaps);
             return new
@@ -200,6 +209,41 @@ internal static class CadSelectedContours
                 try { foreach (DBObject child in collection) child.Dispose(); }
                 finally { collection.Dispose(); }
             }
+        }
+    }
+
+    private static object HatchBoundary(SelectedContours.Component[] groups, string[] roles, HashSet<string>[] issues, Dictionary<string, Curve> curves, Action check)
+    {
+        for (int i = 0; i < groups.Length; i++)
+        {
+            if (roles[i] == "undetermined" || groups[i].order == null)
+                return new
+                {
+                    status = "unavailable",
+                    component = i,
+                    handles = groups[i].handles,
+                    reason = "Could not establish a simple closed loop and its nesting.",
+                    topology = groups[i].status,
+                    issues = issues[i].OrderBy(issue => issue, StringComparer.Ordinal).ToArray()
+                };
+            if (roles[i] == "island")
+                return new { status = "unavailable", component = i, handles = groups[i].handles, reason = "The selected Hatch boundary groups do not support nested islands." };
+        }
+        if (roles.Count(role => role == "outer") != 1)
+            return new { status = "unavailable", reason = "Select one outer loop and its strictly enclosed holes." };
+        int outer = Array.IndexOf(roles, "outer");
+        var ordered = Enumerable.Range(0, groups.Length).OrderBy(i => i == outer ? 0 : 1)
+            .Select(i => groups[i].order!.Select(step => step.handle).ToArray()).ToArray();
+        try
+        {
+            var sources = ordered.Select(group => group.Select(handle => (Entity)curves[handle]).ToArray()).ToArray();
+            CadAssociativeHatch.BoundaryGeometry(sources, check);
+            return new { status = "ordered", boundary_groups = ordered };
+        }
+        catch (DomainException error) when (error.Error.code is "INVALID_GEOMETRY" or "INVALID_HATCH_TOPOLOGY" or
+            "UNSUPPORTED_HATCH_BOUNDARY" or "NATIVE_HATCH_TOPOLOGY_MISMATCH")
+        {
+            return new { status = "unavailable", reason = error.Message };
         }
     }
 
