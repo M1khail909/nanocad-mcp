@@ -41,9 +41,17 @@ internal sealed class ExternalPngRenderInputs : IDisposable
             var inventory = textures.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair =>
                 new { file = pair.Key.ToUpperInvariant(), pair.Value.Sha256, pair.Value.Width, pair.Value.Height, pair.Value.Occurrences });
             var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(inventory));
-            return new { definitions, occurrences, resource_sample = resources, sample_truncated = resources.Count < definitions,
-                input_set_sha256 = Convert.ToHexString(fingerprint), pixel_basis = "external_file_at_render_time",
-                scanline_adapter = "winopengl_external_png", referenced_dwg_contents = "not_traversed" };
+            return new
+            {
+                definitions,
+                occurrences,
+                resource_sample = resources,
+                sample_truncated = resources.Count < definitions,
+                input_set_sha256 = Convert.ToHexString(fingerprint),
+                pixel_basis = "external_file_at_render_time",
+                scanline_adapter = "winopengl_external_png",
+                referenced_dwg_contents = "not_traversed"
+            };
         }
     }
 
@@ -120,8 +128,14 @@ internal sealed class ExternalPngRenderInputs : IDisposable
                 Texture texture = Prepare(first, cancel);
                 definitions++;
                 if (resources.Count < 8)
-                    resources.Add(new { definition = first.Definition.Handle.ToString(), source_file = first.Active, sha256 = texture.Sha256,
-                        width = texture.Width, height = texture.Height });
+                    resources.Add(new
+                    {
+                        definition = first.Definition.Handle.ToString(),
+                        source_file = first.Active,
+                        sha256 = texture.Sha256,
+                        width = texture.Width,
+                        height = texture.Height
+                    });
                 var dictionaryId = RasterImageDef.CreateImageDictionary(side);
                 var dict = (DBDictionary)tx.GetObject(dictionaryId, OpenMode.ForWrite);
                 using var renderDef = new RasterImageDef();

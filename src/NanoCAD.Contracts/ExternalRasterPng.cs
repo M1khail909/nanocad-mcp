@@ -103,11 +103,11 @@ public static class ExternalRasterPng
                         break;
                     case "sRGB" or "gAMA" or "cHRM":
                         if (dataSeen || unique.Contains("PLTE") || type switch
-                            {
-                                "sRGB" => size != 1 || prefix[0] > 3,
-                                "gAMA" => size != 4 || BinaryPrimitives.ReadUInt32BigEndian(prefix) is 0 or > int.MaxValue,
-                                _ => size != 32
-                            })
+                        {
+                            "sRGB" => size != 1 || prefix[0] > 3,
+                            "gAMA" => size != 4 || BinaryPrimitives.ReadUInt32BigEndian(prefix) is 0 or > int.MaxValue,
+                            _ => size != 32
+                        })
                             throw Unavailable($"The external PNG has an invalid or misplaced {type} chunk.");
                         break;
                     case "tRNS":

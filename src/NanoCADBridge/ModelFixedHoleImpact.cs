@@ -94,8 +94,14 @@ internal sealed class ModelFixedHoleImpact
                 unclassified.Count > 0 || Supports.Any(s => s.support_creator_feature_id == null) ? "partial" : "complete",
             holes = Supports.Select(s => new
             {
-                s.hole_feature_id, s.support_face_id, s.support_ref_key, s.support_creator_feature_id,
-                s.creator_unavailable_reason, s.center, s.support_normal_wcs, s.position_unavailable_reason,
+                s.hole_feature_id,
+                s.support_face_id,
+                s.support_ref_key,
+                s.support_creator_feature_id,
+                s.creator_unavailable_reason,
+                s.center,
+                s.support_normal_wcs,
+                s.position_unavailable_reason,
                 parameter_path = direct.Contains(s.hole_feature_id) ? "direct_consumer" :
                     reached?.Contains(s.hole_feature_id) == true ? "downstream" :
                     graphComplete && s.support_creator_feature_id != null ? "no_observed_path" : "unknown"

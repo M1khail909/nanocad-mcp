@@ -74,15 +74,25 @@ internal static class CadProjectedDiameterTextPosition
         if (!double.IsFinite(position.X) || !double.IsFinite(position.Y) || Math.Abs(position.Z) > 1e-7 ||
             !Near(new(position.X, position.Y), new(nativePosition.X, nativePosition.Y)))
             throw new DomainException("NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "The resident DWG and MCS diameter text positions disagree.",
-                false, new { dwg_position = new[] { position.X, position.Y }, dwg_default = dim.UsingDefaultTextPosition,
-                    native_position = new[] { nativePosition.X, nativePosition.Y }, native_default = native.IsTextPositionDefault });
+                false, new
+                {
+                    dwg_position = new[] { position.X, position.Y },
+                    dwg_default = dim.UsingDefaultTextPosition,
+                    native_position = new[] { nativePosition.X, nativePosition.Y },
+                    native_default = native.IsTextPositionDefault
+                });
         var witness = Wire.Element(new
         {
-            association = data, dim.DimensionText, dim.TextRotation,
-            layer = dim.LayerId.Handle.ToString(), style = dim.DimensionStyle.Handle.ToString(),
+            association = data,
+            dim.DimensionText,
+            dim.TextRotation,
+            layer = dim.LayerId.Handle.ToString(),
+            style = dim.DimensionStyle.Handle.ToString(),
             color = new { dim.Color.ColorMethod, dim.Color.ColorIndex, dim.Color.Red, dim.Color.Green, dim.Color.Blue },
-            format = CadDimensionFormatEditor.Read(dim), display = Wire.Element(CadDimensionEditing341.ReadDisplay(dim)).EnumerateObject()
-                .Where(p => p.Name != "automatic_text_position").ToDictionary(p => p.Name, p => p.Value), movement = dim.Dimtmove,
+            format = CadDimensionFormatEditor.Read(dim),
+            display = Wire.Element(CadDimensionEditing341.ReadDisplay(dim)).EnumerateObject()
+                .Where(p => p.Name != "automatic_text_position").ToDictionary(p => p.Name, p => p.Value),
+            movement = dim.Dimtmove,
             chord = new[] { dim.ChordPoint.X, dim.ChordPoint.Y, dim.ChordPoint.Z },
             opposite = new[] { dim.FarChordPoint.X, dim.FarChordPoint.Y, dim.FarChordPoint.Z }
         });
@@ -171,7 +181,8 @@ internal static class CadProjectedDiameterTextPosition
             string cause = error is DomainException domain ? domain.Error.code : error is OperationCanceledException ? "CANCELLED" : "NATIVE_DIMENSION_EDIT_FAILED";
             return job.Error(started ? "WRITE_OUTCOME_UNKNOWN" : cause, started
                 ? "Inspect the existing paper diameter, its view anchors and current label position before continuing." : error.Message,
-                started ? "unknown" : "not_started", context, new { cause, message = error.Message, details = (error as DomainException)?.Error.details }) with { warnings = [WriteRecovery.Warning] };
+                started ? "unknown" : "not_started", context, new { cause, message = error.Message, details = (error as DomainException)?.Error.details }) with
+            { warnings = [WriteRecovery.Warning] };
         }
     }
 }

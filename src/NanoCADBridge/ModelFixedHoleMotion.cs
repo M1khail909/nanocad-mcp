@@ -41,8 +41,8 @@ internal static class ModelFixedHoleMotion
     private static Vector3d Vector(double[] point) => new(point[0], point[1], point[2]);
     private static Vector3d Vector(Point3 point) => new(point.X, point.Y, point.Z);
     private static bool SamePlane(SketchPlaneSpec a, SketchPlaneSpec b) =>
-        (Vector(a.Origin)-Vector(b.Origin)).Length <= 1e-7 && (Vector(a.XAxis)-Vector(b.XAxis)).Length <= 1e-8 &&
-        (Vector(a.YAxis)-Vector(b.YAxis)).Length <= 1e-8;
+        (Vector(a.Origin) - Vector(b.Origin)).Length <= 1e-7 && (Vector(a.XAxis) - Vector(b.XAxis)).Length <= 1e-8 &&
+        (Vector(a.YAxis) - Vector(b.YAxis)).Length <= 1e-8;
     private static bool BlindFixed(JsonElement p) => p.ValueKind == JsonValueKind.Object &&
         p.TryGetProperty("kind", out var kind) && kind.GetString() == "hole" &&
         p.TryGetProperty("through", out var through) && through.ValueKind == JsonValueKind.False &&
@@ -72,10 +72,10 @@ internal static class ModelFixedHoleMotion
             var origin = Vector(profile.Plane.Origin);
             var direction = extrusion.GetProperty("direction").GetString() == "Negative" ? -axis : axis;
             double distance = extrusion.GetProperty("distance").GetDouble();
-            if (!double.IsFinite(distance) || distance <= 0 || next <= 0 || Math.Abs(Vector(normal).Length-1) > 1e-8 ||
-                Math.Abs(Math.Abs(Vector(normal).DotProduct(direction))-1) > 1e-8 ||
-                Math.Abs((Vector(center)-origin).DotProduct(direction)-distance) > 1e-7) continue;
-            result.Add(new(hole, profile, direction*(next-distance), next));
+            if (!double.IsFinite(distance) || distance <= 0 || next <= 0 || Math.Abs(Vector(normal).Length - 1) > 1e-8 ||
+                Math.Abs(Math.Abs(Vector(normal).DotProduct(direction)) - 1) > 1e-8 ||
+                Math.Abs((Vector(center) - origin).DotProduct(direction) - distance) > 1e-7) continue;
+            result.Add(new(hole, profile, direction * (next - distance), next));
         }
         return result;
     }
@@ -98,13 +98,13 @@ internal static class ModelFixedHoleMotion
             if (!current.TryGetValue(id, out var hole) || hole.support_ref_key != old.support_ref_key ||
                 hole.support_face_id != old.support_face_id || hole.support_creator_feature_id != old.support_creator_feature_id ||
                 hole.center is not { Length: 3 } center || hole.support_normal_wcs is not { Length: 3 } normal ||
-                (Vector(normal)-Vector(old.support_normal_wcs!)).Length > 1e-7 ||
+                (Vector(normal) - Vector(old.support_normal_wcs!)).Length > 1e-7 ||
                 ProfilePlane(body, old.support_creator_feature_id!, members) is not { } profile ||
                 witness.Profile.Profile != profile.Profile || witness.Profile.Sketch != profile.Sketch || !SamePlane(witness.Profile.Plane, profile.Plane) ||
                 !parameters.TryGetValue(old.support_creator_feature_id!, out var extrusion) ||
                 extrusion.ValueKind != JsonValueKind.Object || extrusion.GetProperty("profile_id").GetString() != profile.Profile.ToString() ||
                 !ModelParameterSnapshot.Near(extrusion.GetProperty("distance").GetDouble(), witness.NewDistance) ||
-                (Vector(center)-predicted).Length > 1e-7)
+                (Vector(center) - predicted).Length > 1e-7)
                 throw new DomainException("MODEL_STATE_UNAVAILABLE",
                     "The Fixed hole lost its verified extrusion support or failed to follow its expected axial travel.", false,
                     new { feature_id = id, support_face_id = old.support_face_id, support_creator_feature_id = old.support_creator_feature_id });

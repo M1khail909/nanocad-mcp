@@ -342,6 +342,7 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
                 raster_pixel_size = p.Value.Kind == "raster" && p.Value.Loaded ? new[] { p.Value.Width, p.Value.Height } : null,
                 raster_embedded_status = p.Value.Kind == "raster" ? "unknown" : null,
                 raster_in_memory_pixel_edits = p.Value.Kind == "raster" ? "unknown" : null
-            }).ToArray()) { external_png_render = rasterInputs?.Evidence };
+            }).ToArray())
+        { external_png_render = rasterInputs?.Evidence };
     }
 }

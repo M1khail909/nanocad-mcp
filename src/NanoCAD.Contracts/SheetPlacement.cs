@@ -112,8 +112,16 @@ public sealed record SheetPlacementRequest(string View, Point2? Proposed, SheetB
         }
         return new(Validation.NormalizeHandle(handle.GetString()!), xy == null ? null : new(xy[0], xy[1]),
             area, gap, Index("start_index", 0, 0), Index("page_size", 100, 1))
-        { IncludeAlignedGroup = group, AnnotationMargin = margin, CompactSpacing = compact, FrameHandle = frame, MemberSides = sides, ReservedAreas = reserved.ToArray(),
-            LabelHandle = label, LabelPosition = labelAt == null ? null : new(labelAt[0], labelAt[1]) };
+        {
+            IncludeAlignedGroup = group,
+            AnnotationMargin = margin,
+            CompactSpacing = compact,
+            FrameHandle = frame,
+            MemberSides = sides,
+            ReservedAreas = reserved.ToArray(),
+            LabelHandle = label,
+            LabelPosition = labelAt == null ? null : new(labelAt[0], labelAt[1])
+        };
     }
 }
 

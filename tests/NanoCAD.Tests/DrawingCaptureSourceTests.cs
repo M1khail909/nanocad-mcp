@@ -57,7 +57,7 @@ internal static class DrawingCaptureSourceTests
         await test("external PNG captures require explicit native drawing and raster provenance", () =>
         {
             VisualCaptureArguments Parse(string source) => VisualCaptureSchema.Parse(Wire.Element(new
-                { bridge_instance_id = bridge, document_id = document, expected_revision = "23", source, raster_pixels = "external_png" }));
+            { bridge_instance_id = bridge, document_id = document, expected_revision = "23", source, raster_pixels = "external_png" }));
             var selected = Parse("current_drawing");
             if (!selected.ExternalPng) throw new Exception("External file basis was lost.");
             try { Parse("windows_graphics_capture"); throw new Exception("Window accepted external pixels."); }
@@ -67,8 +67,11 @@ internal static class DrawingCaptureSourceTests
             var packet = System.Text.Json.Nodes.JsonNode.Parse(Remote("current_drawing", null, null).GetRawText())!;
             var observation = packet["offscreen_observation"]!;
             observation["raster_pixel_source"] = "external_png";
-            observation["referenced_definitions"] = JsonSerializer.SerializeToNode(new { loaded_raster_insertions = 2,
-                external_png_render = new { occurrences = 1, input_set_sha256 = new string('A',64) } });
+            observation["referenced_definitions"] = JsonSerializer.SerializeToNode(new
+            {
+                loaded_raster_insertions = 2,
+                external_png_render = new { occurrences = 1, input_set_sha256 = new string('A', 64) }
+            });
             try { VisualCaptureService.ReadDrawingObservation(selected, Wire.Element(packet), context); throw new Exception("Incomplete raster accounting accepted."); }
             catch (DomainException error) when (error.Error.code == "CAPTURE_RASTER_PIXELS_UNAVAILABLE") { }
             observation["referenced_definitions"]!["external_png_render"]!["occurrences"] = 2;
@@ -124,20 +127,20 @@ internal static class DrawingCaptureSourceTests
                 BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(chunk.Length - 4), ~crc);
                 return chunk;
             }
-            byte[] With(byte[] tags) => [..source[..33], ..tags, ..source[33..]];
+            byte[] With(byte[] tags) => [.. source[..33], .. tags, .. source[33..]];
             var tags = new List<byte>();
-            tags.AddRange(Chunk("sRGB", [3])); tags.AddRange(Chunk("gAMA", [0,0,177,143]));
+            tags.AddRange(Chunk("sRGB", [3])); tags.AddRange(Chunk("gAMA", [0, 0, 177, 143]));
             var chroma = new byte[32];
-            int[] xy = [31270,32900,64000,33000,30000,60000,15000,6000];
-            for (int i = 0; i < xy.Length; i++) BinaryPrimitives.WriteInt32BigEndian(chroma.AsSpan(i*4), xy[i]);
+            int[] xy = [31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000];
+            for (int i = 0; i < xy.Length; i++) BinaryPrimitives.WriteInt32BigEndian(chroma.AsSpan(i * 4), xy[i]);
             tags.AddRange(Chunk("cHRM", chroma));
-            foreach (var originalTags in new[]{Array.Empty<byte>(), tags.ToArray()})
+            foreach (var originalTags in new[] { Array.Empty<byte>(), tags.ToArray() })
             {
                 using var original = new MemoryStream(With(originalTags)); using var encoded = new MemoryStream(transformed); using var output = new MemoryStream();
                 ExternalRasterPng.Validate(original, 4, 2, default);
                 ExternalRasterPng.PreserveColorMetadata(original, encoded, output, default);
                 // The GDI+ fixture's 13-byte sRGB and 16-byte gAMA follow IHDR.
-                byte[] expected = [..transformed[..33], ..originalTags, ..transformed[62..]];
+                byte[] expected = [.. transformed[..33], .. originalTags, .. transformed[62..]];
                 if (!output.ToArray().SequenceEqual(expected) || original.Position != 0 || encoded.Position != 0)
                     throw new Exception("The original color chunks or encoded pixels changed.");
                 ExternalRasterPng.Validate(output, 4, 2, default);
@@ -157,8 +160,8 @@ internal static class DrawingCaptureSourceTests
             Unavailable(source, 5); Unavailable(source[..^1]);
             var corrupt = (byte[])source.Clone(); corrupt[29] ^= 1; Unavailable(corrupt);
             var deep = source[16..29]; deep[8] = 16;
-            Unavailable([..source[..8], ..Chunk("IHDR", deep), ..source[33..]]);
-            foreach (string special in new[]{"acTL","iCCP","eXIf","cICP"}) Unavailable(With(Chunk(special, [0])));
+            Unavailable([.. source[..8], .. Chunk("IHDR", deep), .. source[33..]]);
+            foreach (string special in new[] { "acTL", "iCCP", "eXIf", "cICP" }) Unavailable(With(Chunk(special, [0])));
             using var stopped = new MemoryStream(source);
             try { ExternalRasterPng.Validate(stopped, 4, 2, new CancellationToken(true)); throw new Exception("Cancellation was ignored."); }
             catch (OperationCanceledException) { if (stopped.Position != 0) throw new Exception("PNG cancellation did not rewind."); }

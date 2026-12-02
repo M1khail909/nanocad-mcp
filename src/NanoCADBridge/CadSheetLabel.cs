@@ -10,9 +10,12 @@ internal static partial class CadSheetPlacement
 {
     private static bool PrimitiveReadUnavailable(Exception error) => error is NotSupportedException or NotImplementedException ||
         error is DomainException { Error.code: "INVALID_GEOMETRY" } ||
-        error is Teigha.Runtime.Exception { ErrorStatus: Teigha.Runtime.ErrorStatus.InvalidInput or
+        error is Teigha.Runtime.Exception
+        {
+            ErrorStatus: Teigha.Runtime.ErrorStatus.InvalidInput or
             Teigha.Runtime.ErrorStatus.DegenerateGeometry or Teigha.Runtime.ErrorStatus.NotApplicable or
-            Teigha.Runtime.ErrorStatus.NotImplementedYet };
+            Teigha.Runtime.ErrorStatus.NotImplementedYet
+        };
 
     private static bool? LabelIntersects(G.EntityGeometry? element, SheetBox[] boxes)
     {
@@ -87,13 +90,21 @@ internal static partial class CadSheetPlacement
         if (unavailable == null && missing != 0) unavailable = "some_projected_primitive_types_unavailable";
         return new
         {
-            view_handle = request.View, label_handle = request.LabelHandle, coordinate_system = "paper_wcs_xy",
-            current_text_position = new[] { current.X, current.Y }, checked_text_position = new[] { position.X, position.Y },
+            view_handle = request.View,
+            label_handle = request.LabelHandle,
+            coordinate_system = "paper_wcs_xy",
+            current_text_position = new[] { current.X, current.Y },
+            checked_text_position = new[] { position.X, position.Y },
             placement_basis = request.LabelPosition == null ? "measured" : "translated_measured_envelopes",
-            text_bounds = boxes.Select(b => b.Coordinates()).ToArray(), clearance = request.Clearance,
-            checked_primitives = tested, unavailable_primitives = missing, conflicting_primitives = conflicts,
-            first_conflicting_view_marker = firstMarker, clear_of_selected_projection = conflicts > 0 ? false : unavailable == null ? true : (bool?)null,
-            unavailable_reason = unavailable, effective_text_movement = dimension.Dimtmove,
+            text_bounds = boxes.Select(b => b.Coordinates()).ToArray(),
+            clearance = request.Clearance,
+            checked_primitives = tested,
+            unavailable_primitives = missing,
+            conflicting_primitives = conflicts,
+            first_conflicting_view_marker = firstMarker,
+            clear_of_selected_projection = conflicts > 0 ? false : unavailable == null ? true : (bool?)null,
+            unavailable_reason = unavailable,
+            effective_text_movement = dimension.Dimtmove,
             scope = "Text envelopes against this projection's lines and circular arcs, including contact and axis-aligned paper clearance. Recheck actual glyphs after a write; use the full sheet to review other annotations."
         };
     }
