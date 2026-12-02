@@ -15,7 +15,8 @@ internal static class DocumentSchema
         {
             var properties = new JsonObject
             {
-                ["bridge_instance_id"] = Id(), ["operation_id"] = Id(),
+                ["bridge_instance_id"] = Id(),
+                ["operation_id"] = Id(),
                 ["action"] = new JsonObject { ["type"] = "string", ["const"] = action }
             };
             var required = new JsonArray("bridge_instance_id", "operation_id", "action");
@@ -35,7 +36,12 @@ internal static class DocumentSchema
                 properties["layout_handle"] = new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" };
                 required.Add("layout_handle");
             }
-            if (action is "save" or "export_dxf") properties["overwrite"] = Flag();
+            if (action is "save" or "export_dxf")
+            {
+                var overwrite = Flag();
+                overwrite["description"] = "True for an existing destination, including the current DWG when path is omitted.";
+                properties["overwrite"] = overwrite;
+            }
             variants.Add(new JsonObject { ["type"] = "object", ["additionalProperties"] = false, ["properties"] = properties, ["required"] = required });
         }
         return JsonSerializer.SerializeToElement(new JsonObject { ["type"] = "object", ["oneOf"] = variants });

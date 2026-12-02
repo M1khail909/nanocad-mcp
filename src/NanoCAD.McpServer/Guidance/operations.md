@@ -232,7 +232,9 @@ Read the actual variable owner, expected_expression and supported consumers firs
 
 Open, activate, create or save the user's intended drawing. Edit requests target the existing document: do not create a new document, copy or Save As by default. Use a separate destination only when requested or agreed for a concrete technical reason. Use the configured template for requested new documents; avoid repeated save/reopen checks.
 
-Saving an active drawing uses its native owning-document lifecycle when MultiCAD is already loaded, retaining module save participation. The host configuration determines the saved DWG version. Existing overwrite and other-open-document protections apply; a started false/error remains unknown rather than proof that no file changed. When continuing a saved part, refresh actual history and variable host links instead of substituting former IDs into a detached body.
+To save edits back to the active, named, writable DWG, use `action="save"` with its current `document_id`, `expected_revision`, the bridge and a fresh `operation_id`. Omit `path` and set `overwrite=true`. Omitting the path selects this DWG's existing filename, so the default `overwrite=false` returns `FILE_EXISTS`. For an unnamed drawing or an intended Save As, supply the destination `.dwg` path. Leave overwrite false for a new destination. Set it true only when the intended destination should be replaced. A path belonging to another open document is protected.
+
+Saving an active drawing uses its native owning-document lifecycle when MultiCAD is already loaded, retaining module save participation. The host configuration determines the saved DWG version. A started save with an unknown outcome requires checking the drawing and file. When continuing a saved part, refresh actual history and variable host links.
 
 # set_view
 

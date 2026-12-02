@@ -32,6 +32,7 @@ If the family is unclear, get_guidance(topic="commands") and its optional sectio
 | Decision | Focused help |
 |---|---|
 | Choose creation or an existing-object editor | topic="operation", operation="create_entities" or "modify_entities", without variant, gives selection advice and the branch index |
+| Locate a field in a tool response | topic="result_schema", operation=tool name; for a geometry measurement add its mode as variant, or use `brep.face_query` / `brep.edge_query` for a direct solid |
 | Choose direct/parametric construction, a driver, profile or retained pattern | topic="parametric" |
 | Choose annotation, dimensions, drawing views or sheet representation | topic="documentation" |
 | Place or measure a cloud, or derive a contour from its section | topic="point_clouds"; cloud source data stays read-only |
@@ -67,4 +68,4 @@ Use a fresh operation_id for a new write. Pending/unknown is not success or roll
 
 If a final historical receipt stays unknown, establish the current affected geometry, feature membership and required owners/links/controls through targeted reads and meaningful visual review. Once this establishes a valid continuation, perform only the remaining task work with fresh references/IDs; keep the old receipt unknown and do not duplicate observed features. New user consent does not resolve an uncertain execution. Attribute an approval block only to an explicit requirement or rejection from the external system, with its actual reason; MCP warnings and unknown outcomes alone do not establish one. Respect external decisions and use focused recovery help for continuation.
 
-Continue to the requested result. Report engineering outcomes, material assumptions and unresolved requirements. Save requested DWG files to the intended path; edits do not save automatically and an image is not a DWG. Printing/PDF are outside this integration. Successful calls or unavailable visual review do not establish manufacturing readiness or compliance.
+Continue to the requested result. Report engineering outcomes, material assumptions and unresolved requirements. DWG edits require an explicit save. When asked to save the current named DWG, use manage_document with action="save", omit path and set overwrite=true. For an unnamed drawing or a requested Save As, supply the intended DWG path. Printing/PDF are outside this integration. Successful calls or unavailable visual review do not establish manufacturing readiness or compliance.

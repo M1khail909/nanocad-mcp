@@ -303,6 +303,49 @@ internal static class AuditServerRoutingTests
             catch (McpProtocolException) { return; }
             throw new Exception("Guidance published an unknown analysis mode.");
         });
+        await test("result guidance returns the published envelope and narrows the requested geometry or topology data", async () =>
+        {
+            var request = new Dictionary<string, JsonElement> { ["topic"] = JsonSerializer.SerializeToElement("result_schema") };
+            foreach (var tool in ToolCatalog.Tools.Where(tool => tool.OutputSchema.HasValue))
+            {
+                request["operation"] = JsonSerializer.SerializeToElement(tool.Name["nanocad.".Length..]);
+                var full = JsonSerializer.Deserialize<JsonElement>(await ReadGuidance(request));
+                if (!JsonElement.DeepEquals(full, tool.OutputSchema!.Value))
+                    throw new Exception("Result help differs from the structured contract: " + tool.Name);
+            }
+
+            async Task<JsonElement> Fields(string operation, string variant)
+            {
+                request["operation"] = JsonSerializer.SerializeToElement(operation);
+                request["variant"] = JsonSerializer.SerializeToElement(variant);
+                var envelope = JsonSerializer.Deserialize<JsonElement>(await ReadGuidance(request));
+                var fields = envelope.GetProperty("properties");
+                var data = fields.GetProperty("data").GetProperty("anyOf");
+                if (data[1].GetProperty("type").GetString() != "null" || !fields.TryGetProperty("error", out _) ||
+                    !fields.TryGetProperty("context", out _) || !envelope.GetProperty("$defs").TryGetProperty("ref", out _) && operation == "inspect_solid_topology")
+                    throw new Exception("Focused result guidance lost envelope or reference definitions.");
+                if (operation == "inspect_solid_topology" && !fields.TryGetProperty("preparation", out _))
+                    throw new Exception("Focused topology result lost the requested preparation report.");
+                return data[0].GetProperty("properties");
+            }
+
+            foreach (string mode in NanoCAD.Contracts.GeometryAnalysisValidation.Modes)
+                if ((await Fields("analyze_geometry", mode)).GetProperty("mode").GetProperty("const").GetString() != mode)
+                    throw new Exception("Incorrect result discriminator: " + mode);
+            foreach (var (variant, rows, token) in new[] {
+                ("brep.face_query", "candidates", "snapshot_token"), ("brep.edge_query", "edges", "snapshot_token"),
+                ("model.face_query", "candidates", "face_token"), ("model.edge_query", "edges", "edge_token") })
+            {
+                var fields = await Fields("inspect_solid_topology", variant);
+                if (!fields.TryGetProperty(rows, out _) || !fields.TryGetProperty(token, out _))
+                    throw new Exception("Incorrect topology query result: " + variant);
+            }
+
+            request["operation"] = JsonSerializer.SerializeToElement("manage_document");
+            try { await ReadGuidance(request); }
+            catch (McpProtocolException) { return; }
+            throw new Exception("Result help accepted a geometry variant on a document operation.");
+        });
         await test("server command tree classifies drawing-driven solids and model rebuild as 3D routes", async () =>
         {
             var planar = await Variants("2d", "modify_entities");

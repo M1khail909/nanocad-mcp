@@ -274,7 +274,7 @@ internal static class OutputSchemas
     }
     private static JsonObject Color() => Object(("method", Text()), ("aci", Nullable(Integer())), ("rgb", Nullable(Point())));
     private static JsonObject SplineGeometry() => NativeCurveInspectionSchema342.Spline();
-    private static JsonObject SolidTopology()
+    private static JsonObject? SolidTopology(string? variant = null)
     {
         var faces = Array(Object(("native_id", Text()), ("surface_runtime_type", Text()), ("area", Nullable(Number())), ("area_unavailable_reason", Nullable(Text())), ("bounds", Object(("min", Point()), ("max", Point()))), ("forward", Bool())));
         faces["items"]!["properties"]!["bounds_kind"] = new JsonObject { ["type"] = "string", ["description"] = "planar_boundary gives extrema of the complete planar face boundary; body_conservative encloses a curved face using the source body bounds and cannot locate that face precisely. Omitted by older bridges." };
@@ -322,7 +322,15 @@ internal static class OutputSchemas
             ("snapshot_token", Text()), ("native_change_count", Nullable(Integer())), ("coordinate_system", Text()), ("boundary_of_face_id", Text()), ("curve", Nullable(Text())),
             ("boundary_edges", Integer()), ("total_matches", Integer()), ("start_index", Integer()), ("next_index", Nullable(Integer())),
             ("complete", Bool()), ("edges", Array(directEdge)));
-        return new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct, directBoundary) };
+        return variant switch
+        {
+            null => new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct, directBoundary) },
+            "brep.face_query" => direct,
+            "brep.edge_query" => directBoundary,
+            "model.face_query" => focused,
+            "model.edge_query" => boundary,
+            _ => null
+        };
     }
     private static JsonObject DrawingViews()
     {
@@ -669,7 +677,21 @@ internal static class OutputSchemas
             ("feature_unavailable_reason", Nullable(Text())), ("measurement_driver", Nullable(driver)),
             ("measurement_driver_unavailable_reason", Nullable(Text())));
     }
-    public static JsonElement For(string operation)
+    internal static JsonElement? FocusedResult(string operation, string variant)
+    {
+        var data = operation switch
+        {
+            "analyze_geometry" => GeometryModeSchema.Select(GeometryAnalysis(), variant),
+            "inspect_solid_topology" => SolidTopology(variant),
+            _ => null
+        };
+        // A selected mode can still belong to its canonical oneOf array.
+        return data == null ? null : For(operation, data.DeepClone().AsObject());
+    }
+
+    public static JsonElement For(string operation) => For(operation, null);
+
+    private static JsonElement For(string operation, JsonObject? selectedData)
     {
         if (operation == "get_operation_result") return OperationResultSchema432.Output();
         var nameGroup = Object(("name", Text()), ("ref", Ref("ref")));
@@ -818,7 +840,7 @@ internal static class OutputSchemas
         structureChange["properties"]!["raster_calibration"] = Object(("mm_per_pixel", Number()), ("check_error_mm", Nullable(Number())));
         structureChange["properties"]!["decoration_copies"] = Array(Object(("source_ref", Ref("ref")), ("copy_ref", Ref("ref")),
             ("attributes", Array(Object(("source_ref", Ref("ref")), ("copy_ref", Ref("ref")), ("tag", Text()))))));
-        JsonObject data = operation switch
+        JsonObject data = selectedData ?? operation switch
         {
             "analyze_geometry" => GeometryAnalysis(),
             "inspect_model_history" => ModelHistory(),
@@ -826,7 +848,7 @@ internal static class OutputSchemas
             "inspect_sketch_constraints" => SketchConstraints(),
             "inspect_constraints" => DocumentConstraints(),
             "get_drawing_views" => DrawingViews(),
-            "inspect_solid_topology" => SolidTopology(),
+            "inspect_solid_topology" => SolidTopology()!,
             "inspect_point_cloud" => PointCloudSchemas.InspectData(Ref("ref")),
             "analyze_point_cloud" => PointCloudSchemas.AnalysisData(Ref("ref")),
             "get_documents" => Object(("bridge_instance_id", Text()), ("active_document_id", Nullable(Text())), ("documents", Array(Ref("document_info")))),

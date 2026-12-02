@@ -4,8 +4,8 @@ namespace NanoCAD.McpServer;
 
 internal static class GeometryModeSchema
 {
-    // The input is a private copy of the canonical schema. Stop at the mode
-    // discriminator: oneOf inside the selected request can constrain other fields.
+    // Work on a private schema. A oneOf below the mode discriminator can
+    // constrain individual request fields or different valid result shapes.
     internal static JsonObject? Select(JsonObject schema, string mode)
     {
         if (schema["properties"]?["mode"] is JsonObject discriminator)
@@ -28,6 +28,7 @@ internal static class GeometryModeSchema
         if (schema["oneOf"] is not JsonArray alternatives) return null;
         var matches = alternatives.OfType<JsonObject>().Select(branch => Select(branch, mode)).OfType<JsonObject>().ToArray();
         if (matches.Length == 0) return null;
+        if (matches.Length == 1 && schema.Count == 1) return matches[0];
         // A plain object union adds no validation to its sole remaining object.
         // For unions with sibling constraints, retain those constraints in place.
         if (matches.Length == 1 && matches[0]["type"]?.GetValue<string>() == "object" &&

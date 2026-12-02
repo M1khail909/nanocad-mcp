@@ -10,7 +10,7 @@ internal static class GuidanceCatalog
     public static Tool Tool() => new()
     {
         Name = "nanocad.get_guidance",
-        Description = "Read focused operating help. topic=commands lists tools. topic=schema returns input JSON. For analyze_geometry, pass its mode as variant for the complete request schema. For create/modify variants, topic=operation shows the item and topic=schema includes common request fields. Other topics cover parametric modeling, documentation, point clouds and recovery.",
+        Description = "Use commands to list tools, schema for input JSON Schema and result_schema for output fields including data, error and preparation. For create/modify variants, operation shows the item and schema includes common request fields.",
         InputSchema = JsonSerializer.SerializeToElement(new JsonObject
         {
             ["type"] = "object",
@@ -18,25 +18,25 @@ internal static class GuidanceCatalog
             ["required"] = new JsonArray("topic"),
             ["properties"] = new JsonObject
             {
-                ["topic"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("commands", "schema", "operation", "parametric", "documentation", "point_clouds", "recovery") },
+                ["topic"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("commands", "schema", "result_schema", "operation", "parametric", "documentation", "point_clouds", "recovery") },
                 ["section"] = new JsonObject { ["type"] = "string", ["description"] = "Optional for topic=commands only. Omit for the compact top-level index.", ["enum"] = new JsonArray(CommandTreeCatalog.SectionNames.Select(n => (JsonNode?)JsonValue.Create(n)).ToArray()) },
                 ["operation"] = new JsonObject
                 {
                     ["type"] = "string",
-                    ["description"] = "Required for topic=operation or schema. Tool name without nanocad. prefix.",
+                    ["description"] = "Required for topic=operation, schema or result_schema. Tool name without nanocad. prefix.",
                     ["enum"] = new JsonArray(ToolCatalog.OperationNames.Select(n => (JsonNode?)JsonValue.Create(n)).ToArray())
                 },
-                ["variant"] = new JsonObject { ["type"] = "string", ["description"] = "Exact create/modify item variant, or an analyze_geometry mode. Geometry modes return their complete request schema." },
+                ["variant"] = new JsonObject { ["type"] = "string", ["description"] = "Input accepts a create/modify item or analyze_geometry mode. Results accept an analysis mode or a topology branch (brep.face_query, brep.edge_query, model.face_query, model.edge_query). Omit for all results." },
                 ["include_envelope"] = new JsonObject { ["type"] = "boolean", ["description"] = "For array item variants, true includes common request fields and false references them. Defaults to true for schema and false for operation." }
             },
             ["allOf"] = new JsonArray(
                 new JsonObject
                 {
-                    ["if"] = new JsonObject { ["properties"] = new JsonObject { ["topic"] = new JsonObject { ["enum"] = new JsonArray("schema", "operation") } } },
+                    ["if"] = new JsonObject { ["properties"] = new JsonObject { ["topic"] = new JsonObject { ["enum"] = new JsonArray("schema", "operation", "result_schema") } } },
                     ["then"] = new JsonObject { ["required"] = new JsonArray("operation") },
                     ["else"] = Forbidden("operation", "variant", "include_envelope")
                 },
-                new JsonObject { ["if"] = new JsonObject { ["required"] = new JsonArray("include_envelope") }, ["then"] = new JsonObject { ["required"] = new JsonArray("variant") } },
+                new JsonObject { ["if"] = new JsonObject { ["required"] = new JsonArray("include_envelope") }, ["then"] = new JsonObject { ["required"] = new JsonArray("variant"), ["properties"] = new JsonObject { ["topic"] = new JsonObject { ["enum"] = new JsonArray("schema", "operation") } } } },
                 new JsonObject
                 {
                     ["if"] = new JsonObject { ["properties"] = new JsonObject { ["topic"] = new JsonObject { ["const"] = "commands" } } },
@@ -69,14 +69,17 @@ internal static class GuidanceCatalog
             if (hasOperation || hasVariant) throw new McpProtocolException("Command-tree help uses only topic and optional section.", McpErrorCode.InvalidParams);
             return new() { Content = [new TextContentBlock { Text = CommandTreeCatalog.Read(hasSection ? section.GetString() : null) }] };
         }
-        if (hasVariant && ((topic != "schema" && topic != "operation") || variant.ValueKind != JsonValueKind.String))
-            throw new McpProtocolException("variant is a string for topic=schema or operation only.", McpErrorCode.InvalidParams);
+        if (hasVariant && (topic is not ("schema" or "operation" or "result_schema") || variant.ValueKind != JsonValueKind.String))
+            throw new McpProtocolException("variant requires an operation and a string selector.", McpErrorCode.InvalidParams);
         string text;
-        if (topic == "schema")
+        if (topic is "schema" or "result_schema")
         {
             if (!hasOperation || value.ValueKind != JsonValueKind.String || !ToolCatalog.OperationNames.Contains(value.GetString()))
                 throw new McpProtocolException("Choose an existing operation for schema help.", McpErrorCode.InvalidParams);
-            return new() { Content = [new TextContentBlock { Text = ReadInput(value.GetString()!, hasVariant ? variant.GetString() : null, includeEnvelope) }] };
+            string operation = value.GetString()!;
+            string? selector = hasVariant ? variant.GetString() : null;
+            text = topic == "result_schema" ? ReadResult(operation, selector) : ReadInput(operation, selector, includeEnvelope);
+            return new() { Content = [new TextContentBlock { Text = text }] };
         }
         if (topic == "operation")
         {
@@ -103,6 +106,14 @@ internal static class GuidanceCatalog
         ["not"] = new JsonObject { ["anyOf"] = new JsonArray(names.Select(n => (JsonNode?)new JsonObject { ["required"] = new JsonArray(n) }).ToArray()) }
     };
     internal static string ReadSchema(string operation, string? variant) => ReadInput(operation, variant, true);
+
+    private static string ReadResult(string operation, string? variant)
+    {
+        if (variant == null)
+            return ToolCatalog.Tools.Single(t => t.Name == "nanocad." + operation).OutputSchema!.Value.GetRawText();
+        return OutputSchemas.FocusedResult(operation, variant)?.GetRawText()
+            ?? throw new McpProtocolException("Unknown result variant. Choose an analyze_geometry mode or an inspect_solid_topology query (brep.face_query, brep.edge_query, model.face_query or model.edge_query). Omit variant for the complete result schema.", McpErrorCode.InvalidParams);
+    }
 
     private static string ReadInput(string operation, string? variant, bool includeEnvelope)
     {
