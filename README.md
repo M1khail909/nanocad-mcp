@@ -27,9 +27,9 @@ Each operation has its own requirements. Read [capabilities and limits](docs/en/
 
 The release includes the MCP server runtime. You do not need Python, a compiler or the nanoCAD SDK to use the packaged application. The integration runs locally; your AI client may send drawing information and images to its provider. Read [data and privacy](docs/en/privacy.md).
 
-## What's new in 464
+## What's new in 465
 
-Drawing tools can locate stations along a curve and update an associative hatch from selected boundary curves. Solid inspection can select the edges of a face for finishing and measure several walls in one section. Parameter inspection traces a driver's consumers, and sheet inspection identifies views and dimension anchors for a selected body. [Release notes](RELEASE-NOTES.md#build-464)
+Drawing dimensions can be reattached to replacement geometry. Sheet tools check dimension labels against a projection before moving them. Direct extrusion and revolution accept profiles in a local workplane. Parametric edits verify blind holes that follow an extrusion end face. Linked PNG underlays can be captured in drawing coordinates. [Release notes](RELEASE-NOTES.md#build-465)
 
 ## Download
 
@@ -37,10 +37,10 @@ Published installers and ready-to-run archives are available on [GitHub Releases
 
 | File | Use it for |
 |---|---|
-| `NanoCAD-MCP-Setup-464.exe` | Guided installation and assistant configuration |
-| `nanocad-mcp-local-464.zip` | Manual setup, or installation from an extracted folder |
+| `NanoCAD-MCP-Setup-465.exe` | Guided installation and assistant configuration |
+| `nanocad-mcp-local-465.zip` | Manual setup, or installation from an extracted folder |
 
-Checksums for this build are listed in `SHA256SUMS-464.txt`.
+Checksums for this build are listed in `SHA256SUMS-465.txt`.
 
 ## Get started
 

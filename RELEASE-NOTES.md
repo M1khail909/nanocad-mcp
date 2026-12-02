@@ -2,6 +2,14 @@
 
 [Documentation](docs/en/index.md)
 
+## Build 465
+
+- Existing associative dimensions can be reattached to replacement geometry by specifying the source and snap for each measured point. Subsequent edits to the replacement curve update the original dimension.
+- Sheet tools can check a dimension label against projected lines and arcs at a proposed position. Text on an associated projected diameter can be moved in paper coordinates when the effective DIMTMOVE is 2.
+- Direct extrusion and revolution accept inline profiles in an inclined local workplane. Extrusion supports signed heights, and a partial revolution can start at an angle relative to the local X axis.
+- Parameter inspection identifies the parent face of a fixed hole. After a one-sided extrusion changes length, the parameter editor verifies that supported blind holes follow its end face and retain their geometry.
+- Drawing captures can align a linked true-color PNG with DWG vectors using the referenced file on the supported nanoCAD 26 renderer. Polygonal raster clipping now retains the last corner after saving and reopening the DWG.
+
 ## Build 464
 
 - Added distance-along-curve measurements for open lines, arcs and polylines. Results include station coordinates and local tangent directions.
