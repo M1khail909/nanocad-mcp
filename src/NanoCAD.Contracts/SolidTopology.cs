@@ -56,11 +56,15 @@ public static class SolidTopologyValidation
 
 public sealed record ModelEdgeQuery(string BoundaryOfFaceId, string? Curve, int StartIndex, int PageSize)
 {
+    public bool DirectBrep { get; init; }
+    public string? SnapshotToken { get; init; }
+
     public static ModelEdgeQuery Parse(JsonElement value)
     {
         static DomainException Invalid(string message) => new("INVALID_ARGUMENT", "edge_query: " + message);
         if (value.ValueKind != JsonValueKind.Object) throw Invalid("Expected an object.");
-        string? face = null, curve = null;
+        string? face = null, curve = null, token = null;
+        bool direct = false;
         int start = 0, size = 30;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in value.EnumerateObject())
@@ -69,8 +73,14 @@ public sealed record ModelEdgeQuery(string BoundaryOfFaceId, string? Curve, int 
             if (!seen.Add(property.Name)) throw Invalid("Duplicate " + property.Name + ".");
             switch (property.Name)
             {
-                case "boundary_of_face_id" when item.ValueKind == JsonValueKind.String && Guid.TryParse(item.GetString(), out var id) && id != Guid.Empty:
-                    face = id.ToString("B").ToUpperInvariant();
+                case "boundary_of_face_id" when item.ValueKind == JsonValueKind.String:
+                    face = item.GetString();
+                    break;
+                case "identity_space" when item.ValueKind == JsonValueKind.String && item.GetString() is "model" or "brep":
+                    direct = item.GetString() == "brep";
+                    break;
+                case "snapshot_token" when item.ValueKind == JsonValueKind.String:
+                    token = item.GetString();
                     break;
                 case "curve" when item.ValueKind == JsonValueKind.String && item.GetString() is "line" or "circle" or "circular_arc":
                     curve = item.GetString();
@@ -82,6 +92,17 @@ public sealed record ModelEdgeQuery(string BoundaryOfFaceId, string? Curve, int 
                     throw Invalid("Unknown property or invalid value for " + property.Name + ".");
             }
         }
-        return new(face ?? throw Invalid("A current model_face_id is required."), curve, start, size);
+        if (direct)
+        {
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            if (!long.TryParse(face, System.Globalization.NumberStyles.None, culture, out var id) || id <= 0 || face != id.ToString(culture))
+                throw Invalid("A brep boundary requires the current canonical native face ID.");
+            if (token == null || token.Length != 64 || token.Any(c => c is not (>= '0' and <= '9' or >= 'A' and <= 'F')))
+                throw Invalid("Use the snapshot_token from the same body's B-rep face selection.");
+            return new(face!, curve, start, size) { DirectBrep = true, SnapshotToken = token };
+        }
+        if (token != null || !Guid.TryParse(face, out var modelFace) || modelFace == Guid.Empty)
+            throw Invalid("A model boundary requires a current model_face_id. snapshot_token is for brep queries.");
+        return new(modelFace.ToString("B").ToUpperInvariant(), curve, start, size);
     }
 }

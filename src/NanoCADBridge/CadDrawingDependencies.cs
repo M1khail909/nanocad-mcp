@@ -3,12 +3,14 @@ using Teigha.DatabaseServices;
 
 namespace NanoCADBridge;
 
-internal static class CadDrawingDependencies
+internal sealed class CadDrawingDependencies(Transaction tr, Action cancel)
 {
+    private sealed record HatchInventory(HashSet<ObjectId> Sources, object AssociatedLink);
+    private readonly Dictionary<ObjectId, HatchInventory> _hatches = new();
     private static string Handle(ObjectId id) => Validation.NormalizeHandle(id.Handle.ToString());
     private static bool Live(ObjectId id) => !id.IsNull && id.IsValid && !id.IsErased && !id.IsEffectivelyErased;
 
-    internal static object Read(Entity entity, Transaction tr, Action cancel)
+    internal object Read(Entity entity)
     {
         if (entity is BlockReference block) return Block(block, tr, cancel);
         if (entity is not Curve)
@@ -27,7 +29,7 @@ internal static class CadDrawingDependencies
                 try
                 {
                     var target = tr.GetObject(id, OpenMode.ForRead);
-                    link = ReadLink(entity, target, tr, cancel);
+                    link = ReadLink(entity, target);
                 }
                 catch (DomainException error) when (error.Error.code.StartsWith("UNSUPPORTED_", StringComparison.Ordinal))
                 {
@@ -44,35 +46,20 @@ internal static class CadDrawingDependencies
         return new { scope = "selected_curve_persistent_reactors", source_handle = Handle(entity.ObjectId), links };
     }
 
-    private static object ReadLink(Entity source, DBObject target, Transaction tr, Action cancel)
+    private object ReadLink(Entity source, DBObject target)
     {
         string handle = Handle(target.ObjectId);
         if (target is Hatch hatch)
         {
-            var loops = new List<object>();
-            var loopBudget = new SerializedCapacity357(Wire.PayloadBudget - 8192, cancel);
-            bool found = false;
-            for (int i = 0; i < hatch.NumberOfLoops; i++)
+            if (!_hatches.TryGetValue(hatch.ObjectId, out var inventory))
             {
-                cancel();
-                using var ids = hatch.GetAssociatedObjectIdsAt(i);
-                var sources = new List<string>();
-                var memberBudget = new SerializedCapacity357(Wire.PayloadBudget - 8192, cancel);
-                foreach (ObjectId id in ids)
-                {
-                    cancel();
-                    if (!Live(id)) return new { kind = "unresolved_reactor", reactor_handle = handle, reason = "Hatch loop contains an unavailable boundary." };
-                    string name = Handle(id);
-                    memberBudget.Add(name);
-                    sources.Add(name);
-                    found |= id == source.ObjectId;
-                }
-                var loop = new { index = i, loop_type = hatch.GetLoopAt(i).LoopType.ToString(), source_handles = sources };
-                loopBudget.Add(loop);
-                loops.Add(loop);
+                inventory = ReadHatch(hatch, handle);
+                if (inventory == null)
+                    return new { kind = "unresolved_reactor", reactor_handle = handle, reason = "Hatch loop contains an unavailable boundary." };
+                _hatches.Add(hatch.ObjectId, inventory);
             }
-            if (found && hatch.Associative && hatch.OwnerId == source.OwnerId)
-                return new { kind = "associative_hatch", hatch_handle = handle, loops };
+            if (inventory.Sources.Contains(source.ObjectId) && hatch.Associative && hatch.OwnerId == source.OwnerId)
+                return inventory.AssociatedLink;
             return new { kind = "unresolved_reactor", reactor_handle = handle, reason = "The Hatch has no reciprocal local associative loop for this source." };
         }
         using var binding = CadNativeDimAssocBinding434.TryBind(target);
@@ -103,6 +90,34 @@ internal static class CadDrawingDependencies
         if (target is Group && CadDrawingGroups431.OrganizationalReactor(source, target.ObjectId, tr, cancel))
             return new { kind = "selection_group", group_handle = handle };
         return new { kind = "other_reactor", reactor_handle = handle, runtime_type = target.GetType().Name };
+    }
+
+    private HatchInventory? ReadHatch(Hatch hatch, string handle)
+    {
+        var members = new HashSet<ObjectId>();
+        var loops = new List<object>();
+        var loopBudget = new SerializedCapacity357(Wire.PayloadBudget - 8192, cancel);
+        int count = hatch.NumberOfLoops;
+        for (int i = 0; i < count; i++)
+        {
+            cancel();
+            using var ids = hatch.GetAssociatedObjectIdsAt(i);
+            var sources = new List<string>();
+            var memberBudget = new SerializedCapacity357(Wire.PayloadBudget - 8192, cancel);
+            foreach (ObjectId id in ids)
+            {
+                cancel();
+                if (!Live(id)) return null;
+                string name = Handle(id);
+                memberBudget.Add(name);
+                sources.Add(name);
+                members.Add(id);
+            }
+            var loop = new { index = i, loop_type = hatch.GetLoopAt(i).LoopType.ToString(), source_handles = sources };
+            loopBudget.Add(loop);
+            loops.Add(loop);
+        }
+        return new(members, new { kind = "associative_hatch", hatch_handle = handle, loops });
     }
 
     private static object Block(BlockReference insertion, Transaction tr, Action cancel)

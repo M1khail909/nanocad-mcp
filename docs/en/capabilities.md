@@ -16,6 +16,10 @@ The calculation uses the actual selected geometry, its relations and the sketch 
 
 ## Drawing layout and part inspection
 
+To lay out holes, marks or transverse lines along an open Line, Arc or lightweight Polyline, use `analyze_geometry` with `mode=curve_stations`. Select the curve, supply its workplane, choose `station_from=start` or `end`, and pass the distances in drawing units. Each station returns a WCS point and a travel direction where defined. A corner reports the incoming and outgoing directions separately. Distances beyond the curve are identified individually. The results describe the current geometry. Objects placed using these coordinates can be repositioned by reading the stations again after an edit.
+
+For a machined edge on a direct solid, identify its supporting face with `inspect_solid_topology.face_query` in the `brep` identity space. Pass its native face ID and snapshot token to `edge_query` using the same body and identity space. The boundary query distinguishes lines, full circles and circular arcs. Use the returned geometry to choose among similar rims. Request preparation for `chamfer_solid` or `fillet_solid` to obtain the corresponding native references. In an asymmetric chamfer the selected base face determines which side receives the base distance. Obtain fresh references after the solid changes.
+
 For related orthographic projections, select the parent view in `get_drawing_views` and set `sheet_placement.include_aligned_group=true`. The preview considers paper boundaries, title-block graphics, the alignment side of each child, room for dimensions and the measured extents of attached annotations. Review the proposed origins and label conflicts before applying the group of view edits. An independent paper dimension stays at its paper coordinates.
 
 `inspect_model_history` with `history_focus=issues` traces a failing feature through its observed inputs to an earlier failing sketch, profile or operation. It reports native messages and the sketch support when available. Missing links limit how far the failure can be traced.

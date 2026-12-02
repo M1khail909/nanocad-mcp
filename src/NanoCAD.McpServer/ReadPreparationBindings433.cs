@@ -586,7 +586,27 @@ public static class ReadPreparationBindings433
 
         internal void Topology(JsonElement data)
         {
-            if (operation != "modify_entities" || !Get(data, "source_ref", out var reference) || !Reference(reference)) return;
+            if (!Get(data, "source_ref", out var reference) || !Reference(reference)) return;
+            if (Text(data, "identity_space") == "brep" && Text(data, "boundary_of_face_id") != null &&
+                Text(data, "snapshot_token") != null)
+            {
+                bool copy = operation == "create_entities" && variant is "fillet_copy" or "chamfer_copy";
+                if (copy || Variant("fillet_solid", "chamfer_solid"))
+                    foreach (var (edge, pointer) in Array(data, "edges", "/data"))
+                    {
+                        if (Text(edge, "native_id") == null) continue;
+                        var selection = Candidate(pointer, Target(reference));
+                        if (copy) Bind(selection, "source_handle", reference, "handle", "/data/source_ref");
+                        else Handle(selection, reference, "/data/source_ref");
+                        Bind(selection, "topology_token", data, "snapshot_token", "/data");
+                        Bind(selection, "edges/0", edge, "native_id", pointer);
+                        Bind(selection, "base_face", data, "boundary_of_face_id", "/data");
+                        Current(selection, "curve_type", edge, "curve_type", pointer);
+                        output.Add(selection);
+                    }
+                return;
+            }
+            if (operation != "modify_entities") return;
             if (Variant("add_model_fillet", "add_model_chamfer") && Text(data, "edge_token") != null &&
                 Text(data, "last_item_id") != null && Field("model_edge_ids"))
             {

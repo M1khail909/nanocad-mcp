@@ -282,6 +282,27 @@ internal static class AuditServerRoutingTests
                 throw new Exception("Guidance accepted the envelope option " + description + ".");
             }
         });
+        await test("focused geometry guidance selects every analysis mode accepted by the parser", async () =>
+        {
+            var request = new Dictionary<string, JsonElement>
+            {
+                ["topic"] = JsonSerializer.SerializeToElement("schema"),
+                ["operation"] = JsonSerializer.SerializeToElement("analyze_geometry")
+            };
+            foreach (string mode in NanoCAD.Contracts.GeometryAnalysisValidation.Modes)
+            {
+                request["variant"] = JsonSerializer.SerializeToElement(mode);
+                var schema = JsonSerializer.Deserialize<JsonElement>(await ReadGuidance(request));
+                if (schema.GetProperty("properties").GetProperty("mode").GetProperty("const").GetString() != mode ||
+                    !schema.GetProperty("required").EnumerateArray().Any(value => value.GetString() == "mode") ||
+                    schema.GetProperty("additionalProperties").GetBoolean())
+                    throw new Exception("Focused help lost the exact request for " + mode);
+            }
+            request["variant"] = JsonSerializer.SerializeToElement("unsupported_mode");
+            try { await ReadGuidance(request); }
+            catch (McpProtocolException) { return; }
+            throw new Exception("Guidance published an unknown analysis mode.");
+        });
         await test("server command tree classifies drawing-driven solids and model rebuild as 3D routes", async () =>
         {
             var planar = await Variants("2d", "modify_entities");

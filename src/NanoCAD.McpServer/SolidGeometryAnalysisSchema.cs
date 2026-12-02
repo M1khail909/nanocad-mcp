@@ -8,15 +8,14 @@ internal static class SolidGeometryAnalysisSchema
     {
         var modes = (JsonArray)schema["properties"]!["mode"]!["enum"]!;
         foreach (string mode in NanoCAD.Contracts.SolidGeometryAnalysisValidation.Modes) modes.Add(mode);
-        schema["properties"]!["mode"]!["description"] = "solid_containment checks one WCS point against one top-level native Solid3d. Native bounds can prove the point is outside. Points within those bounds require whole-body B-rep classification, which can be unavailable on the host. solid_interference checks two top-level native Solid3d shapes using detached copies. It does not measure clearance or classify touching. These solid modes do not accept workplane.";
         var conditions = (JsonArray)schema["allOf"]!;
         conditions.Add(JsonNode.Parse("""
           {"if":{"properties":{"mode":{"const":"solid_containment"}}},
-           "then":{"required":["point"],"properties":{"handles":{"minItems":1,"maxItems":1}},"not":{"required":["workplane"]}}}
+           "then":{"description":"Classify a WCS point against one top-level Solid3d. Native bounds can prove exclusion. Points within the bounds need whole-body B-rep classification, which can be unavailable on the host.","required":["point"],"properties":{"handles":{"minItems":1,"maxItems":1}},"not":{"required":["workplane"]}}}
           """));
         conditions.Add(JsonNode.Parse("""
           {"if":{"properties":{"mode":{"const":"solid_interference"}}},
-           "then":{"properties":{"handles":{"minItems":2,"maxItems":2}},
+           "then":{"description":"Check two top-level Solid3d bodies for material interference using detached copies. Clearance and touching are outside this measurement.","properties":{"handles":{"minItems":2,"maxItems":2}},
                    "allOf":[{"not":{"required":["point"]}},{"not":{"required":["workplane"]}}]}}
           """));
     }

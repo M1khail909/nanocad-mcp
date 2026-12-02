@@ -39,6 +39,29 @@ internal static class SolidTopologyTests
                 throw new Exception("Native and B-rep face identities were conflated in the contract.");
             return Task.CompletedTask;
         });
+        await test("direct boundary query binds a canonical B-rep face to its body snapshot without accepting model identities", () =>
+        {
+            var input = Input();
+            string token = new string('A', 64), model = Guid.NewGuid().ToString("B");
+            input["edge_query"] = new { snapshot_token = token, boundary_of_face_id = "19", curve = "circular_arc", identity_space = "brep" };
+            var direct = SolidTopologyValidation.Parse(Wire.Element(input)).EdgeQuery!;
+            if (!direct.DirectBrep || direct.BoundaryOfFaceId != "19" || direct.Curve != "circular_arc" || direct.SnapshotToken != token)
+                throw new Exception("Direct selection lost face, curve classification or token.");
+            foreach (var bad in new[] { "019", "0", "-1", "9223372036854775808", model })
+            {
+                input["edge_query"] = new { identity_space = "brep", boundary_of_face_id = bad, snapshot_token = token };
+                Reject(input);
+            }
+            foreach (object bad in new object[] { new { identity_space = "brep", boundary_of_face_id = "19" },
+                new { identity_space = "brep", boundary_of_face_id = "19", snapshot_token = token.ToLowerInvariant() },
+                new { identity_space = "model", boundary_of_face_id = model, snapshot_token = token },
+                new { identity_space = "unknown", boundary_of_face_id = model } })
+            {
+                input["edge_query"] = bad;
+                Reject(input);
+            }
+            return Task.CompletedTask;
+        });
         await test("native boundary edge query requires a current face and advertises feature edge identities", () =>
         {
             string id = Guid.NewGuid().ToString("B").ToUpperInvariant();

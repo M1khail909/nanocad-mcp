@@ -8,12 +8,14 @@ namespace NanoCADBridge;
 
 internal static class SolidFinisher
 {
-    private static JsonElement Snapshot(Solid3d solid, EntityRef source, Action? cancel) => Wire.Element(SolidTopologyReader.Capture(solid, source, CancellationToken.None, cancel));
+    private static JsonElement Snapshot(Solid3d solid, EntityRef source, Action? cancel, Solid3d residentSource) =>
+        Wire.Element(SolidTopologyReader.Capture(solid, source, CancellationToken.None, cancel, residentSource: residentSource));
     private static void Need(bool condition, string code, string message) { if (!condition) throw new DomainException(code, message); }
-    internal static void Validate(SolidFinishingCopySpec spec, Solid3d source, EntityRef reference, Action? cancel = null)
+    internal static void Validate(SolidFinishingCopySpec spec, Solid3d source, EntityRef reference, Action? cancel = null, Solid3d? residentSource = null)
     {
         var boundary = spec.BaseFace == null ? null : new HashSet<string>(StringComparer.Ordinal);
-        var snapshot = Wire.Element(SolidTopologyReader.Capture(source, reference, CancellationToken.None, cancel, selectedFace: spec.BaseFace, selectedBoundaryEdges: boundary));
+        var snapshot = Wire.Element(SolidTopologyReader.Capture(source, reference, CancellationToken.None, cancel, selectedFace: spec.BaseFace, selectedBoundaryEdges: boundary,
+            residentSource: residentSource));
         Need(snapshot.GetProperty("snapshot_token").GetString() == spec.TopologyToken, "STALE_TOPOLOGY", "Reacquire the source topology; snapshot differs.");
         string collection = spec.Kind == "shell_copy" ? "faces" : "edges";
         var ids = snapshot.GetProperty(collection).EnumerateArray().Select(x => x.GetProperty("native_id").GetString()).ToHashSet(StringComparer.Ordinal);
@@ -29,16 +31,16 @@ internal static class SolidFinisher
         {
             // IDs are never assumed to survive cloning. Verify the entire
             // topology under the same logical source reference before editing.
-            Need(result.ObjectId.IsNull && Snapshot(result, reference, cancel).GetProperty("snapshot_token").GetString() == spec.TopologyToken,
+            Need(result.ObjectId.IsNull && Snapshot(result, reference, cancel, source).GetProperty("snapshot_token").GetString() == spec.TopologyToken,
                 "SUBENTITY_IDENTITY_UNAVAILABLE", "Clone does not retain the complete source topology mapping.");
             Apply(spec, result, reference, true, cancel);
             return result;
         }
         catch { result.Dispose(); throw; }
     }
-    internal static SolidStockGeometry353? Apply(SolidFinishingCopySpec spec, Solid3d target, EntityRef reference, bool topologyAlreadyValidated = false, Action? cancel = null)
+    internal static SolidStockGeometry353? Apply(SolidFinishingCopySpec spec, Solid3d target, EntityRef reference, bool topologyAlreadyValidated = false, Action? cancel = null, Solid3d? residentSource = null)
     {
-        if (!topologyAlreadyValidated) Validate(spec, target, reference, cancel);
+        if (!topologyAlreadyValidated) Validate(spec, target, reference, cancel, residentSource);
         cancel?.Invoke();
         SubentityId Id(string value, SubentityType kind) => new(kind, new IntPtr(long.Parse(value, CultureInfo.InvariantCulture)));
         var kind = spec.Kind == "shell_copy" ? SubentityType.Face : SubentityType.Edge;

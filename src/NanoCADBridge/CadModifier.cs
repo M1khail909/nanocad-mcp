@@ -578,9 +578,11 @@ internal static class CadModifier
                     }
                     else
                     {
-                        if (operation is SolidOffsetEdit353 offset) CadSolidStockEditor353.Offset(offset, (Solid3d)entity, new(args.BridgeId, args.DocumentId, handle), cancel);
+                        if (operation is SolidOffsetEdit353 offset) CadSolidStockEditor353.Offset(offset, (Solid3d)entity, new(args.BridgeId, args.DocumentId, handle), cancel,
+                            (Solid3d)tr.GetObject(resolved.Sources[handle], OpenMode.ForRead));
                         else if (operation is SolidBooleanEditSpec boolean) CadSolidBooleanEditor.Apply(boolean, (Solid3d)entity, h => (Solid3d)tr.GetObject(resolved.Sources[h], OpenMode.ForRead), cancel);
-                        else if (operation is SolidFinishingEditSpec finish) SolidFinisher.Apply(finish.AsCopySpec(entity.Layer), (Solid3d)entity, new(args.BridgeId, args.DocumentId, handle), cancel: cancel);
+                        else if (operation is SolidFinishingEditSpec finish) SolidFinisher.Apply(finish.AsCopySpec(entity.Layer), (Solid3d)entity, new(args.BridgeId, args.DocumentId, handle),
+                            cancel: cancel, residentSource: (Solid3d)tr.GetObject(resolved.Sources[handle], OpenMode.ForRead));
                         else if (operation is SolidFaceEditSpec face) CadSolidFaceEditor.Apply(face, (Solid3d)entity, new(args.BridgeId, args.DocumentId, handle), cancel);
                         else if (operation is SolidDrillEditSpec drill) SolidCreator.Drill(drill.AsCopySpec(entity.Layer), (Solid3d)entity);
                         else if (operation is WipeoutBoundaryEdit431 maskBoundary) CadWipeout431.SetBoundary((Wipeout)entity, maskBoundary, tr, cancel, resident: false);

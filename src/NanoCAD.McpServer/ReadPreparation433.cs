@@ -89,11 +89,23 @@ public static class ReadPreparation433
         var candidates = ReadPreparationBindings433.Candidates(reader, selection.Operation, selection.Variant, data, result.context, selection.Branch);
         var fields = Fields(selection);
         var common = bindings.Select(node => node!["argument"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+        // A bound first scalar item supplies an array that permits a single item.
+        // A partial object or one item of a required pair still needs more input.
+        var singleItemArrays = new HashSet<string>(StringComparer.Ordinal);
+        if (ArrayField(selection.Operation) is { } listName && selection.Branch.TryGetProperty("properties", out var branchFields))
+            foreach (var field in branchFields.EnumerateObject())
+                if (field.Value.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "array" &&
+                    (!field.Value.TryGetProperty("minItems", out var min) || min.GetInt32() <= 1) &&
+                    field.Value.TryGetProperty("items", out var items) && items.TryGetProperty("type", out var itemType) &&
+                    itemType.ValueKind == JsonValueKind.String && itemType.GetString() is "string" or "number" or "integer" or "boolean")
+                    singleItemArrays.Add("/" + listName + "/0/" + field.Name);
         foreach (var candidate in candidates.OfType<JsonObject>())
         {
             var bound = new HashSet<string>(common, StringComparer.Ordinal);
             if (candidate["bindings"] is JsonArray observed)
                 foreach (var binding in observed.OfType<JsonObject>()) if (binding["argument"] is JsonValue argument) bound.Add(argument.GetValue<string>());
+            foreach (var array in singleItemArrays)
+                if (bound.Contains(array + "/0")) bound.Add(array);
             candidate["unbound_required"] = new JsonArray(fields.OfType<JsonObject>().Where(field => field["required"]!.GetValue<bool>() && !bound.Contains(field["argument"]!.GetValue<string>()))
                 .Select(field => (JsonNode?)new JsonObject { ["argument"] = field["argument"]!.DeepClone(), ["alternative"] = field["alternative"]?.DeepClone() }).ToArray());
         }

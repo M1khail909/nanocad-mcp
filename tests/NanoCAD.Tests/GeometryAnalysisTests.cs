@@ -42,6 +42,20 @@ internal static class GeometryAnalysisTests
             if (result.Components.Single().status != "ambiguous_coincidence") throw new Exception("A transitive coincidence chain was treated as one junction.");
             return Task.CompletedTask;
         });
+        await test("selected contour gaps keep every equidistant end in traversal order", () =>
+        {
+            SelectedContours.Source[] lines = [
+                new("A", new(0, 0), new(0, 30), false),
+                new("B", new(-2, 0), new(-2, 50), false),
+                new("C", new(2, 0), new(2, 70), false)
+            ];
+            var result = SelectedContours.Build(lines.Reverse(), 0, () => { });
+            var ties = result.Gaps.Where(g => g.from.handle == "A" && g.from.end == "start").ToArray();
+            if (!ties.Select(g => g.nearest.handle).SequenceEqual(new[] { "B", "C" }) ||
+                ties.Any(g => g.distance != 2 || g.nearest.end != "start"))
+                throw new Exception("A tied nearest endpoint was omitted or reordered.");
+            return Task.CompletedTask;
+        });
         await test("smooth junction measurement distinguishes path continuation, a right angle and a cusp", () =>
         {
             var edge = new SketchConstraintCurve("first", "line", new(0, 0), new(2, 0));

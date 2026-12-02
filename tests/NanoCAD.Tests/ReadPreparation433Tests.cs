@@ -215,6 +215,45 @@ internal static class ReadPreparation433Tests
             Check(Binding(sources, "/operations/0/targets/0/view_token")?["value"]!.GetValue<string>() == Token && Binding(sources, "source_handles") == null, "Source replacement invented a new selection or lost token.");
             return Task.CompletedTask;
         });
+        await test("direct edge preparation binds the observed face and edge for each finishing candidate", () =>
+        {
+            var body = Result.Ok("edges", new
+            {
+                source_ref = Ref("53B"),
+                identity_space = "brep",
+                boundary_of_face_id = "19",
+                snapshot_token = Token,
+                edges = new[] { new { native_id = "27", curve_type = "line" }, new { native_id = "31", curve_type = "line" } }
+            }, Context());
+            foreach (var (operation, variant) in new[] { ("modify_entities", "chamfer_solid"), ("modify_entities", "fillet_solid"),
+                         ("create_entities", "chamfer_copy"), ("create_entities", "fillet_copy") })
+            {
+                var selection = Select("inspect_solid_topology", operation, variant);
+                var prep = ReadPreparation433.Build("inspect_solid_topology", selection, body);
+                CheckSources(prep, body, selection);
+                var candidates = prep["candidates"]!.AsArray().OfType<JsonObject>().ToArray();
+                Check(candidates.Length == 2, "Equally classified edges must remain separate choices.");
+                for (var i = 0; i < candidates.Length; i++)
+                {
+                    var item = candidates[i];
+                    Check(Binding(item, "topology_token")?["value"]!.GetValue<string>() == Token &&
+                        Binding(item, "edges/0")?["value"]!.GetValue<string>() == (i == 0 ? "27" : "31") &&
+                        Binding(item, operation == "modify_entities" ? "handles/0" : "source_handle")?["value"]!.GetValue<string>() == "53B",
+                        "The candidate lost the source handle, snapshot or specific edge.");
+                    Check((Binding(item, "base_face")?["value"]?.GetValue<string>()) == (variant.StartsWith("chamfer") ? "19" : null),
+                        "Chamfer base face must come from the observed boundary.");
+                    Check(Binding(item, "radius") == null && Binding(item, "base_distance") == null && Binding(item, "other_distance") == null,
+                        "The adapter chose an engineering dimension.");
+                    Check(!item["unbound_required"]!.AsArray().Any(field => field!["argument"]!.GetValue<string>() is
+                        "/operations/0/edges" or "/operations/0/handles" or "/entities/0/edges"),
+                        "Bound singleton edge and handle arrays were reported as missing.");
+                }
+            }
+            var modelFeature = Select("inspect_solid_topology", "modify_entities", "add_model_chamfer");
+            Check(ReadPreparation433.Build("inspect_solid_topology", modelFeature, body)["candidate_count"]!.GetValue<int>() == 0,
+                "B-rep edges were offered as MultiCAD feature bindings.");
+            return Task.CompletedTask;
+        });
         await test("preparation carries selected native finishing edges and offers full projected circle centers", () =>
         {
             const string edge = "{F8FFAFC0-C822-412B-8648-66012E9EDD5B}";

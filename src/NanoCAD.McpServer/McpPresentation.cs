@@ -21,7 +21,7 @@ internal static class McpPresentation
             "nanocad.modify_entities" => "Edit native geometry, annotations or part history, or add a feature. Read get_guidance(topic=operation, operation=modify_entities, variant=the exact item operation). For Model Space erase, request inspect_objects with erase_assessment=true for the whole set. " + ToolUsage.ModifyEntitiesHostLimits,
             "nanocad.modify_structure" => "Edit layers, styles, blocks, views, layouts or viewports. Read get_guidance(topic=operation, operation=modify_structure, variant=the exact item operation) for its batching and ownership rules.",
             "nanocad.inspect_model_history" => "Trace part history and drivers. Use history_focus=issues to locate an upstream rebuild error and its affected features. Select native IDs for detail.",
-            "nanocad.analyze_geometry" => "Measure curves, solids and clearances. Use cylindrical_fit for shaft and bore overlap, loft_guide_contacts for guide contact, solid_section for cut loops, or section_material_intervals for material along a segment.",
+            "nanocad.analyze_geometry" => "Measure curves, solids and clearances. Use curve_stations for points and tangents along a drawing path, cylindrical_fit for shaft and bore overlap, loft_guide_contacts for guide contact, solid_section for cut loops, or section_material_intervals for material along a segment.",
             "nanocad.get_drawing_views" => "Inspect sheet views, source geometry and dimension anchors. Use sheet_placement with include_aligned_group for layout proposals.",
             _ => null
         };

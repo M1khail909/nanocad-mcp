@@ -718,6 +718,7 @@ await DrawingArcRevolutionTests.Run(Test);
 await CurveShapeEditingTests.Run(Test);
 await PolylineTopologyTests.Run(Test);
 await ContourAssemblyTests.Run(Test);
+await CurveStationTests.Run(Test);
 await PartialRevolutionTests.Run(Test);
 await ExtendedCurveEditTests.Run(Test);
 await ModelPlacementTests.Run(Test);

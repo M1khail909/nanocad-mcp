@@ -32,6 +32,9 @@ internal static class SolidTopologyReader
         if (solid.IsNull) throw new DomainException("DEGENERATE_GEOMETRY", "Solid is empty.");
         if (args.FaceQuery is { DirectBrep: true } query)
             return Capture(solid, new EntityRef(instance, state.Id, solid.Handle.ToString()), cancellation, identifySurfaces: true, directQuery: query);
+        if (args.EdgeQuery is { DirectBrep: true } edges)
+            return Capture(solid, new EntityRef(instance, state.Id, solid.Handle.ToString()), cancellation, selectedFace: edges.BoundaryOfFaceId,
+                selectedBoundaryEdges: new HashSet<string>(StringComparer.Ordinal), edgeQuery: edges);
         if (args.FaceQuery != null || args.EdgeQuery != null) return new { source_ref = new EntityRef(instance, state.Id, solid.Handle.ToString()) };
         return Capture(solid, new EntityRef(instance, state.Id, solid.Handle.ToString()), cancellation, identifySurfaces: true);
     }
@@ -45,12 +48,23 @@ internal static class SolidTopologyReader
         return merged;
     }
     internal static object Capture(Solid3d solid, EntityRef source, CancellationToken cancellation, Action? checkCancel = null, bool identifySurfaces = false,
-        string? selectedFace = null, ISet<string>? selectedBoundaryEdges = null, ModelFaceQuery? directQuery = null)
+        string? selectedFace = null, ISet<string>? selectedBoundaryEdges = null, ModelFaceQuery? directQuery = null, ModelEdgeQuery? edgeQuery = null,
+        Solid3d? residentSource = null)
     {
         void Budget() { checkCancel?.Invoke(); cancellation.ThrowIfCancellationRequested(); }
         Budget();
         var inventoryBudget = new ModelInventoryBudget(Budget);
         var id = solid.ObjectId;
+        // A clone has its own modification history. Compare its observed geometry under
+        // the revision of the actual resident source that was just selected.
+        if (residentSource != null && (!id.IsNull || residentSource.ObjectId.IsNull || residentSource.Handle.ToString() != source.handle))
+            throw new DomainException("SUBENTITY_IDENTITY_UNAVAILABLE", "A detached comparison requires its current resident source.");
+        int? changes;
+        try { changes = (residentSource ?? solid).NumChanges; }
+        catch (Teigha.Runtime.Exception e) when (e.ErrorStatus.ToString() is "NotImplemented" or "NotImplementedYet") { changes = null; }
+        bool observeIncidence = changes is null or 0;
+        var faceIncidence = observeIncidence ? new SortedDictionary<string, string[]>(StringComparer.Ordinal) : null;
+        var arcWitnesses = observeIncidence ? new SortedDictionary<string, object>(StringComparer.Ordinal) : null;
         SubentityId Identity(BrepEntity entity, SubentityType kind)
         {
             var path = entity.SubentityPath; var parents = path.GetObjectIds();
@@ -73,6 +87,7 @@ internal static class SolidTopologyReader
         }
         var faces = new List<FaceItem>(); var edges = new List<EdgeItem>();
         var edgeBounds = new Dictionary<string, FaceBounds>(StringComparer.Ordinal);
+        var edgeKinds = edgeQuery == null ? null : new Dictionary<string, string>(StringComparer.Ordinal);
         var queryEdges = directQuery == null ? null : new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var whole = solid.GeometricExtents;
         var wholeBounds = new FaceBounds(new[] { Finite(whole.MinPoint.X), Finite(whole.MinPoint.Y), Finite(whole.MinPoint.Z) }, new[] { Finite(whole.MaxPoint.X), Finite(whole.MaxPoint.Y), Finite(whole.MaxPoint.Z) });
@@ -90,6 +105,19 @@ internal static class SolidTopologyReader
                     using var copy = solid.CopyEdge(subent);
                     if (copy == null || !copy.ObjectId.IsNull || copy is not Curve)
                         throw new DomainException("SUBENTITY_IDENTITY_UNAVAILABLE", "Source body did not resolve the edge to an owned transient curve.");
+                    edgeKinds?.Add(key, copy switch { Line => "line", Circle => "circle", Arc => "circular_arc", _ => "other" });
+                    if (arcWitnesses != null && copy is Arc arc)
+                    {
+                        var mid = arc.GetPointAtParameter((arc.StartParam + arc.EndParam) / 2);
+                        var witness = new
+                        {
+                            center = new[] { Finite(arc.Center.X), Finite(arc.Center.Y), Finite(arc.Center.Z) },
+                            middle = new[] { Finite(mid.X), Finite(mid.Y), Finite(mid.Z) },
+                            length = Finite(arc.Length)
+                        };
+                        inventoryBudget.Add(witness);
+                        arcWitnesses.Add(key, witness);
+                    }
                     var box = copy.GeometricExtents; edgeBounds[key] = new(new[] { Finite(box.MinPoint.X), Finite(box.MinPoint.Y), Finite(box.MinPoint.Z) }, new[] { Finite(box.MaxPoint.X), Finite(box.MaxPoint.Y), Finite(box.MaxPoint.Z) });
                     using var curve = edge.Curve;
                     var circle = copy is Circle c ? new ModelEdgeReader.CircleGeometry(
@@ -111,12 +139,13 @@ internal static class SolidTopologyReader
                     bool collectBoundary = key == selectedFace && selectedBoundaryEdges != null;
                     string? analyticSurface = identifySurfaces ? IdentifySurface(surface, planar, directQuery != null) : null;
                     HashSet<string>? incident = null;
+                    var sourceEdges = observeIncidence ? new HashSet<string>(StringComparer.Ordinal) : null;
                     if (directQuery != null && (key == directQuery.AdjacentTo || analyticSurface == (directQuery.Surface == "plane" ? "plane" : "circular_cylinder")))
                     {
                         incident = new(StringComparer.Ordinal);
                         queryEdges!.Add(key, incident);
                     }
-                    if (planar || collectBoundary || incident != null) foreach (Teigha.BoundaryRepresentation.BoundaryLoop loop in face.Loops)
+                    if (planar || collectBoundary || incident != null || sourceEdges != null) foreach (Teigha.BoundaryRepresentation.BoundaryLoop loop in face.Loops)
                         using (loop)
                         {
                             Budget(); foreach (Edge edge in loop.Edges) using (edge)
@@ -125,10 +154,12 @@ internal static class SolidTopologyReader
                                 var edgeKey = Identity(edge, SubentityType.Edge).IndexPtr.ToInt64().ToString(CultureInfo.InvariantCulture);
                                 if (!edgeBounds.TryGetValue(edgeKey, out var box)) throw new DomainException("SUBENTITY_IDENTITY_UNAVAILABLE", "Face boundary edge does not belong to this B-rep.");
                                 if (incident?.Add(edgeKey) == true) inventoryBudget.Add(edgeKey);
+                                if (sourceEdges?.Add(edgeKey) == true) inventoryBudget.Add(edgeKey);
                                 if (collectBoundary) selectedBoundaryEdges!.Add(edgeKey);
                                 if (planar) { boundaryBudget.Add(box); boundary.Add(box); }
                             }
                         }
+                    if (sourceEdges != null) faceIncidence!.Add(key, sourceEdges.OrderBy(e => e, StringComparer.Ordinal).ToArray());
                     // Planar extrema lie on the complete boundary. For a curved face,
                     // boundary extrema need not enclose interior bulges: report the
                     // conservative source-body box explicitly, never guessed extrema.
@@ -149,9 +180,59 @@ internal static class SolidTopologyReader
         // Surface hints help choose measurement operands. The token also serves
         // write adapters, which hash the original topology observations only.
         var tokenFaces = identifySurfaces ? orderedFaces.Select(face => face with { analytic_surface = null }).ToArray() : orderedFaces;
-        Budget(); var serialized = JsonSerializer.SerializeToUtf8Bytes(new { source, faces = tokenFaces, edges = orderedEdges, record, show }, Wire.Json);
+        Budget(); var serialized = JsonSerializer.SerializeToUtf8Bytes(new { source, faces = tokenFaces, edges = orderedEdges, record, show, changes, faceIncidence, arcWitnesses }, Wire.Json);
         if (serialized.LongLength > 8L * 1024 * 1024) throw new DomainException("RESPONSE_LIMIT_EXCEEDED", "Native solid topology snapshot exceeds the actual8MiB serialized byte budget.");
         var token = Convert.ToHexString(SHA256.HashData(serialized)); Budget();
+        if (edgeQuery != null)
+        {
+            if (edgeQuery.SnapshotToken != token)
+                throw new DomainException("STALE_TOPOLOGY", "The selected face snapshot differs from the current source body. Reacquire its face and snapshot_token.");
+            if (!faceIds.Contains(edgeQuery.BoundaryOfFaceId))
+                throw new DomainException("SUBENTITY_NOT_FOUND", "The selected boundary face does not belong to this B-rep snapshot.");
+            var matches = orderedEdges.Where(e => selectedBoundaryEdges!.Contains(e.native_id) &&
+                (edgeQuery.Curve == null || edgeKinds![e.native_id] == edgeQuery.Curve)).ToArray();
+            if (edgeQuery.StartIndex > matches.Length)
+                throw new DomainException("INVALID_ARGUMENT", "start_index exceeds the number of matching boundary edges.");
+            var page = matches.Skip(edgeQuery.StartIndex).Take(edgeQuery.PageSize).Select(e =>
+            {
+                Budget();
+                var kind = edgeKinds![e.native_id];
+                var support = e.circle;
+                double? length = null;
+                if (kind == "circle") length = Finite(2 * Math.PI * support!.radius);
+                if (kind == "line" && e.start_vertex is { } a && e.end_vertex is { } b)
+                    length = Finite(new Point3d(a[0], a[1], a[2]).DistanceTo(new Point3d(b[0], b[1], b[2])));
+                if (kind == "circular_arc")
+                {
+                    // Only trimmed arcs on the requested page need additional geometry.
+                    var edgeId = new SubentityId(SubentityType.Edge, new IntPtr(long.Parse(e.native_id, CultureInfo.InvariantCulture)));
+                    using var copy = solid.CopyEdge(edgeId);
+                    if (copy is not Arc arc || !arc.ObjectId.IsNull)
+                        throw new DomainException("SUBENTITY_IDENTITY_UNAVAILABLE", "The source no longer resolves this boundary edge as a detached arc.");
+                    support = new([Finite(arc.Center.X), Finite(arc.Center.Y), Finite(arc.Center.Z)],
+                        [Finite(arc.Normal.X), Finite(arc.Normal.Y), Finite(arc.Normal.Z)], Finite(arc.Radius));
+                    length = Finite(arc.Length);
+                }
+                return new { e.native_id, curve_type = kind, e.start_vertex, e.end_vertex, length, circular_support = support, bounds = edgeBounds[e.native_id] };
+            }).ToArray();
+            int next = edgeQuery.StartIndex + page.Length;
+            return new
+            {
+                source_ref = source,
+                identity_space = "brep",
+                snapshot_token = token,
+                native_change_count = changes,
+                coordinate_system = "WCS",
+                boundary_of_face_id = edgeQuery.BoundaryOfFaceId,
+                curve = edgeQuery.Curve,
+                boundary_edges = selectedBoundaryEdges!.Count,
+                total_matches = matches.Length,
+                start_index = edgeQuery.StartIndex,
+                next_index = next < matches.Length ? (int?)next : null,
+                complete = next == matches.Length,
+                edges = page
+            };
+        }
         if (directQuery != null)
         {
             var edgeMap = queryEdges!;

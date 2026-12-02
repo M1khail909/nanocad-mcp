@@ -37,11 +37,19 @@ internal static class GeometryAnalysisSchema
         guideContacts["oneOf"] = JsonNode.Parse("""[{"required":["guide_handle"]},{"required":["guide_handles"]}]""");
         guideContacts["description"] = "Inspect point contacts in WCS between one finite spatial guide and each selected closed curve or Region boundary, in handles order. Supply guide_handle for one guide or guide_handles to compare the proposed direct Loft guides at the same revision. With one point reported per guide and section, loft_sources returns the corresponding create fields. An empty point list leaves coincident spans unresolved. The solid kernel decides whether the loft can be built.";
         SolidGeometryAnalysisSchema.Extend(root);
+        var stations = (JsonObject)contours.DeepClone();
+        stations["properties"]!["mode"] = new JsonObject { ["const"] = NanoCAD.Contracts.CurveStations.Mode };
+        stations["properties"]!["workplane"]!["description"] = "Required plane containing the curve centerline. The origin uses drawing units and the two perpendicular unit axes are in WCS. Station points and tangents are returned in WCS.";
+        stations["properties"]!["handles"]!["maxItems"] = 1;
+        stations["properties"]!["station_from"] = new JsonObject { ["enum"] = new JsonArray("start", "end") };
+        stations["properties"]!["distances"] = JsonNode.Parse("""{"type":"array","minItems":1,"items":{"type":"number"}}""");
+        foreach (var name in new[] { "station_from", "distances", "workplane" }) stations["required"]!.AsArray().Add(name);
+        stations["description"] = "Locate distances along one open Line, Arc or lightweight Polyline centerline in an explicit plane. Distances are in drawing units from the chosen end. Results follow input order. Points and unit tangents use WCS; traversal from end reverses tangent directions. A corner has separate incoming and outgoing directions. Distances outside [0,length] have no witness. These positions do not create DWG associations.";
         return JsonSerializer.SerializeToElement(new JsonObject
         {
             ["type"] = "object",
             ["oneOf"] = new JsonArray(root, BoundaryTraceSchema408.Input(), SolidMeasurementSchema409.Input(),
-            SolidSectionSchema.Input(false), SolidSectionSchema.Input(true), contours, guideContacts)
+            SolidSectionSchema.Input(false), SolidSectionSchema.Input(true), contours, guideContacts, stations)
         });
     }
 }

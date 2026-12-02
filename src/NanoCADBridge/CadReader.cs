@@ -148,7 +148,7 @@ internal sealed class CadReader
                 cancellationToken.ThrowIfCancellationRequested();
                 pointScope.Accept();
             }
-            if (request.operation == "inspect_solid_topology" && (args.FaceQuery is { DirectBrep: false } || args.EdgeQuery != null || args.IncludeNativeModelFaces || args.IncludeNativeModelEdges))
+            if (request.operation == "inspect_solid_topology" && (args.FaceQuery is { DirectBrep: false } || args.EdgeQuery is { DirectBrep: false } || args.IncludeNativeModelFaces || args.IncludeNativeModelEdges))
             {
                 long bits = unchecked((long)ulong.Parse(args.Handles![0], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
                 if (!document.Database.TryGetObjectId(new Handle(bits), out var sourceId) || sourceId.IsNull || !sourceId.IsValid || sourceId.IsErased)
@@ -315,6 +315,8 @@ internal sealed class CadReader
     {
         var items = new List<object>();
         var bodyNames = new CadModelBodyNames();
+        var dependencies = args.DetailSections?.Contains("drawing_dependencies", StringComparer.Ordinal) == true
+            ? new CadDrawingDependencies(transaction, cancellationToken.ThrowIfCancellationRequested) : null;
         int failed = 0;
         int bytes = 4096;
         foreach (var handle in args.Handles!)
@@ -339,8 +341,8 @@ internal sealed class CadReader
                 if (args.DetailSections != null)
                 {
                     var detail = CadTargetedRead407.Compact(entity, summary, args.DetailSections, cancellationToken);
-                    if (args.DetailSections.Contains("drawing_dependencies", StringComparer.Ordinal))
-                        detail.Add("drawing_dependencies", CadDrawingDependencies.Read(entity, transaction, cancellationToken.ThrowIfCancellationRequested));
+                    if (dependencies != null)
+                        detail.Add("drawing_dependencies", dependencies.Read(entity));
                     if (needsGeometry) CadDynamicBlockObservation.Compact(detail, entity, transaction, _instance, state.Id, cancellationToken.ThrowIfCancellationRequested);
                     items.Add(new { handle, success = true, entity = detail, error = (DomainError?)null });
                 }

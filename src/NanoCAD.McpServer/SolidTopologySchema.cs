@@ -20,9 +20,11 @@ internal static class SolidTopologySchema
             ["type"] = "object",
             ["additionalProperties"] = false,
             ["required"] = new JsonArray("boundary_of_face_id"),
-            ["description"] = "Read the verified native boundary edges of one current model_face_id for this body. Omit curve for all types. Reuse edge_token and model_edge_id for supported native features. Continue with next_index at the same revision. A circle is a full ring.",
+            ["description"] = "Find actual boundary edges of one face. Default model takes model_face_id and returns model_edge_id/edge_token for parametric features. For direct edits use brep with the native face ID and its snapshot_token. Read WCS endpoints, bounds and circular supports to distinguish candidates. circle is a full ring; circular_arc is one trimmed edge. Omit curve for all types. Page with next_index at the same revision.",
             ["properties"] = new JsonObject
             {
+                ["identity_space"] = new JsonObject { ["enum"] = new JsonArray("model", "brep"), ["default"] = "model" },
+                ["snapshot_token"] = new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-F]{64}$", ["description"] = "Required for brep only. Use the inspected face's body snapshot." },
                 ["boundary_of_face_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
                 ["curve"] = new JsonObject { ["enum"] = new JsonArray("line", "circle", "circular_arc") },
                 ["start_index"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0 },

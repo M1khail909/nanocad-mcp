@@ -4,8 +4,13 @@ namespace NanoCAD.McpServer;
 
 internal static partial class SolidMeasurementSchema409
 {
-    internal const string Description = "Use analyze_geometry solid_distance for minimum distance between complete boundaries of two native Solid3d bodies whose faces are planar and whose finite edges are straight. The result also reports native material interference and material clearance; nested interfering bodies can have positive boundary distance and zero material clearance. face_distance measures two bounded trimmed planar straight-edged faces selected by their current topology native_id and body handle. Other faces of those bodies may be curved. wall_thickness measures one local normal material chord at a WCS point strictly inside the first selected face, between opposed parallel faces of one complete planar straight-edged body, and rejects intervening body/cavity boundaries. It is not global minimum wall thickness. All witnesses use WCS drawing units. Reacquire topology after edits. No workplane, UCS projection, tessellation or bounding-box distance is used.";
-    internal const string AxisDescription = "cylinder_diameter reads the native diameter and WCS axis of one circular cylindrical face. axis_axis_distance measures the infinite axes of two such faces. axis_plane_distance measures the first cylindrical face axis against the second face's infinite supporting plane. Select current body handles and native face IDs from inspect_solid_topology. Near-parallel geometry uses the reported native vector tolerance. These reads use native analytic surfaces without fitting or classifying holes. Axis measurements do not establish finite face or material clearance.";
+    private const string SolidDistance = "solid_distance measures minimum distance between complete boundaries of two planar straight-edged Solid3d bodies. It also reports material interference and clearance. Nested interfering solids can have positive boundary distance and zero material clearance.";
+    private const string FaceDistance = "face_distance measures minimum distance between two bounded, trimmed, planar, straight-edged faces. Other faces of the selected bodies may be curved.";
+    private const string WallThickness = "wall_thickness measures one local normal material chord at the WCS point between opposed parallel faces of one planar straight-edged solid. Intervening material or cavity boundaries invalidate the chord.";
+    private const string Diameter = "cylinder_diameter reads the native diameter and WCS axis of one circular cylindrical face.";
+    private const string AxisDistance = "axis_axis_distance measures distance between the infinite axes of two circular cylindrical faces. Finite face clearance is a separate measurement.";
+    private const string AxisPlaneDistance = "axis_plane_distance measures the infinite axis of the first cylindrical face against the infinite supporting plane of the second face. Finite face clearance is a separate measurement.";
+    internal const string Description = SolidDistance + " " + FaceDistance + " " + WallThickness + " Witnesses use WCS drawing units. Reacquire topology after edits.";
 
     internal static JsonObject Input()
     {
@@ -37,7 +42,9 @@ internal static partial class SolidMeasurementSchema409
                     ["minItems"] = faceCount,
                     ["maxItems"] = faceCount,
                     ["uniqueItems"] = true,
-                    ["description"] = "Ordered native face selections from inspect_solid_topology. Use the count and face types of the selected mode. For axis_plane_distance, put the cylinder first. For cylindrical_fit, select the exterior shaft then the interior bore, on distinct bodies.",
+                    ["description"] = mode == "cylindrical_fit"
+                        ? "Select the exterior shaft first and the interior bore second, on distinct bodies. Use current B-rep face IDs from inspect_solid_topology."
+                        : "Ordered current face selections from inspect_solid_topology, identified by body handle and B-rep native ID.",
                     ["items"] = Obj(new() { ["handle"] = Handle(), ["native_id"] = NativeId() })
                 }; required.Add("faces");
             }
@@ -47,12 +54,23 @@ internal static partial class SolidMeasurementSchema409
                 point["description"] = "WCS XYZ point strictly inside the first selected trimmed face. The second face must be reached through one uninterrupted material chord along the first face inward normal.";
                 properties["point"] = point; required.Add("point");
             }
-            return new() { ["type"] = "object", ["additionalProperties"] = false, ["properties"] = properties, ["required"] = required };
+            string description = mode switch
+            {
+                "solid_distance" => SolidDistance,
+                "face_distance" => FaceDistance,
+                "wall_thickness" => WallThickness,
+                "cylinder_diameter" => Diameter,
+                "axis_axis_distance" => AxisDistance,
+                "axis_plane_distance" => AxisPlaneDistance,
+                "cylindrical_fit" => FitDescription,
+                _ => throw new InvalidOperationException("Missing solid measurement schema for " + mode)
+            };
+            return new() { ["type"] = "object", ["description"] = description, ["additionalProperties"] = false, ["properties"] = properties, ["required"] = required };
         }
         return new()
         {
             ["type"] = "object",
-            ["description"] = Description + " " + AxisDescription + " " + FitDescription,
+            ["description"] = "Witnesses use WCS drawing units. Select current body handles and face IDs from inspect_solid_topology. Axis measurements read the native analytic surfaces and report the host tolerance for near-parallel geometry. These measurements use no workplane, projection, tessellation or bounding-box distances.",
             ["oneOf"] = new JsonArray(NanoCAD.Contracts.SolidMeasurementValidation409.Modes.Select(mode => (JsonNode?)Branch(mode)).ToArray())
         };
     }

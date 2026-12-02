@@ -315,7 +315,14 @@ internal static class OutputSchemas
             ("candidate_faces_before_geometry_filters", Integer()), ("start_index", Integer()), ("next_index", Nullable(Integer())),
             ("complete", Bool()), ("page_filters_resolved", Bool()), ("candidates", Array(directFace)),
             ("unresolved", Array(Object(("native_id", Text()), ("reason", AnyObject())))), ("result_scope", Text()));
-        return new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct) };
+        var directEdge = Object(("native_id", Text()), ("curve_type", Text()), ("start_vertex", Nullable(Point())), ("end_vertex", Nullable(Point())),
+            ("length", Nullable(Number())), ("circular_support", Nullable(Object(("center", Point()), ("normal", Point()), ("radius", Number())))),
+            ("bounds", Object(("min", Point()), ("max", Point()))));
+        var directBoundary = Object(("source_ref", Ref("ref")), ("identity_space", new JsonObject { ["const"] = "brep" }),
+            ("snapshot_token", Text()), ("native_change_count", Nullable(Integer())), ("coordinate_system", Text()), ("boundary_of_face_id", Text()), ("curve", Nullable(Text())),
+            ("boundary_edges", Integer()), ("total_matches", Integer()), ("start_index", Integer()), ("next_index", Nullable(Integer())),
+            ("complete", Bool()), ("edges", Array(directEdge)));
+        return new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct, directBoundary) };
     }
     private static JsonObject DrawingViews()
     {
@@ -523,6 +530,22 @@ internal static class OutputSchemas
         Add(containment, "result_scope", new JsonObject { ["enum"] = new JsonArray("single_simple_contour_in_WCS_XY_Z0", "single_simple_contour_in_explicit_workplane") });
         var result = new JsonObject { ["oneOf"] = new JsonArray(metrics, intersections, distance, relations, containment) };
         SolidGeometryAnalysisSchema.ExtendOutput(result);
+        var stations = Common(NanoCAD.Contracts.CurveStations.Mode);
+        Add(stations, "source", Ref("ref"));
+        Add(stations, "station_from", new JsonObject { ["enum"] = new JsonArray("start", "end") });
+        Add(stations, "workplane", Object(("origin", Point()), ("x_axis", Point()), ("y_axis", Point())));
+        Add(stations, "length", Number());
+        JsonObject Status(string value) => new() { ["const"] = value };
+        var station = new JsonObject
+        {
+            ["oneOf"] = new JsonArray(
+            Object(("distance", Number()), ("status", Status("oriented")), ("point", Point()), ("tangent", Point())),
+            Object(("distance", Number()), ("status", Status("corner")), ("point", Point()), ("incoming_tangent", Point()), ("outgoing_tangent", Point())),
+            Object(("distance", Number()), ("status", Status("direction_unavailable")), ("point", Point())),
+            Object(("distance", Number()), ("status", Status("out_of_range"))))
+        };
+        Add(stations, "stations", Array(station));
+        result["oneOf"]!.AsArray().Add(stations);
         result["oneOf"]!.AsArray().Add(BoundaryTraceSchema408.Output());
         result["oneOf"]!.AsArray().Add(SolidMeasurementSchema409.Output());
         result["oneOf"]!.AsArray().Add(SolidSectionSchema.Output(false));

@@ -7,6 +7,7 @@ public sealed record GeometryAnalysisArguments(Arguments Read, string Mode, doub
     public BoundaryTrace408? BoundaryTrace { get; init; }
     public SolidMeasurement409? SolidMeasurement { get; init; }
     public SolidSectionRequest? Section { get; init; }
+    public CurveStations? Stations { get; init; }
     public string? GuideHandle { get; init; }
     public string[]? GuideHandles { get; init; }
 }
@@ -17,10 +18,12 @@ public static class GeometryAnalysisValidation
     public const string TraceBoundaryMode = "trace_boundary";
     public static IReadOnlyList<string> Modes { get; } = CurveModes.Concat(SolidGeometryAnalysisValidation.Modes)
         .Append(TraceBoundaryMode).Concat(SolidMeasurementValidation409.Modes)
-        .Concat([SolidSectionAnalysis.Section, SolidSectionAnalysis.Intervals, SelectedContours.Mode, LoftGuideContacts.Mode]).ToArray();
+        .Concat([SolidSectionAnalysis.Section, SolidSectionAnalysis.Intervals, SelectedContours.Mode, LoftGuideContacts.Mode, CurveStations.Mode]).ToArray();
     public static GeometryAnalysisArguments Parse(JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Object) throw new DomainException("INVALID_ARGUMENT", "Arguments must be an object.");
+        if (input.TryGetProperty("mode", out var stationMode) && stationMode.ValueKind == JsonValueKind.String && stationMode.GetString() == CurveStations.Mode)
+            return CurveStations.Parse(input);
         if (input.TryGetProperty("mode", out var guideMode) && guideMode.ValueKind == JsonValueKind.String && guideMode.GetString() == LoftGuideContacts.Mode)
             return LoftGuideContacts.Parse(input);
         if (input.TryGetProperty("mode", out var section) && section.ValueKind == JsonValueKind.String && SolidSectionAnalysis.Handles(section.GetString()))

@@ -90,16 +90,21 @@ public static class SelectedContours
         }
         var loose = nodes.Where(n => n.ends.Length == 1).Select(n => n.ends[0]).ToArray();
         var gaps = new List<Gap>();
+        var distances = new double[loose.Length];
         foreach (var from in loose)
         {
             check();
-            if (loose.Length < 2) break;
-            var distances = loose.Where(to => !ReferenceEquals(to, from)).Select(to =>
+            double minimum = double.PositiveInfinity;
+            for (int i = 0; i < loose.Length; i++)
             {
-                check(); return new Gap(from, to, Distance(from.point, to.point));
-            }).ToArray();
-            double minimum = distances.Min(g => g.distance);
-            gaps.AddRange(distances.Where(g => g.distance == minimum));
+                if (ReferenceEquals(from, loose[i])) continue;
+                check();
+                distances[i] = Distance(from.point, loose[i].point);
+                minimum = Math.Min(minimum, distances[i]);
+            }
+            for (int i = 0; i < loose.Length; i++)
+                if (!ReferenceEquals(from, loose[i]) && distances[i] == minimum)
+                    gaps.Add(new Gap(from, loose[i], minimum));
         }
         return new(components.ToArray(), gaps.ToArray());
     }

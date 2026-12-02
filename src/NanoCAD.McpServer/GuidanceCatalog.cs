@@ -10,7 +10,7 @@ internal static class GuidanceCatalog
     public static Tool Tool() => new()
     {
         Name = "nanocad.get_guidance",
-        Description = "Read focused operating help. topic=commands lists tool categories. topic=schema returns input JSON. With an exact variant, topic=operation shows its item schema and topic=schema includes the common request fields. Override with include_envelope. Other topics include parametric, documentation, point_clouds and recovery.",
+        Description = "Read focused operating help. topic=commands lists tools. topic=schema returns input JSON. For analyze_geometry, pass its mode as variant for the complete request schema. For create/modify variants, topic=operation shows the item and topic=schema includes common request fields. Other topics cover parametric modeling, documentation, point clouds and recovery.",
         InputSchema = JsonSerializer.SerializeToElement(new JsonObject
         {
             ["type"] = "object",
@@ -26,8 +26,8 @@ internal static class GuidanceCatalog
                     ["description"] = "Required for topic=operation or schema. Tool name without nanocad. prefix.",
                     ["enum"] = new JsonArray(ToolCatalog.OperationNames.Select(n => (JsonNode?)JsonValue.Create(n)).ToArray())
                 },
-                ["variant"] = new JsonObject { ["type"] = "string", ["description"] = "For topic=schema or operation: exact entity type or operation name from the returned variants. Omit to read the branch index." },
-                ["include_envelope"] = new JsonObject { ["type"] = "boolean", ["description"] = "With an exact variant, true includes the common request fields and false returns a reference to them. Defaults to true for schema and false for operation." }
+                ["variant"] = new JsonObject { ["type"] = "string", ["description"] = "Exact create/modify item variant, or an analyze_geometry mode. Geometry modes return their complete request schema." },
+                ["include_envelope"] = new JsonObject { ["type"] = "boolean", ["description"] = "For array item variants, true includes common request fields and false references them. Defaults to true for schema and false for operation." }
             },
             ["allOf"] = new JsonArray(
                 new JsonObject
@@ -111,9 +111,9 @@ internal static class GuidanceCatalog
         string? field = operation == "create_entities" ? "entities" : operation is "modify_entities" or "modify_structure" ? "operations" : null;
         if (field is null)
         {
-            if (operation == "analyze_geometry" && (NanoCAD.Contracts.SolidSectionAnalysis.Handles(variant) || variant is NanoCAD.Contracts.SelectedContours.Mode or NanoCAD.Contracts.LoftGuideContacts.Mode))
-                return schema["oneOf"]!.AsArray().Single(branch =>
-                    branch?["properties"]?["mode"]?["const"]?.GetValue<string>() == variant)!.ToJsonString();
+            if (operation == "analyze_geometry" && variant is not null)
+                return GeometryModeSchema.Select(schema, variant)?.ToJsonString()
+                    ?? throw new McpProtocolException("Unknown analyze_geometry mode. Read its full input schema for the available modes.", McpErrorCode.InvalidParams);
             if (variant is not null) throw new McpProtocolException("This tool has no selectable schema branches.", McpErrorCode.InvalidParams);
             return schema.ToJsonString();
         }
