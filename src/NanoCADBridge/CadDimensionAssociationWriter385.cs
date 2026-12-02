@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using NanoCAD.Contracts;
 using NanoCAD.Ipc;
 using Teigha.DatabaseServices;
@@ -9,8 +10,54 @@ namespace NanoCADBridge;
 
 internal static class CadDimensionAssociationWriter385
 {
-    sealed record Binding(int Index, DimensionAssociationEdit385 Edit, ObjectId Id, Snapshot Before, PointState[] Points, JsonElement Sources);
+    sealed record Binding(int Index, DimensionAssociationEdit385 Edit, ObjectId Id, Snapshot Before, PointState[] Points, PointState[] ObservedSources, JsonElement Sources)
+    {
+        internal bool Retargets => Edit.Action == "update_dimension_association" && Edit.Bindings != null;
+    }
     internal static bool Handles(ModifyArguments args) => args.Operations.Any(edit => edit is DimensionAssociationEdit385);
+    // A shared source includes each dimension's reactor in every other dimension's
+    // token. Project only the explicitly planned changes on that exact source.
+    sealed record LinkChange(int Index, ObjectId Association, bool Add);
+    static Dictionary<string, List<LinkChange>> ChangedSourceLinks(Binding[] bindings)
+    {
+        var changes = new Dictionary<string, List<LinkChange>>(StringComparer.Ordinal);
+        foreach (var edit in bindings.Where(b => b.Retargets))
+        {
+            var old = edit.Before.Points.Select(p => p.Source).ToHashSet();
+            var next = edit.Points.Select(p => p.Source).ToHashSet();
+            foreach (var source in old.Union(next).Where(id => old.Contains(id) != next.Contains(id)))
+            {
+                string handle = Id(source)!;
+                if (!changes.TryGetValue(handle, out var list)) changes.Add(handle, list = new());
+                list.Add(new(edit.Index, edit.Before.Association, next.Contains(source)));
+            }
+        }
+        return changes;
+    }
+    static JsonElement ExpectedSources(JsonElement baseline, Dictionary<string, List<LinkChange>> changes, int beforeIndex, ObjectId selected)
+    {
+        if (changes.Count == 0 || beforeIndex == 0) return baseline;
+        JsonArray? adjusted = null;
+        int index = -1;
+        foreach (var row in baseline.EnumerateArray())
+        {
+            index++;
+            if (!changes.TryGetValue(row.GetProperty("handle").GetString()!, out var links)) continue;
+            var planned = links.Where(link => link.Index < beforeIndex && link.Association != selected).ToArray();
+            if (planned.Length == 0) continue;
+            adjusted ??= JsonNode.Parse(baseline.GetRawText())!.AsArray();
+            var root = adjusted[index]!["metadata"]!["root"]!;
+            var reactors = root["reactors"]!.AsArray().Select(link => link!.GetValue<string>()).ToList();
+            foreach (var link in planned)
+            {
+                string handle = Id(link.Association)!;
+                Need(reactors.Count(value => value == handle) == (link.Add ? 0 : 1), "The prior source notification set differs from the declared retargeting plan.", "DIMENSION_ASSOCIATION_CHANGED");
+                if (link.Add) reactors.Add(handle); else reactors.Remove(handle);
+            }
+            root["reactors"] = new JsonArray(reactors.OrderBy(link => link, StringComparer.Ordinal).Select(link => (JsonNode?)JsonValue.Create(link)).ToArray());
+        }
+        return adjusted == null ? baseline : Wire.Element(adjusted);
+    }
     static Binding[] Resolve(ModifyArguments args, Database db, Transaction tr, Action cancel)
     {
         DimensionAssociationValidation385.Batch(args.Operations); WriteSpace.Check(args); var space = CadWriteSpace.Resolve(db, tr, args.TargetSpace); var result = new List<Binding>(); var budget = new ModelInventoryBudget(cancel);
@@ -28,8 +75,18 @@ internal static class CadDimensionAssociationWriter385
                 points = Bindings(edit.Bindings!, before.Kind, space, db, tr, cancel); MatchPoints(dimension, points);
             }
             else Need(before.Active, "Update/detach needs a current supported active native association.");
-            if (edit.Action == "update_dimension_association") PreflightRefresh(dimension, before, tr);
-            var sources = SourcesFor(dimension, points, before.Association, db, tr, cancel);
+            var observedSources = points;
+            if (edit.Action == "update_dimension_association")
+            {
+                if (edit.Bindings == null) PreflightRefresh(dimension, before, tr);
+                else
+                {
+                    points = Bindings(edit.Bindings, before.Kind, space, db, tr, cancel);
+                    PreflightRetarget(dimension, before, points, tr, cancel);
+                    observedSources = before.Points.Concat(points).ToArray();
+                }
+            }
+            var sources = SourcesFor(dimension, observedSources, before.Association, db, tr, cancel);
             // ObjectId, Point3d and native database pointers are transaction state.
             // Count only their wire representation and the retained CAD evidence.
             budget.Add(new
@@ -55,7 +112,7 @@ internal static class CadDimensionAssociationWriter385
                     p.NearParameter
                 }).ToArray()
             });
-            result.Add(new(index, edit, id, before, points, sources));
+            result.Add(new(index, edit, id, before, points, observedSources, sources));
         }
         return result.ToArray();
     }
@@ -109,7 +166,7 @@ internal static class CadDimensionAssociationWriter385
             VerifyPersisted(current, points, snapshot, final, cancel);
         };
     }
-    static void VerifyBound(PointState[] expected, Snapshot after)
+    internal static void VerifyBound(PointState[] expected, Snapshot after)
     {
         // nanoCAD can retain one native chord on the same Circle. Verify the
         // original request's opposite definition separately against that Circle.
@@ -146,13 +203,22 @@ internal static class CadDimensionAssociationWriter385
         try
         {
             var db = state.Document.Database; tr = db.TransactionManager.StartTransaction(); var bindings = Resolve(args, db, tr, job.CheckCancellation);
+            var sourceLinks = ChangedSourceLinks(bindings);
             var synchronized = new HashSet<ObjectId>();
             Bytes(Outcome(args, bindings, bindings.Select(binding => binding.Before).ToArray(), job, context,
                 bindings.Where(b => b.Before.CircleChordOnly && b.Edit.Action == "update_dimension_association").Select(b => b.Id).ToHashSet()), job.CheckCancellation);
             var after = new List<Snapshot>();
             foreach (var binding in bindings)
             {
-                job.CheckCancellation(); var dimension = (Dimension)tr.GetObject(binding.Id, OpenMode.ForWrite); Need(Capture(dimension, db, tr, job.CheckCancellation).Token == binding.Before.Token, "Native association changed before mutation.", "DIMENSION_ASSOCIATION_CHANGED");
+                job.CheckCancellation(); var dimension = (Dimension)tr.GetObject(binding.Id, OpenMode.ForWrite);
+                var live = Capture(dimension, db, tr, job.CheckCancellation);
+                if (live.Token != binding.Before.Token)
+                {
+                    Need(sourceLinks.Count != 0 && binding.Before.Dimension.GetRawText() == live.Dimension.GetRawText() &&
+                        binding.Before.AssociationData.GetRawText() == live.AssociationData.GetRawText() && binding.Before.Metadata.GetRawText() == live.Metadata.GetRawText(),
+                        "Native association changed before mutation.", "DIMENSION_ASSOCIATION_CHANGED");
+                    VerifySources(ExpectedSources(binding.Before.Sources, sourceLinks, binding.Index, binding.Before.Association), live.Sources, binding.Before.Association, tr, db, job.CheckCancellation);
+                }
                 stage = "resident_native_association"; started = true;
                 if (binding.Edit.Action == "associate_dimension")
                 {
@@ -161,7 +227,10 @@ internal static class CadDimensionAssociationWriter385
                 }
                 else if (binding.Edit.Action == "update_dimension_association")
                 {
-                    if (Refresh(dimension, binding.Before, db, tr, job.CheckCancellation)) synchronized.Add(binding.Id);
+                    bool moved = binding.Retargets
+                        ? Retarget(dimension, binding.Before, binding.Points, db, tr, job.CheckCancellation)
+                        : Refresh(dimension, binding.Before, db, tr, job.CheckCancellation);
+                    if (moved) synchronized.Add(binding.Id);
                 }
                 else Detach(dimension, binding.Before, db, tr, job.CheckCancellation);
                 stage = "native_association_readback"; var current = Capture(dimension, db, tr, job.CheckCancellation, binding.Edit.Action == "detach_dimension_association" ? binding.Before.Association : ObjectId.Null);
@@ -169,7 +238,8 @@ internal static class CadDimensionAssociationWriter385
                 else VerifyBound(binding.Points, current);
                 VerifyDefinition(binding.Before, current, binding.Edit.Action == "update_dimension_association");
                 Retained(binding.Before.Metadata, current.Metadata, current.Association, tr, db, job.CheckCancellation, binding.Before.Containers);
-                VerifySources(binding.Sources, SourcesFor(dimension, binding.Points, binding.Edit.Action == "detach_dimension_association" ? binding.Before.Association : current.Association, db, tr, job.CheckCancellation), binding.Edit.Action == "detach_dimension_association" ? binding.Before.Association : current.Association, tr, db, job.CheckCancellation);
+                var observedAssociation = binding.Edit.Action == "detach_dimension_association" ? binding.Before.Association : current.Association;
+                VerifySources(ExpectedSources(binding.Sources, sourceLinks, binding.Index, observedAssociation), SourcesFor(dimension, binding.ObservedSources, observedAssociation, db, tr, job.CheckCancellation), observedAssociation, tr, db, job.CheckCancellation);
                 after.Add(current);
             }
             var expected = after.ToArray(); Bytes(Outcome(args, bindings, expected, job, context, synchronized), job.CheckCancellation);
@@ -190,6 +260,12 @@ internal static class CadDimensionAssociationWriter385
                     {
                         Need(current.Association == expected[i].Association, "The posted dimension association identity changed at command completion.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
                         VerifyPersisted(dimension, binding.Points, current, final, job.CheckCancellation);
+                        if (binding.Retargets)
+                        {
+                            VerifyReleasedSources(binding.Before, binding.Points, final, job.CheckCancellation);
+                            VerifySources(ExpectedSources(binding.Sources, sourceLinks, int.MaxValue, current.Association), SourcesFor(dimension, binding.ObservedSources, current.Association, db, final, job.CheckCancellation), current.Association, final, db, job.CheckCancellation);
+                            Retained(binding.Before.Metadata, current.Metadata, current.Association, final, db, job.CheckCancellation, binding.Before.Containers);
+                        }
                     }
                     VerifyDefinition(binding.Before, current, binding.Edit.Action == "update_dimension_association");
                     observed[i] = current;

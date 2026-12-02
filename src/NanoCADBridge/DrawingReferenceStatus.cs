@@ -13,9 +13,10 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
     int detached_raster_loads, int restored_raster_links, string source_basis, string frame_completeness,
     string external_file_basis, string? warning, string[] issues, object[] resource_sample)
 {
-    public string? raster_orientation_warning => loaded_raster_insertions > 0
-        ? "The detached renderer can mirror raster pixels vertically. Before tracing or measuring a raster, read the external image and verify its placement. For the matching active RasterImage, inspect_objects returns raster_pixel_frame. Map pixel column c and row r to origin_wcs + c * step_x_wcs + r * step_y_wcs."
-        : null;
+    public object? external_png_render { get; init; }
+    public string? raster_orientation_warning => loaded_raster_insertions > 0 && external_png_render == null
+        ? "The detached renderer can mirror raster pixels vertically. For tracing a linked true-color PNG, request raster_pixels=external_png and verify the returned file provenance. For another source verify the external image against the occurrence's raster_pixel_frame from inspect_objects."
+        : external_png_render != null && dwg_definitions > 0 ? "Raster orientation inside an external DWG was not inspected." : null;
 
     internal sealed record Resource(string Kind, ObjectId Definition, string Stored, string? Active, bool Loaded,
         double Width = 0, double Height = 0);
@@ -47,7 +48,7 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
 
     static bool Owned(ObjectId id, Database db) => !id.IsNull && id.IsValid && !id.IsErased && id.Database == db;
 
-    internal static Inventory Placed(Database db, Transaction tx, ObjectId initialSpace, CancellationToken cancel)
+    internal static Inventory Placed(Database db, Transaction tx, ObjectId initialSpace, CancellationToken cancel, bool externalPng = false)
     {
         var result = new Inventory();
         var blockClass = RXObject.GetClass(typeof(BlockReference));
@@ -88,6 +89,7 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
                 else if (type.IsDerivedFrom(imageClass) && !type.IsDerivedFrom(wipeoutClass))
                 {
                     var insert = (RasterImage)tx.GetObject(id, OpenMode.ForRead);
+                    if (externalPng) ExternalPngRenderInputs.CheckClip(insert);
                     var target = insert.ImageDefId;
                     result.Items[id] = Owned(target, db) && tx.GetObject(target, OpenMode.ForRead) is RasterImageDef image
                         ? Raster(target, image) : new("raster", ObjectId.Null, "", null, false);
@@ -135,6 +137,24 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
     static bool SameFile(string? a, string? b) => a != null && b != null && StringComparer.OrdinalIgnoreCase.Equals(a, b);
     static bool Ready(Resource r) => r.Loaded && (r.Kind != "raster" || r.Width > 0 && r.Height > 0) && PathAt(r.Active, null) != null;
 
+    static bool SameExternalRasterInventory(Inventory? live, Inventory detached)
+    {
+        var rasters = detached.Items.Values.Where(r => r.Kind == "raster").ToArray();
+        if (rasters.Length == 0 || rasters.Any(r => !Ready(r))) return false;
+        if (live == null) return true;
+        // File identity and pixel dimensions account for multiplicity only.
+        // They never select an insertion to repair.
+        var counts = new Dictionary<(string, double, double), int>();
+        static (string, double, double) Key(Resource r) => (PathAt(r.Active, null)!.ToUpperInvariant(), r.Width, r.Height);
+        foreach (var r in rasters) counts[Key(r)] = counts.GetValueOrDefault(Key(r)) + 1;
+        foreach (var r in live.Items.Values.Where(r => r.Kind == "raster"))
+        {
+            if (!Ready(r) || !counts.TryGetValue(Key(r), out var seen) || seen <= 0) return false;
+            counts[Key(r)] = seen - 1;
+        }
+        return counts.Values.All(n => n == 0);
+    }
+
     // This index verifies external files only. It supplies no source or clone
     // object IDs and cannot authorize relinking an insertion.
     static Dictionary<string, (double, double)?> CurrentRasterFiles(Inventory? source, string? drawingPath)
@@ -152,9 +172,9 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
     }
 
     internal static DrawingReferenceStatus Render(Database side, Transaction tx, ObjectId sideSpace, Inventory? source,
-        string? drawingPath, Action update, CancellationToken cancel)
+        string? drawingPath, Action update, ExternalPngRenderInputs? rasterInputs, CancellationToken cancel)
     {
-        var placed = Placed(side, tx, sideSpace, cancel);
+        var placed = Placed(side, tx, sideSpace, cancel, rasterInputs != null);
         var byTarget = new Dictionary<ObjectId, Resource>();
         if (source != null)
             foreach (var group in source.Destination.GroupBy(p => p.Value))
@@ -198,7 +218,10 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
                     bool verified = original != null
                         ? original.Width == seen.Width && original.Height == seen.Height
                         : currentFiles.TryGetValue(expected, out var fileSize) && fileSize == (seen.Width, seen.Height);
-                    if (!verified) continue;
+                    // The ordinary saved capture preserves ambiguous resident pixels.
+                    // An explicit file-backed capture selects the saved insertion's
+                    // own external file, whose native size is checked after loading.
+                    if (!verified && !(rasterInputs != null && source == null && !missing)) continue;
                 }
                 if (!missing && Ready(seen) && SameFile(expected, PathAt(seen.Active, null)) &&
                     (original == null || original.Width == seen.Width && original.Height == seen.Height)) continue;
@@ -251,7 +274,17 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
         }
 
         cancel.ThrowIfCancellationRequested();
-        update();
+        if (rasterInputs == null) update();
+        else
+        {
+            var inputs = Placed(side, tx, sideSpace, cancel);
+            if (!SameExternalRasterInventory(source, inputs))
+                throw new NanoCAD.Contracts.DomainException("CAPTURE_RASTER_PIXELS_UNAVAILABLE", "The drawing must contain verified external raster insertions, with the same file inventory in its detached copy.");
+            if (failed.Count != 0 || inputs.Items.Any(p => p.Value.Kind == "raster" &&
+                (!Ready(p.Value) || !SameFile(PathAt(p.Value.Stored, drawingPath), PathAt(p.Value.Active, null)))))
+                throw new NanoCAD.Contracts.DomainException("CAPTURE_RASTER_PIXELS_UNAVAILABLE", "A placed raster has no verified external file.");
+            rasterInputs.Draw(side, tx, inputs, update, cancel);
+        }
         if (placed.Items.Count != 0 || source?.Items.Count > 0)
             placed = Placed(side, tx, sideSpace, cancel);
         static string Label(Resource r) => string.IsNullOrEmpty(r.Stored) ? "(unbound definition)" :
@@ -309,6 +342,6 @@ internal sealed record DrawingReferenceStatus(int dwg_definitions, int raster_de
                 raster_pixel_size = p.Value.Kind == "raster" && p.Value.Loaded ? new[] { p.Value.Width, p.Value.Height } : null,
                 raster_embedded_status = p.Value.Kind == "raster" ? "unknown" : null,
                 raster_in_memory_pixel_edits = p.Value.Kind == "raster" ? "unknown" : null
-            }).ToArray());
+            }).ToArray()) { external_png_render = rasterInputs?.Evidence };
     }
 }

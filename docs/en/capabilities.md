@@ -16,6 +16,12 @@ The calculation uses the actual selected geometry, its relations and the sketch 
 
 ## Drawing layout and part inspection
 
+`sheet_placement` can check a single dimension label against the actual lines and circular arcs of an ordinary projection. Supply the view and label handles plus the clearance in paper units. An optional label position previews the translated text envelope. A projected diameter can be positioned when it is created. For an existing associated projected diameter with effective DIMTMOVE=2, `set_dimension_text_position` moves its text in paper coordinates and verifies the diameter measurement, both original anchors and its new position. In this movement mode the text can sit away from the arrows without a leader. Inspect the regenerated sheet for legibility.
+
+For tracing a linked true-color PNG, a drawing-backed capture accepts `raster_pixels=external_png` on the tested nanoCAD 26 bitmap renderer. It reads the referenced external file and preserves native insertion placement, camera and vector graphics. The receipt identifies the file basis. Resident pixel edits, images inside external DWGs and unsupported image formats require separate observation.
+
+`set_raster_image_clip` stores a closed native polygon, including the last corner supplied in drawing coordinates. An older drawing may already contain a triangle where a four-sided boundary was intended. To restore a lost corner, supply its known position when setting the boundary again.
+
 When reading tool results programmatically, ask `get_guidance` for `topic=result_schema` and the operation name. For example, `operation=analyze_geometry` with `variant=curve_stations` describes each station's status and when it contains a point or tangent. For `inspect_solid_topology`, use `variant=brep.face_query` or `brep.edge_query` for the corresponding face or boundary search. The schema also describes response fields outside `data`, including optional `preparation` on supported reads.
 
 To lay out holes, marks or transverse lines along an open Line, Arc or lightweight Polyline, use `analyze_geometry` with `mode=curve_stations`. Select the curve, supply its workplane, choose `station_from=start` or `end`, and pass the distances in drawing units. Each station returns a WCS point and a travel direction where defined. A corner reports the incoming and outgoing directions separately. Distances beyond the curve are identified individually. The results describe the current geometry. Objects placed using these coordinates can be repositioned by reading the stations again after an edit.
@@ -34,6 +40,8 @@ For a drawing curve or a block insertion, request the `drawing_dependencies` sec
 
 For an associative Hatch on existing curves, `analyze_geometry` with `mode="selected_contours"` and `consumer="hatch"` orders one outer boundary followed by its holes. Supply these native curve groups to create a Hatch or update the boundary of an existing one. An open, intersecting or nested selection receives an explanation. Updating a boundary preserves its source curves, so an old curve can still be inspected after it leaves the fill. A dimension on a retained curve keeps its native source. When a dimensioned curve would leave the fill, the edit identifies the affected dimension and snap roles before writing.
 
+When replacing a dimensioned line, read the dimension's current association token and both measured-point roles. `update_dimension_association` can reattach the same dimension to the replacement geometry using explicit source handles and native snaps for both roles. A retained endpoint can keep its original source. Once the old line is free of dependants it can be removed. Further geometry edits update the retained dimension.
+
 To inspect the effect of a part change on a paper layout, supply a Model solid's `source_body_handle` and the sheet's `layout_handle` to `get_drawing_views`. The response lists views that directly use the selected solid and dimensions with stored anchor slots on those views. With a multi-source view, identifying the particular feature used by a dimension requires a separate marker read. The result records any unreadable view selectors or dimension anchors.
 
 For direct solid edits, use `inspect_solid_topology` with `face_query.identity_space="brep"`. Refine an analytic face by its geometry, cylinder role or shared boundary. Review every page and any unresolved surfaces before choosing. The selected face ID and body snapshot token refer to the direct solid. The measurement reference can be passed to `analyze_geometry`. Native feature-history selection retains its separate identity space.
@@ -50,7 +58,9 @@ For a selected face, you can list its boundary edges or trace it to the feature 
 
 ### Following a parameter into a drawing
 
-On a parametric part, `get_model_variables(variable_id=…)` returns the driver, its downstream variables and their recorded 3D consumers. `parameter_impact` identifies consumers in the selected part, downstream history, other native identities and unreadable inventories. Use `get_drawing_views` with `source_body_handle` on the relevant layout to find views and dimensions attached to them. A dimension on that view may measure geometry independent of the driver. Supply `observe_dimension_handles` to `set_model_parameter` to compare its stored anchors and measured values across the edit.
+On a parametric part, `get_model_variables(variable_id=…)` returns the driver, its downstream variables and their recorded 3D consumers. `parameter_impact` identifies consumers in the selected part, downstream history, other native identities and unreadable inventories. Its `fixed_hole_supports` lists the stored target face and evaluated placement of each Fixed hole. A verified same-part creator connects that face to the history graph. Coverage describes how many of those support relationships the host could identify. An unresolved support can move during regeneration even when the observed history has no path to its hole. Use `get_drawing_views` with `source_body_handle` on the relevant layout to find views and dimensions attached to them. A dimension on that view may measure geometry independent of the driver. Supply `observe_dimension_handles` to `set_model_parameter` to compare its stored anchors and measured values across the edit.
+
+A blind Fixed hole can follow the end face of a one-sided distance extrusion. When its distance changes, the writer checks the stored support key and its creator before and after the rebuild. It calculates the expected travel from the signed distance change and the original sketch plane, then verifies the hole center, support normal and retained parameters.
 
 ## Sections and drawing views
 
@@ -114,6 +124,8 @@ The assistant reads eligibility before writing and checks the actual result.
 ## Individual 3D parts
 
 Direct modeling includes supported primitives, extrusion, revolution, Sweep, Loft, Boolean operations, splitting, fillets, chamfers, shells and selected face edits.
+
+For inline extrusion and revolution profiles, `base_frame` supplies the WCS origin and two perpendicular unit axes. Extrusion uses local XY vertices and a signed height along X cross Y. Revolution uses radius/axial pairs about that normal. Its zero-angle ray is local +X, and both angles increase toward +Y. The original WCS `base_z` and `axis_origin` placements remain available.
 
 For a guided Loft, `loft_guide_contacts` reports finite 3D intersection points between one guide and each ordered section. A guide that misses a section, or a section the kernel cannot inspect, is identified individually. Use a cut through the resulting solid to check the shape between the input sections.
 

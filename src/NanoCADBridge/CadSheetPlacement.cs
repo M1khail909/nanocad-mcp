@@ -19,6 +19,7 @@ internal static partial class CadSheetPlacement
         if (layout.ModelType) throw new DomainException("OUT_OF_SCOPE", "Sheet placement requires an explicit Paper layout.");
         var target = views.SingleOrDefault(v => v.Entity.Handle.ToString() == request.View);
         if (target.View == null) throw new DomainException("OUT_OF_SCOPE", "Choose a drawing view from this layout.");
+        if (request.LabelHandle != null) return CheckLabel(request, block, target.View, tx, check);
         var byId = views.ToDictionary(v => v.Entity.ObjectId);
         var origin = target.View.ViewPlane.Origin;
         var proposed = request.Proposed ?? new Point2(origin.X, origin.Y);

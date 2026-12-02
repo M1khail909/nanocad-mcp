@@ -520,7 +520,7 @@ internal static class DrawingViewsReader
         }
     }
 
-    private sealed record CircularArcShape(Teigha.Geometry.Point3d Center, double Radius,
+    internal sealed record CircularArcShape(Teigha.Geometry.Point3d Center, double Radius,
         Teigha.Geometry.Point3d Start, Teigha.Geometry.Point3d End, Teigha.Geometry.Point3d Midpoint,
         double Sweep, bool FullCircle)
     {
@@ -539,6 +539,7 @@ internal static class DrawingViewsReader
         {
             if (item.GeometryType != G.EntityGeomType.kCircArc) return null;
             using var arc = item.CircArc;
+            if (arc == null) return null;
             var center = arc.Center; var normal = arc.Normal; var reference = arc.RefVector;
             double radius = Finite(arc.Radius), first = Finite(arc.StartAng), last = Finite(arc.EndAng);
             double span = last - first, sweep = Math.Abs(span);

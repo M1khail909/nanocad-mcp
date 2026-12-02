@@ -12,6 +12,29 @@ internal static class ContourEditingTests
         void Reject(Action work, string code) { try { work(); } catch (DomainException e) when (e.Error.code == code) { return; } throw new Exception("Expected " + code); }
         var id = Guid.NewGuid().ToString("D");
         ModifyArguments Parse(params object[] operations) => ModifyValidation.Parse(Wire.Element(new { bridge_instance_id = id, document_id = id, operation_id = id, expected_revision = "7", units = "Millimeters", operations }));
+        await test("ordinary dimension refresh accepts an explicit complete replacement without weakening detach or initial binding", () =>
+        {
+            string token = new('A', 64);
+            object Role(string role, string source) => new { role, source_handle = source, snap = "end" };
+            object With(string operation, params object[] bindings) => new { operation, handles = new[] { "C" }, association_token = token, bindings };
+            object Without(string operation) => new { operation, handles = new[] { "C" }, association_token = token };
+            const string update = "update_dimension_association";
+            var x = Role("xline1", "0A"); var y = Role("xline2", "0B");
+            Need(((DimensionAssociationEdit385)Parse(Without(update)).Operations.Single()).Bindings == null);
+            var replacement = ((DimensionAssociationEdit385)Parse(With(update, x, y)).Operations.Single()).Bindings;
+            Need(replacement is [{ Role: "xline1", SourceHandle: "A" }, { Role: "xline2", SourceHandle: "B" }]);
+            Reject(() => Parse(With(update, x)), "INVALID_ARGUMENT");
+            Reject(() => Parse(With(update, x, x)), "INVALID_ARGUMENT");
+            Reject(() => Parse(With("detach_dimension_association", x, y)), "INVALID_ARGUMENT");
+            Reject(() => Parse(Without("associate_dimension")), "INVALID_ARGUMENT");
+            var schema = ToolCatalog.Tools.Single(t => t.Name == "nanocad.modify_entities").InputSchema;
+            var variants = schema.GetProperty("properties").GetProperty("operations").GetProperty("items").GetProperty("oneOf");
+            var branch = variants.EnumerateArray().Single(v => v.GetProperty("properties").GetProperty("operation").GetProperty("const").GetString() == update);
+            var published = branch.GetProperty("properties").GetProperty("bindings");
+            Need(!branch.GetProperty("required").EnumerateArray().Any(field => field.GetString() == "bindings") &&
+                published.GetProperty("minItems").GetInt32() == 2 && published.GetProperty("maxItems").GetInt32() == 2);
+            return Task.CompletedTask;
+        });
         await test("contour edits preserve the second dimension source across mixed requests", () =>
         {
             var dimensionSources = new HashSet<string>(StringComparer.Ordinal) { "A", "B" };

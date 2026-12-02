@@ -35,10 +35,16 @@ internal static class DimensionAssociationSchema385
             var handles = Array(Handle()); handles["minItems"] = 1; handles["maxItems"] = 1;
             var fields = new List<(string, JsonNode)> { ("operation", new JsonObject { ["const"] = action }), ("handles", handles), ("association_token", Token()) };
             if (action == "associate_dimension") fields.Add(("bindings", Bindings())); var operation = Object(fields.ToArray());
+            if (action == "update_dimension_association")
+            {
+                var bindings = Bindings();
+                bindings["description"] = "Optional explicit replacement for both current roles. Each snap identifies a committed local whole curve in the same space. Read both roles and the fresh association_token first.";
+                operation["properties"]!["bindings"] = bindings;
+            }
             operation["description"] = action == "associate_dimension" ?
                 "Bind one existing aligned/rotated/radial/diametric native dimension to its actual local source snaps using DimAssoc/OsnapPointRef. Read geometry.association and supply its fresh non-null association_token. Defining points must already match sources; no manual coordinate substitute is created. Existing active or retained inactive association storage is not overwritten. For a new dimension, the same optional associations array is available on its basic create_entities branch." :
                 action == "update_dimension_association" ?
-                "Update an existing supported active native dimension association from its current retained source ObjectIds/snaps. Read a fresh association_token after source changes. Native measured endpoints and generated dimension placement may follow source geometry; sources, style, literal text and unrelated owned data remain. This does not drive source geometry." :
+                "Refresh an active native dimension from its retained source snaps. Supply both bindings to retarget that same dimension and DimAssoc to explicit replacement snaps. The measurement follows the new points. Use validate_only before replacing a dimensioned edge; inspect the measured dimension before retiring the old edge." :
                 "Detach the existing supported active native dimension association with RemoveAssociativity. Actual source geometry, current measured definition, style/text and unrelated owned data remain. Native inactive association storage may remain observed; no manual purge or source erasure is performed.";
             operation["description"] = operation["description"]!.GetValue<string>() + " Use a dedicated batch with distinct dimension targets. Field-bearing/annotative/trans-spatial/special-snap/projected or unclassified owned paths have an explicit unavailable reason. Undo/rollback is uncertain; pending/unknown never means success or rollback." + (action == "associate_dimension" ? CurrentLineEndpointScope : ""); result.Add(operation);
         }

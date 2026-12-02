@@ -2,7 +2,11 @@ using System.Text.Json;
 
 namespace NanoCAD.Contracts;
 
-public sealed record RevolvedSolidSpec(Point2[] Profile,Point3 AxisOrigin,double Angle,double StartAngle,string LayerName):EntitySpec("Solid3d",LayerName);
+public sealed record RevolvedSolidSpec(Point2[] Profile,Point3 AxisOrigin,double Angle,double StartAngle,string LayerName):EntitySpec("Solid3d",LayerName)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SketchPlaneSpec? BaseFrame { get; init; }
+}
 public sealed record SolidSweepPath(string Kind,Point3? Start,Point3? End,Point3? Center,double Radius,double StartAngle,double SweepAngle);
 public sealed record SweptSolidSpec(double Radius,SolidSweepPath Path,string LayerName):EntitySpec("Solid3d",LayerName);
 
@@ -16,13 +20,16 @@ public static partial class CreateValidation
     }
     private static EntitySpec ParseRevolve(JsonElement item,string path,string layer)
     {
-        Shape(item,path,"type","kind","layer","profile","axis_origin","angle","start_angle");
+        Shape(item,path,"type","kind","layer","profile","axis_origin","base_frame","angle","start_angle");
         var profile=Points(item,"profile",path,3);ValidateSimplePolygon(profile,path);
         if(profile.Any(p=>p.X<0 || p.X>1e6 || Math.Abs(p.Y)>1e6) || profile.Max(p=>p.X)<1e-3)
             throw Invalid(path+".profile","Profile pairs are nonnegative radius / axial height, bounded to1000000 mm.","INVALID_GEOMETRY");
         double start=item.TryGetProperty("start_angle",out var s)?Number(s,path+".start_angle",0,Math.PI*2):0;
         if(start>=Math.PI*2)throw Invalid(path+".start_angle","Start angle must be below2π.","INVALID_GEOMETRY");
-        return new RevolvedSolidSpec(profile,TripleValue(item,"axis_origin",path),Number(Required(item,"angle",path),path+".angle",1e-3,Math.PI*2),start,layer);
+        var frame = InlineBaseFrame(item, "axis_origin", path);
+        var origin = frame?.Origin ?? TripleValue(item, "axis_origin", path);
+        return new RevolvedSolidSpec(profile, origin, Number(Required(item,"angle",path),path+".angle",1e-3,Math.PI*2),start,layer)
+        { BaseFrame = frame };
     }
     private static EntitySpec ParseSweep(JsonElement item,string path,string layer)
     {

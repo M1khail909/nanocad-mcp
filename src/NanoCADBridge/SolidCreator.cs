@@ -62,12 +62,19 @@ internal static class SolidCreator
         using var profile = new Polyline(spec.Profile.Length);
         for (int i = 0; i < spec.Profile.Length; i++) profile.AddVertexAt(i, new Point2d(spec.Profile[i].X, spec.Profile[i].Y), 0, 0, 0);
         profile.Closed = true; profile.Elevation = spec.BaseZ;
+        var direction = new Vector3d(0, 0, spec.Height);
+        if (spec.BaseFrame is { } frame)
+        {
+            var pose = DrawingWorkplaneNative.Matrix(frame);
+            profile.TransformBy(pose);
+            direction = direction.TransformBy(pose);
+        }
         using var options = new SweepOptions();
         var solid = new Solid3d();
         try
         {
             solid.RecordHistory = false;
-            solid.CreateExtrudedSolid(profile, new Vector3d(0, 0, spec.Height), options);
+            solid.CreateExtrudedSolid(profile, direction, options);
             return solid;
         }
         catch { solid.Dispose(); throw; }
@@ -185,13 +192,24 @@ internal static class SolidCreator
         for (int i = 0; i < spec.Profile.Length; i++) profile.AddVertexAt(i, new Point2d(spec.Profile[i].X, spec.Profile[i].Y), 0, 0, 0);
         profile.Closed = true;
         var origin = new Point3d(spec.AxisOrigin.X, spec.AxisOrigin.Y, spec.AxisOrigin.Z);
-        // Local XY means radius/height; rotate it into the WCS XZ meridian.
-        profile.TransformBy(Matrix3d.Displacement(origin - Point3d.Origin) * Matrix3d.Rotation(Math.PI / 2, Vector3d.XAxis, Point3d.Origin));
+        var meridian = Matrix3d.Rotation(Math.PI / 2, Vector3d.XAxis, Point3d.Origin);
+        var axis = Vector3d.ZAxis;
+        double nativeStart = spec.StartAngle;
+        if (spec.BaseFrame is { } frame)
+        {
+            // Place the generating profile on the requested radial half-plane. Pass zero
+            // native start angle so the kernel sweeps from the actual profile only once.
+            var pose = DrawingWorkplaneNative.Matrix(frame);
+            profile.TransformBy(pose * Matrix3d.Rotation(spec.StartAngle, Vector3d.ZAxis, Point3d.Origin) * meridian);
+            axis = Vector3d.ZAxis.TransformBy(pose);
+            nativeStart = 0;
+        }
+        else profile.TransformBy(Matrix3d.Displacement(origin - Point3d.Origin) * meridian);
         using var options = new RevolveOptions(); var solid = new Solid3d();
         try
         {
             solid.RecordHistory = false;
-            solid.CreateRevolvedSolid(profile, origin, Vector3d.ZAxis, spec.Angle, spec.StartAngle, options);
+            solid.CreateRevolvedSolid(profile, origin, axis, spec.Angle, nativeStart, options);
             RequireVolume(solid); return solid;
         }
         catch { solid.Dispose(); throw; }

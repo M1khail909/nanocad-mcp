@@ -60,12 +60,13 @@ internal sealed class ModelVariableImpact
             }
         }
 
+        var fixedHoles = new ModelFixedHoleImpact(body.ID, part, cancel);
         IEnumerable<string>? descendants = historyProblem == null ? Array.Empty<string>() : null;
         if (historyProblem == null && seeds.Count > 0)
         {
             try
             {
-                var history = new ModelHistoryFocus(members!, body.ID.ToString(), variableId, true, cancel, seeds);
+                var history = new ModelHistoryFocus(members!, body.ID.ToString(), variableId, true, cancel, seeds, fixedHoles.Supports);
                 descendants = history.DownstreamIds;
                 outside.UnionWith(history.ExternalDownstreamIds);
             }
@@ -88,10 +89,11 @@ internal sealed class ModelVariableImpact
             downstream_history_ids = descendants,
             other_consumer_ids = outside,
             unavailable_inventories = gaps,
-            history_unavailable_reason = historyProblem
+            history_unavailable_reason = historyProblem,
+            fixed_hole_supports = fixedHoles.Describe(seeds, descendants, historyProblem == null && gaps.Count == 0)
         };
     }
 
-    private static bool MissingNativeRead(Exception e) => e is NotSupportedException or NotImplementedException
+    internal static bool MissingNativeRead(Exception e) => e is NotSupportedException or NotImplementedException
         or System.Runtime.InteropServices.COMException or Teigha.Runtime.Exception;
 }

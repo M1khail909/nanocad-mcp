@@ -365,7 +365,15 @@ internal static class OutputSchemas
             ("dimensions", Array(Object(("dimension_handle", Text()), ("view_handle", Text()), ("source_scope", Text()), ("anchor_slots", Array(Integer()))))),
             ("unclassified_views", Array(Object(("view_handle", Text()), ("reason", Text())))),
             ("unclassified_dimensions", Array(Object(("dimension_handle", Text()), ("reason", Nullable(Text())))))));
-        AddOptional(result, "sheet_placement", AnyObject());
+        var placement = AnyObject();
+        placement["if"] = new JsonObject { ["required"] = new JsonArray("label_handle") };
+        placement["then"] = Object(("view_handle", Text()), ("label_handle", Text()), ("coordinate_system", Text()),
+            ("current_text_position", Array(Number())), ("checked_text_position", Array(Number())), ("placement_basis", Text()),
+            ("text_bounds", Array(Array(Number()))), ("clearance", Number()), ("checked_primitives", Integer()),
+            ("unavailable_primitives", Integer()), ("conflicting_primitives", Integer()), ("first_conflicting_view_marker", Nullable(Integer())),
+            ("clear_of_selected_projection", Nullable(Bool())), ("unavailable_reason", Nullable(Text())),
+            ("effective_text_movement", Integer()), ("scope", Text()));
+        AddOptional(result, "sheet_placement", placement);
         AddOptional(result, "marker_dimensions", Object(("view_ref", Ref("ref")), ("marker", Integer()), ("scope", Text()),
             ("start_index", Integer()), ("total_dimensions", Integer()), ("examined_count", Integer()),
             ("next_index", Nullable(Integer())), ("page_complete", Bool()),
@@ -455,7 +463,14 @@ internal static class OutputSchemas
         schema["properties"]!["parameter_impact"] = Object(("variable_id", Text()), ("part_mc_id", Text()),
             ("variable_consumer_feature_ids", Array(Text())), ("downstream_history_ids", Nullable(Array(Text()))),
             ("other_consumer_ids", Array(Text())), ("unavailable_inventories", Array(Object(("variable_id", Text()), ("inventory", Text())))),
-            ("history_unavailable_reason", Nullable(Text())));
+            ("history_unavailable_reason", Nullable(Text())),
+            ("fixed_hole_supports", Object(("coverage", Text()),
+                ("holes", Array(Object(("hole_feature_id", Text()), ("support_face_id", Nullable(Text())),
+                    ("support_ref_key", Nullable(Text())), ("support_creator_feature_id", Nullable(Text())),
+                    ("creator_unavailable_reason", Nullable(Text())), ("center", Nullable(Array(Number()))),
+                    ("support_normal_wcs", Nullable(Array(Number()))), ("position_unavailable_reason", Nullable(Text())),
+                    ("parameter_path", Text())))),
+                ("unclassified_features", Array(Object(("feature_id", Text()), ("reason", Text())))))));
         schema["properties"]!["unavailable_consumer_inventories"] = Array(Text());
         schema["properties"]!["parameter_binding_notes"] = Array(Object(("host_object_id", Text()), ("code", Text()), ("reason", Text())));
         return schema;

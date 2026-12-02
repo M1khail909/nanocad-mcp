@@ -15,7 +15,11 @@ public sealed record SolidSpec(string Kind, Point3 Center, Point3? Size, double 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SketchPlaneSpec? BaseFrame { get; init; }
 }
-public sealed record ExtrudedSolidSpec(Point2[] Profile, double BaseZ, double Height, string LayerName) : EntitySpec("Solid3d", LayerName);
+public sealed record ExtrudedSolidSpec(Point2[] Profile, double BaseZ, double Height, string LayerName) : EntitySpec("Solid3d", LayerName)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SketchPlaneSpec? BaseFrame { get; init; }
+}
 
 public static partial class CreateValidation
 {
@@ -38,10 +42,14 @@ public static partial class CreateValidation
         if (kind is "fillet_copy" or "chamfer_copy" or "shell_copy") return ParseSolidFinishingCopy(item, path, layer, kind);
         if (kind == "extrusion")
         {
-            Shape(item, path, "type", "kind", "layer", "profile", "base_z", "height");
+            Shape(item, path, "type", "kind", "layer", "profile", "base_z", "base_frame", "height");
             var profile = Points(item, "profile", path, 3);
             ValidateSimplePolygon(profile, path);
-            return new ExtrudedSolidSpec(profile, Number(Required(item, "base_z", path), path + ".base_z"), Number(Required(item, "height", path), path + ".height", 1e-3, 1e6), layer);
+            var frame = InlineBaseFrame(item, "base_z", path);
+            double z = frame == null ? Number(item.GetProperty("base_z"), path + ".base_z") : 0;
+            double height = Number(Required(item, "height", path), path + ".height", frame == null ? 1e-3 : -1e6, 1e6);
+            if (Math.Abs(height) < 1e-3) throw Invalid(path + ".height", "Height magnitude must be at least 0.001 mm.", "INVALID_GEOMETRY");
+            return new ExtrudedSolidSpec(profile, z, height, layer) { BaseFrame = frame };
         }
         var fields = new List<string> { "type", "kind", "layer", "center" };
         bool hasFlatBase = kind is "box" or "cylinder" or "frustum" or "wedge" or "pyramid";
@@ -95,5 +103,13 @@ public static partial class CreateValidation
         return new SolidSpec(kind, center, kind is "box" or "wedge" ? Triple("size", true) : null, radius,
             kind is "cylinder" or "frustum" or "pyramid" ? SizeValue("height") : 0, layer)
         { TopRadius = top, MinorRadius = minor, Sides = sides, BaseFrame = baseFrame };
+    }
+
+    private static SketchPlaneSpec? InlineBaseFrame(JsonElement item, string legacyField, string path)
+    {
+        bool hasFrame = item.TryGetProperty("base_frame", out var frame);
+        if (hasFrame == item.TryGetProperty(legacyField, out _))
+            throw Invalid(path, "Supply exactly one of " + legacyField + " or base_frame.");
+        return hasFrame ? DrawingWorkplane.Parse(frame) : null;
     }
 }

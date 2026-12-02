@@ -39,11 +39,12 @@ public static class DimensionAssociationValidation385
     }
     public static DimensionAssociationEdit385 Parse(JsonElement item, string path, string[] handles, string action)
     {
-        Shape(item, path, action == "associate_dimension" ? ["operation", "handles", "association_token", "bindings"] : ["operation", "handles", "association_token"]);
+        bool specifyPoints = action == "associate_dimension" || (action == "update_dimension_association" && item.TryGetProperty("bindings", out _));
+        Shape(item, path, specifyPoints ? ["operation", "handles", "association_token", "bindings"] : ["operation", "handles", "association_token"]);
         if (handles.Length != 1) throw Bad(path + ".handles", "Address one current dimension per association edit.");
         string token = Text(item.GetProperty("association_token"), path + ".association_token");
         if (token.Length != 64 || token.Any(value => !Uri.IsHexDigit(value))) throw Bad(path + ".association_token", "Read the current geometry.association.association_token.");
-        return new(action, handles, token.ToUpperInvariant(), action == "associate_dimension" ? ParseBindings(item.GetProperty("bindings"), path + ".bindings") : null);
+        return new(action, handles, token.ToUpperInvariant(), specifyPoints ? ParseBindings(item.GetProperty("bindings"), path + ".bindings") : null);
     }
     public static void Batch(IReadOnlyCollection<EditSpec> edits)
     {

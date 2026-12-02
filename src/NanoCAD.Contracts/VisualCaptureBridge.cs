@@ -11,6 +11,7 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
     public string SelectedSource { get; init; } = WindowSource;
     public const string WindowSource = "windows_graphics_capture";
     public bool NativeGraphics { get; init; }
+    public bool ExternalPng { get; init; }
     public bool ViewportOnly { get; init; }
     public CaptureWorldBounds? Bounds { get; init; }
     public string? CameraToken { get; init; }
@@ -21,7 +22,7 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
         if (input.ValueKind != JsonValueKind.Object) throw new DomainException("INVALID_ARGUMENT", "Capture request must be an object.");
         string? bridge = null, capture = null, cameraToken = null; int edge = 0; bool inline = false, viewportOnly = false;
         CaptureWorldBounds? bounds = null;
-        bool native = false; string selected = WindowSource;
+        bool native = false, external = false; string selected = WindowSource;
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in input.EnumerateObject())
         {
@@ -32,6 +33,11 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
                     if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() is not (SavedDrawing or CurrentDrawing or WindowSource))
                         throw new DomainException("INVALID_ARGUMENT", "Unknown capture source.");
                     selected = property.Value.GetString()!; native = selected != WindowSource;
+                    break;
+                case "raster_pixels":
+                    if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() != "external_png")
+                        throw new DomainException("INVALID_ARGUMENT", "Unknown raster pixel basis.");
+                    external = true;
                     break;
                 case "bridge_instance_id":
                     if (property.Value.ValueKind != JsonValueKind.String || !Guid.TryParseExact(property.Value.GetString(), "D", out var id) || id == Guid.Empty)
@@ -70,6 +76,7 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
             throw new DomainException("INVALID_ARGUMENT", "Native graphics capture requires a current camera and an inline whole-view result.");
         if (!native && (bounds == null) != (cameraToken == null))
             throw new DomainException("INVALID_ARGUMENT", "A region capture must include bounds and its observed camera token.");
-        return new(bridge, capture, edge, inline) { ViewportOnly = viewportOnly, Bounds = bounds, CameraToken = cameraToken, NativeGraphics = native, SelectedSource = selected };
+        if (external && !native) throw new DomainException("INVALID_ARGUMENT", "External raster pixels require a drawing-backed capture.");
+        return new(bridge, capture, edge, inline) { ViewportOnly = viewportOnly, Bounds = bounds, CameraToken = cameraToken, NativeGraphics = native, SelectedSource = selected, ExternalPng = external };
     }
 }

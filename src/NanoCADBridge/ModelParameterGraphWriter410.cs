@@ -26,6 +26,7 @@ internal static class ModelParameterGraphWriter410
         internal ModelParameterDimensionBinding.Snapshot[]? Dimensions { get; init; }
         internal string[] SketchWarnings { get; set; } = [];
         internal Dictionary<string, ModelThroughHole.Support> ThroughHoles { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal Dictionary<string, List<ModelFixedHoleMotion.Witness>> FixedHoleMotions { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
     private sealed record Observed(string Handle, JsonElement State);
     private static void Need(bool ok, string code, string message) { if (!ok) throw new DomainException(code, message); }
@@ -192,12 +193,16 @@ internal static class ModelParameterGraphWriter410
         };
     }
 
-    private static void ObserveThroughHoles(Binding binding, DocumentState state, Action cancel)
+    private static void ObserveSupportedHoles(Binding binding, DocumentState state, Action cancel)
     {
         foreach (var body in binding.Bodies)
         {
             var stockControls = binding.Plan.AffectedIds.Where(id => binding.Controls.TryGetValue(id, out var bound) && bound.Body == body &&
                 bound.Feature?.Role is "extrusion_distance" or "extrusion_distance2").ToArray();
+            var distances = stockControls.Where(id => binding.Controls[id].Feature!.Role == "extrusion_distance")
+                .ToDictionary(id => binding.Controls[id].ID.ToString(), id => binding.Plan.ExpectedValues[id], StringComparer.OrdinalIgnoreCase);
+            var fixedMotions = ModelFixedHoleMotion.Before(body, distances, cancel);
+            if (fixedMotions.Count > 0) binding.FixedHoleMotions.Add(body.Handle, fixedMotions);
             if (stockControls.Length != 1) continue;
             string driver = stockControls[0];
             double travel = binding.Plan.ExpectedValues[driver] - ModelParameterSnapshot.Variable(body.Before, driver).GetProperty("value").GetDouble();
@@ -232,6 +237,8 @@ internal static class ModelParameterGraphWriter410
             // identity slots. Original geometry, values and metadata remain
             // the baseline for the existing dependency/preservation checks.
             var expectedBody = NativeSketchSolveExpected445.Body(body, transitions, cancel);
+            if (b.FixedHoleMotions.TryGetValue(body.Handle, out var fixedMotions))
+                expectedBody = ModelFixedHoleMotion.Expected(body.Body, expectedBody, after, fixedMotions, cancel);
             if (b.ThroughHoles.TryGetValue(body.Handle, out var originalHole))
             {
                 var verified = ModelThroughHole.RetainedSupport(body, originalHole);
@@ -326,7 +333,7 @@ internal static class ModelParameterGraphWriter410
         try
         {
             using (var tx = state.Document.Database.TransactionManager.StartTransaction()) binding = Resolve(args, state, tx, job.CheckCancellation, numeric);
-            ObserveThroughHoles(binding, state, job.CheckCancellation);
+            ObserveSupportedHoles(binding, state, job.CheckCancellation);
             foreach (var body in binding.Bodies) ModelViewFollowers.CheckStandalone(body.Body, body.Views, job.CheckCancellation);
             tracker = new McUndoPoint(false); tracker.Start(); job.CheckCancellation(); started = true; stage = "expression";
             using (var manager = binding.Primary.Body.DbEntity.Document.GetDocumentVariablesManager(Constraint2dNetType.MCS)) Need(manager != null && manager.SetVariableExpression(binding.Variables[args.VariableId], args.Expression), "MODEL_UPDATE_FAILED", "Native expression update was rejected.");

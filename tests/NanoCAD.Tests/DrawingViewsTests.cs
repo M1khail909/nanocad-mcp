@@ -7,6 +7,24 @@ internal static class DrawingViewsTests
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
         Dictionary<string, object> Input() => new() { ["bridge_instance_id"] = Guid.NewGuid().ToString("D"), ["document_id"] = Guid.NewGuid().ToString("D"), ["expected_revision"] = "12", ["layout_handle"] = "000aB" };
+        await test("paper labels distinguish a projection crossing and a clear region within its outer bounds", () =>
+        {
+            SheetBox box = new(1, 1, 3, 3);
+            if (!SheetLabelIntersection.Line(box, new(0, 2), new(4, 2)) ||
+                SheetLabelIntersection.Line(box, new(0, 3), new(3, 6)) ||
+                !SheetLabelIntersection.Arc(box, new(2, 0), 1, 0, Math.PI) ||
+                SheetLabelIntersection.Arc(box, new(2, 0), 1, Math.PI, Math.PI) ||
+                SheetLabelIntersection.Arc(box, new(2, 2), 4, 0, Math.Tau))
+                throw new Exception("Wrong paper-space line, tangent or arc classification.");
+            var input = Input();
+            input["sheet_placement"] = new { view_handle = "A", label_handle = "0b", label_position = new[] { 2, 3 } };
+            var query = Validation.Parse("get_drawing_views", Wire.Element(input)).SheetPlacement!;
+            if (query.LabelHandle != "B" || query.LabelPosition != new Point2(2, 3)) throw new Exception("Label query lost.");
+            input["sheet_placement"] = new { view_handle = "A", label_position = new[] { 2, 3 } };
+            try { Validation.Parse("get_drawing_views", Wire.Element(input)); throw new Exception("Missing label accepted."); }
+            catch (DomainException) { }
+            return Task.CompletedTask;
+        });
         await test("body drawing dependencies select one paper layout without projected geometry options", () =>
         {
             var input = Input();

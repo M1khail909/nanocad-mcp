@@ -158,7 +158,7 @@ public static class ReadPreparationBindings433
                 string? type = Text(entity, "type");
                 Get(entity, "geometry", out var geometry);
                 var ep = ip + "/entity"; var gp = ep + "/geometry";
-                if (Variant("associate_dimension") && type is "Circle" or "Arc" or "Line")
+                if ((Variant("associate_dimension") || Variant("update_dimension_association")) && type is "Circle" or "Arc" or "Line")
                 {
                     var source = Candidate(ep, Target(reference));
                     source["target"]!["scope"] = "explicitly_inspected_source_for_binding";

@@ -20,5 +20,34 @@ internal static class ExtrusionTests
             try { CreateValidation.ParseEntities(Wire.Element(new[] { Extrusion(triangle) }), "$.entities"); throw new Exception("Extrusion leaked into block scope."); } catch (DomainException) { }
             return Task.CompletedTask;
         });
+        await test("inline extrusion accepts signed height only in an unambiguous local frame", () =>
+        {
+            var profile = new[] { new[] { 0, 0 }, new[] { 6, 0 }, new[] { 2, 5 } };
+            var x = new[] { .6, .8, 0 }; var y = new[] { -.64, .48, .6 };
+            var origin = new[] { 12, -26, 33 };
+            var frame = new { origin, x_axis = x, y_axis = y };
+            object Framed(double height, object placement) => new { type = "Solid3d", kind = "extrusion", profile, base_frame = placement, height };
+            void Reject(object entity)
+            {
+                try { Parse(new[] { entity }); } catch (DomainException) { return; }
+                throw new Exception("Invalid extrusion accepted.");
+            }
+            var negative = Parse(new[] { Framed(-4, frame) });
+            var spec = (ExtrudedSolidSpec)negative.Entities.Single();
+            if (spec.Height != -4 || spec.BaseFrame?.YAxis != new Point3(-.64, .48, .6))
+                throw new Exception("Placement or signed height lost.");
+            if (negative.Fingerprint() == Parse(new[] { Framed(4, frame) }).Fingerprint() ||
+                negative.Fingerprint() == Parse(new[] { Framed(-4, new { origin, x_axis = y, y_axis = x }) }).Fingerprint())
+                throw new Exception("Local extrusion intent missing from operation identity.");
+            Reject(Framed(0, frame)); Reject(Framed(-.0008, frame)); Reject(Framed(.0008, frame));
+            Reject(Framed(5, new { origin, x_axis = x, y_axis = x }));
+            Reject(new { type = "Solid3d", kind = "extrusion", profile, height = 5 });
+            Reject(new { type = "Solid3d", kind = "extrusion", profile, base_z = 0, height = -4 });
+            Reject(new { type = "Solid3d", kind = "extrusion", profile, base_z = 0, base_frame = frame, height = -4 });
+            var legacy = (ExtrudedSolidSpec)Parse(new object[] { new { type = "Solid3d", kind = "extrusion", profile, base_z = 2, height = 4 } }).Entities.Single();
+            if (Wire.Element(legacy).EnumerateObject().Any(p => p.Name.Contains("frame", StringComparison.OrdinalIgnoreCase)))
+                throw new Exception("Legacy extrusion identity gained a serialized frame.");
+            return Task.CompletedTask;
+        });
     }
 }

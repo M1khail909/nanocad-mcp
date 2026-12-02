@@ -60,7 +60,7 @@ internal static class DrawingLayoutRenderer
     }
 
     public static byte[] Read(Document doc, SavedDwgInput? saved, int maxEdge, string renderMode, CameraRendererState370? renderCamera, DrawingCaptureEvents events,
-        CancellationToken cancel, out DrawingReferenceStatus references)
+        bool externalPng, CancellationToken cancel, out DrawingReferenceStatus references)
     {
         Require(doc == Application.DocumentManager.MdiActiveDocument, "The requested drawing is no longer active.");
         Require(maxEdge is >= 256 and <= 2048, "The pixel budget is outside the current capture range.");
@@ -89,7 +89,7 @@ internal static class DrawingLayoutRenderer
             layoutName = liveLayout.LayoutName; model = liveLayout.ModelType; spaceName = liveSpace.Name;
             liveStyle = InspectStyle(db, liveTx, style);
             if (saved == null)
-                currentReferences = DrawingReferenceStatus.Placed(db, liveTx, liveSpace.ObjectId, cancel);
+                currentReferences = DrawingReferenceStatus.Placed(db, liveTx, liveSpace.ObjectId, cancel, externalPng);
         }
         bool wblock = saved == null;
         Require(!db.IsPartiallyOpened, "The active drawing is partially open.");
@@ -133,6 +133,7 @@ internal static class DrawingLayoutRenderer
         using var bytes = saved is { IsPrivateCopy: true } ? new FileStreamBuf(saved.RenderPath, true,
             Teigha.Runtime.FileShareMode.DenyNo, FileCreationDisposition.OpenExisting) : null;
         using var namedStream = bytes != null ? new SavedDrawingStream(bytes, saved!.SourcePath) : null;
+        using var rasterInputs = externalPng ? new ExternalPngRenderInputs() : null;
         using var side = Acquire();
         try
         {
@@ -183,6 +184,7 @@ internal static class DrawingLayoutRenderer
             var bitmapDevice = BitmapDevice(doc, out var loadedModule);
             using var module = loadedModule;
             using var device = bitmapDevice;
+            if (externalPng) ExternalPngRenderInputs.CheckRenderer(loadedModule != null);
             // The explicit bitmap rendition uses the standard CAD dark palette;
             // its pixels do not depend on a composited or awake display device.
             device.LogicalPalette = Gs.Device.DarkPalette;
@@ -233,7 +235,7 @@ internal static class DrawingLayoutRenderer
                 Math.Abs(view.FieldWidth - heightInDrawing * ratio) <= heightInDrawing * ratio / width,
                 "The detached view did not retain the source camera center or field of view.");
             references = DrawingReferenceStatus.Render(side, tx, space.ObjectId, currentReferences,
-                saved?.SourcePath ?? (doc.IsNamedDrawing ? doc.Name : null), () => helper.Update(), cancel);
+                saved?.SourcePath ?? (doc.IsNamedDrawing ? doc.Name : null), () => helper.Update(), rasterInputs, cancel);
             // Read the produced raster property from the bitmap vectorizer itself.
             // There is no window capture, viewport GetSnapshot or DWG thumbnail.
             using var properties = device.Properties;

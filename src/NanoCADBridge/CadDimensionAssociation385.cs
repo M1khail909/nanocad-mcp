@@ -772,6 +772,111 @@ internal static class CadDimensionAssociation385
         VerifyConnections(Connections(diameter, after.Association, after.Points, tr, cancel), "after_diameter_definition_update");
         return true;
     }
+    internal static void PreflightRetarget(Dimension dimension, Snapshot before, PointState[] requested, Transaction tr, Action cancel)
+    {
+        VerifyConnections(Connections(dimension, before.Association, before.Points, tr, cancel), "before_retarget");
+        Need(!Same(requested[0].Evaluated, requested[1].Evaluated), "The requested measured points coincide.", "DIMENSION_SOURCE_POINT_MISMATCH");
+        var oldIds = before.Points.Select(p => p.Source).ToHashSet();
+        var newIds = requested.Select(p => p.Source).ToHashSet();
+        foreach (var id in oldIds.Union(newIds))
+        {
+            var source = Source(id, dimension.OwnerId, dimension.Database, tr, cancel);
+            int count = ReverseCount(source, before.Association, cancel);
+            Need(count == (oldIds.Contains(id) ? 1 : 0), "A replacement source has an inconsistent prior notification link.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
+            if (oldIds.Contains(id) == newIds.Contains(id)) continue;
+            var layer = (LayerTableRecord)tr.GetObject(source.LayerId, OpenMode.ForRead);
+            Need(!layer.IsLocked && !layer.IsDependent, "A changed dimension notification link needs a local unlocked source layer.", "LAYER_UNAVAILABLE");
+        }
+        if (before.CircleChordOnly && requested.Any(p => !Same(DefinitionPoint(dimension, p.Role), p.Evaluated)))
+            RequireCircleDiameterMovement((DiametricDimension)dimension, requested[0].Source);
+        if (requested.Any(p => !Same(DefinitionPoint(dimension, p.Role), p.Evaluated)))
+        {
+            using var reactors = dimension.GetPersistentReactorIds();
+            Need(reactors.Cast<ObjectId>().All(id => id == before.Association || CadDrawingGroups431.OrganizationalReactor(dimension, id, tr, cancel)),
+                "Another persistent dependency controls the dimension definition.");
+        }
+    }
+    internal static void VerifyReleasedSources(Snapshot before, PointState[] requested, Transaction tr, Action cancel)
+    {
+        foreach (var id in before.Points.Select(p => p.Source).Except(requested.Select(p => p.Source)))
+            Need(ReverseCount(tr.GetObject(id, OpenMode.ForRead), before.Association, cancel) == 0,
+                "A retired source still notifies the selected dimension association.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
+    }
+    internal static bool Retarget(Dimension dimension, Snapshot before, PointState[] requested, Database db, Transaction tr, Action cancel)
+    {
+        using var native = CadNativeDimAssocBinding434.TryBind(tr.GetObject(before.Association, OpenMode.ForWrite));
+        Need(native != null, "The resident dimension association is unavailable.");
+        var association = native.Value;
+        Ownership(association, dimension, db, tr, cancel);
+        bool automatic = dimension.UsingDefaultTextPosition;
+        var label = dimension.TextPosition;
+        double rotation = dimension.TextRotation;
+        foreach (var prior in before.Points)
+        {
+            var replacement = requested.Single(p => p.Role == prior.Role);
+            if (prior.Source == replacement.Source && prior.Snap == replacement.Snap && Same(prior.Evaluated, replacement.Evaluated)) continue;
+            var source = Source(replacement.Source, dimension.OwnerId, db, tr, cancel);
+            using var reference = Reference(source, replacement.Snap, replacement.Pick);
+            association.SetPointRef(NativeRole(prior.Role), reference);
+        }
+        foreach (var prior in before.Points)
+        {
+            var target = requested.Single(p => p.Role == prior.Role);
+            using var retained = association.PointRef(NativeRole(prior.Role));
+            Need(retained != null && retained.GetType() == typeof(OsnapPointRef) && retained.IdPath.GetObjectIds().SequenceEqual(new[] { target.Source }) &&
+                retained.IdPath.SubentId.Type == SubentityType.Null && retained.IdPath.SubentId.IndexPtr == IntPtr.Zero &&
+                retained.OsnapType == target.Snap && Same(retained.EvalPoint(), target.Evaluated),
+                "The resident defining role did not retain its requested whole-entity reference before source notification changes.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
+        }
+        foreach (var id in before.Points.Select(p => p.Source).Except(requested.Select(p => p.Source)))
+        {
+            var source = Source(id, dimension.OwnerId, db, tr, cancel);
+            int count = ReverseCount(source, before.Association, cancel);
+            Need(count <= 1, "A retired source has duplicate dimension notification links.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
+            if (count == 0) continue;
+            bool wasWritable = source.IsWriteEnabled;
+            var writable = tr.GetObject(id, OpenMode.ForWrite);
+            writable.RemovePersistentReactor(before.Association);
+            if (!wasWritable) writable.DowngradeOpen();
+        }
+        CompleteNewSourceNotifications(association, dimension, requested, tr, cancel);
+        VerifyReleasedSources(before, requested, tr, cancel);
+        if (before.CircleChordOnly)
+        {
+            var rebound = Capture(dimension, db, tr, cancel);
+            Need(rebound.Association == before.Association && rebound.CircleChordOnly, "Retargeting changed the retained circle diameter association.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
+            return Refresh(dimension, rebound, db, tr, cancel);
+        }
+        association.UpdateDimension(true, false);
+        var notified = Capture(dimension, db, tr, cancel);
+        CadDimensionAssociationWriter385.VerifyBound(requested, notified);
+        Need(notified.Association == before.Association && notified.Flags == before.Flags, "Updating the replacement references changed the association identity or active role mask.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
+        // The host can retain the new OsnapPointRef while leaving the DWG
+        // definition on the old curve. Synchronize only the measured roles
+        // from those resident evaluated references, never from caller coordinates.
+        var stale = notified.Points.Where(p => !Same(DefinitionPoint(dimension, p.Role), p.Evaluated)).ToArray();
+        foreach (var point in stale)
+        {
+            cancel();
+            switch (dimension)
+            {
+                case AlignedDimension d when point.Role == "xline1": d.XLine1Point = point.Evaluated; break;
+                case AlignedDimension d when point.Role == "xline2": d.XLine2Point = point.Evaluated; break;
+                case RotatedDimension d when point.Role == "xline1": d.XLine1Point = point.Evaluated; break;
+                case RotatedDimension d when point.Role == "xline2": d.XLine2Point = point.Evaluated; break;
+                case RadialDimension d when point.Role == "center": d.Center = point.Evaluated; break;
+                case RadialDimension d when point.Role == "chord": d.ChordPoint = point.Evaluated; break;
+                case DiametricDimension d when point.Role == "chord": d.ChordPoint = point.Evaluated; break;
+                case DiametricDimension d when point.Role == "far_chord": d.FarChordPoint = point.Evaluated; break;
+                default: throw new DomainException("UNSUPPORTED_DIMENSION_ASSOCIATION", "The active dimension has an unsupported measured role.");
+            }
+        }
+        if (stale.Length != 0) { dimension.RecomputeDimensionBlock(true); dimension.RecordGraphicsModified(true); }
+        Need(automatic == dimension.UsingDefaultTextPosition && rotation == dimension.TextRotation && (automatic || Same(label, dimension.TextPosition)),
+            "Retargeting changed the dimension's manual text placement or rotation.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
+        MatchPoints(dimension, requested);
+        return false;
+    }
     internal static void FinishNewAttachment(Dimension dimension, ObjectId posted, PointState[] points, Database db, Transaction tr, Action cancel)
     {
         // Finish the actual dimension's own notifications as well as those

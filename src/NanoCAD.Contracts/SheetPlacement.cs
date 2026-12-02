@@ -24,6 +24,8 @@ public sealed record SheetPlacementRequest(string View, Point2? Proposed, SheetB
 {
     public bool CompactSpacing { get; init; }
     public string? FrameHandle { get; init; }
+    public string? LabelHandle { get; init; }
+    public Point2? LabelPosition { get; init; }
     public bool IncludeAlignedGroup { get; init; }
     public SheetBox[] ReservedAreas { get; init; } = [];
     public double AnnotationMargin { get; init; }
@@ -35,7 +37,7 @@ public sealed record SheetPlacementRequest(string View, Point2? Proposed, SheetB
         if (input.ValueKind != JsonValueKind.Object) throw Invalid("expected an object.");
         var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var item in input.EnumerateObject())
-            if (item.Name is not ("view_handle" or "proposed_origin" or "available_area" or "clearance" or "start_index" or "page_size" or "include_aligned_group" or "annotation_margin" or "member_sides" or "reserved_areas" or "compact_spacing" or "frame_handle")
+            if (item.Name is not ("view_handle" or "proposed_origin" or "available_area" or "clearance" or "start_index" or "page_size" or "include_aligned_group" or "annotation_margin" or "member_sides" or "reserved_areas" or "compact_spacing" or "frame_handle" or "label_handle" or "label_position")
                 || !fields.TryAdd(item.Name, item.Value)) throw Invalid("unknown or duplicate field " + item.Name);
         if (!fields.TryGetValue("view_handle", out var handle) || handle.ValueKind != JsonValueKind.String)
             throw Invalid("view_handle must identify a view on the selected paper layout.");
@@ -55,6 +57,15 @@ public sealed record SheetPlacementRequest(string View, Point2? Proposed, SheetB
         if (area is { HasArea: false }) throw Invalid("available_area must have positive width and height.");
         double gap = fields.TryGetValue("clearance", out var requested) ? Number(requested) : 0;
         if (gap < 0) throw Invalid("clearance must be nonnegative.");
+        string? label = null;
+        var labelAt = ArrayField("label_position", 2);
+        if (fields.TryGetValue("label_handle", out var labelId))
+        {
+            if (labelId.ValueKind != JsonValueKind.String || fields.Keys.Any(k => k is not ("label_handle" or "label_position" or "view_handle" or "clearance")))
+                throw Invalid("For a label check supply view_handle, label_handle and optional label_position and clearance.");
+            label = Validation.NormalizeHandle(labelId.GetString()!);
+        }
+        else if (labelAt != null) throw Invalid("label_position requires label_handle.");
         bool group = fields.TryGetValue("include_aligned_group", out var mode) && mode.ValueKind switch
         {
             JsonValueKind.True => true,
@@ -101,7 +112,8 @@ public sealed record SheetPlacementRequest(string View, Point2? Proposed, SheetB
         }
         return new(Validation.NormalizeHandle(handle.GetString()!), xy == null ? null : new(xy[0], xy[1]),
             area, gap, Index("start_index", 0, 0), Index("page_size", 100, 1))
-        { IncludeAlignedGroup = group, AnnotationMargin = margin, CompactSpacing = compact, FrameHandle = frame, MemberSides = sides, ReservedAreas = reserved.ToArray() };
+        { IncludeAlignedGroup = group, AnnotationMargin = margin, CompactSpacing = compact, FrameHandle = frame, MemberSides = sides, ReservedAreas = reserved.ToArray(),
+            LabelHandle = label, LabelPosition = labelAt == null ? null : new(labelAt[0], labelAt[1]) };
     }
 }
 

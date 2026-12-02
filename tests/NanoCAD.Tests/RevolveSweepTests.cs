@@ -21,6 +21,27 @@ internal static class RevolveSweepTests
                 if (Parse(changed).Fingerprint() == a.Fingerprint()) throw new Exception("Revolve payload change missing from ledger fingerprint.");
             return Task.CompletedTask;
         });
+        await test("inline revolution preserves the local zero ray, signed axial position and angular start", () =>
+        {
+            var x = new[] { .6, .8, 0 }; var y = new[] { -.64, .48, .6 };
+            var origin = new[] { 12, -26, 33 }; var frame = new { origin, x_axis = x, y_axis = y };
+            var profile = new[] { new[] { 2, -3 }, new[] { 6, 0 }, new[] { 2, 4 } };
+            object Framed(object placement, double start) => new { type = "Solid3d", kind = "revolve", profile, base_frame = placement, angle = .8, start_angle = start };
+            var input = Parse(Framed(frame, .4)); var spec = (RevolvedSolidSpec)input.Entities.Single();
+            if (spec.BaseFrame?.XAxis != new Point3(.6, .8, 0) || spec.AxisOrigin != new Point3(12, -26, 33) ||
+                spec.StartAngle != .4 || spec.Profile[0].Y != -3)
+                throw new Exception("Local revolution datum lost.");
+            if (Parse(Framed(frame, .5)).Fingerprint() == input.Fingerprint() ||
+                Parse(Framed(new { origin, x_axis = y, y_axis = x.Select(v => -v).ToArray() }, .4)).Fingerprint() == input.Fingerprint())
+                throw new Exception("Operation identity lost the start angle or the zero ray.");
+            Reject(new { type = "Solid3d", kind = "revolve", profile, angle = 1 });
+            Reject(new { type = "Solid3d", kind = "revolve", profile, angle = 1, axis_origin = origin, base_frame = frame });
+            Reject(new { type = "Solid3d", kind = "revolve", profile_handle = "ABC", axis_origin = origin, axis_direction = x, angle = 1, base_frame = frame });
+            Reject(Framed(new { origin, x_axis = x, y_axis = x }, .4));
+            if (Wire.Element((RevolvedSolidSpec)Parse(Revolve()).Entities.Single()).EnumerateObject().Any(p => p.Name.Contains("frame", StringComparison.OrdinalIgnoreCase)))
+                throw new Exception("Legacy revolution identity gained a serialized frame.");
+            return Task.CompletedTask;
+        });
         await test("solid revolve rejects axis crossing zero angle and malformed boundaries", () =>
         {
             Reject(Revolve(radius: -1)); Reject(Revolve(angle: 0)); Reject(Revolve(angle: Math.PI * 2 + 0.1)); Reject(Revolve(start: Math.PI * 2));

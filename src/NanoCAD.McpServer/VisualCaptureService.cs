@@ -16,7 +16,7 @@ public static class VisualCaptureService
     private static readonly SemaphoreSlim Gate = new(1, 1);
     // Only a hint about observation quality. Identical pixels after a camera
     // change cannot prove that the CAD view has rendered the new state.
-    private sealed record CaptureFingerprint(string Bridge, string Document, string Camera, string Sha256, bool ViewportOnly, CaptureWorldBounds? Bounds, string Source);
+    private sealed record CaptureFingerprint(string Bridge, string Document, string Camera, string Sha256, bool ViewportOnly, CaptureWorldBounds? Bounds, string Source, string? RasterInputs);
     private static CaptureFingerprint? _lastCapture;
     internal static string? IncompleteReferenceWarning(JsonElement observation)
     {
@@ -67,6 +67,14 @@ public static class VisualCaptureService
                !dwgDigest.All(Uri.IsHexDigit) || length.ValueKind != JsonValueKind.Number || !length.TryGetInt64(out var size) || size <= 0
              : rendered.ValueKind != JsonValueKind.Null || length.ValueKind != JsonValueKind.Null))
             throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The bridge's offscreen source, drawing, camera or saved digest differs.", true);
+        if (args.ExternalPng && (Text(observed, "raster_pixel_source") != "external_png" ||
+            !observed.TryGetProperty("referenced_definitions", out var references) || references.ValueKind != JsonValueKind.Object ||
+            !references.TryGetProperty("external_png_render", out var pixels) || pixels.ValueKind != JsonValueKind.Object ||
+            Text(pixels, "input_set_sha256") is not { Length: 64 } inputs || !inputs.All(Uri.IsHexDigit) ||
+            !pixels.TryGetProperty("occurrences", out var count) || count.ValueKind != JsonValueKind.Number || !count.TryGetInt32(out int occurrences) || occurrences <= 0 ||
+            !references.TryGetProperty("loaded_raster_insertions", out var loaded) || loaded.ValueKind != JsonValueKind.Number ||
+            !loaded.TryGetInt32(out int resolved) || resolved != occurrences))
+            throw new DomainException("CAPTURE_RASTER_PIXELS_UNAVAILABLE", "The bridge did not confirm drawing geometry with external PNG pixels.");
         return observed.Clone();
     }
 
@@ -205,6 +213,7 @@ public static class VisualCaptureService
                     !activeView.TryGetProperty("camera_token", out var snapshotToken) || snapshotToken.ValueKind != JsonValueKind.String)
                     throw new DomainException("NATIVE_GRAPHICS_UNAVAILABLE", "The active viewport camera could not be verified.");
                 workerInput["source"] = args.SelectedSource;
+                if (args.ExternalPng) workerInput["raster_pixels"] = "external_png";
                 workerInput["expected_camera_token"] = snapshotToken.GetString();
             }
             if (args.Bounds is { } bounds)
@@ -236,9 +245,11 @@ public static class VisualCaptureService
             string cameraToken = cameraVerified && camera.TryGetProperty("camera_token", out var token) && token.ValueKind == JsonValueKind.String
                 ? token.GetString() ?? "" : "";
             var previous = _lastCapture;
+            string? rasterInputs = args.ExternalPng ? offscreenObservation!.Value.GetProperty("referenced_definitions")
+                .GetProperty("external_png_render").GetProperty("input_set_sha256").GetString() : null;
             bool identicalAfterCameraChange = previous != null && previous.Bridge == args.BridgeId && previous.Document == args.DocumentId &&
-                previous.Source == args.SelectedSource && previous.ViewportOnly == args.RequiresViewport && previous.Bounds == args.Bounds && previous.Camera.Length > 0 && cameraToken.Length > 0 && previous.Camera != cameraToken && previous.Sha256 == digest;
-            _lastCapture = new(args.BridgeId, args.DocumentId, cameraToken, digest, args.RequiresViewport, args.Bounds, args.SelectedSource);
+                previous.Source == args.SelectedSource && previous.RasterInputs == rasterInputs && previous.ViewportOnly == args.RequiresViewport && previous.Bounds == args.Bounds && previous.Camera.Length > 0 && cameraToken.Length > 0 && previous.Camera != cameraToken && previous.Sha256 == digest;
+            _lastCapture = new(args.BridgeId, args.DocumentId, cameraToken, digest, args.RequiresViewport, args.Bounds, args.SelectedSource, rasterInputs);
             string scope = args.NativeGraphics ? args.SelectedSource + "_render_with_current_camera" : args.Bounds != null ? "native_viewport_wcs_bounds_observation" :
                 args.ViewportOnly ? "native_viewport_observation" : "main_window_observation";
             var data = new

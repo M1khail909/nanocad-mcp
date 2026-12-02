@@ -5,12 +5,15 @@ namespace NanoCAD.McpServer;
 
 internal static class CreateSchema
 {
-    private static void AllowStockBase(JsonObject primitive)
+    private static void AllowStockBase(JsonObject primitive) => AllowBaseFrame(primitive, "center",
+        "WCS center of the stock base and its perpendicular local unit X/Y axes. Height increases in X cross Y. Supply this frame or the WCS mass center.");
+
+    private static void AllowBaseFrame(JsonObject shape, string legacyField, string description)
     {
         var frame = WorkplaneSchema.Input();
-        frame["description"] = "WCS center of the stock base and its perpendicular local unit X/Y axes. Height increases in X cross Y. Supply this frame or the WCS mass center.";
-        primitive["properties"]!["base_frame"] = frame;
-        primitive["oneOf"] = new JsonArray(new JsonObject { ["required"] = new JsonArray("center") },
+        frame["description"] = description;
+        shape["properties"]!["base_frame"] = frame;
+        shape["oneOf"] = new JsonArray(new JsonObject { ["required"] = new JsonArray(legacyField) },
             new JsonObject { ["required"] = new JsonArray("base_frame") });
     }
 
@@ -211,8 +214,16 @@ internal static class CreateSchema
             ("pattern_name", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("SOLID", "ANSI31"), ["default"] = "SOLID" }, false),
             ("pattern_angle", new JsonObject { ["type"] = "number", ["minimum"] = 0, ["exclusiveMaximum"] = Math.PI * 2, ["default"] = 0 }, false),
             ("pattern_scale", Number(0.01, 100), false)));
-        entities.Add(Entity("Solid3d", ("kind", new JsonObject { ["const"] = "extrusion" }, true), ("profile", Points(3), true),
-            ("base_z", Number(), true), ("height", Number(1e-3, 1e6), true)));
+        var polygon = Points(3);
+        polygon["items"]!["description"] = "XY vertex in millimeters, local to base_frame or WCS XY at base_z.";
+        var height = Number(-1e6, 1e6);
+        height["not"] = new JsonObject { ["exclusiveMinimum"] = -1e-3, ["exclusiveMaximum"] = 1e-3 };
+        var inlineExtrusion = Entity("Solid3d", ("kind", new JsonObject { ["const"] = "extrusion" }, true),
+            ("profile", polygon, true), ("base_z", Number(), false), ("height", height, true));
+        AllowBaseFrame(inlineExtrusion, "base_z", "Local profile frame. Signed height follows X cross Y; base_z uses positive WCS Z height.");
+        inlineExtrusion["if"] = new JsonObject { ["required"] = new JsonArray("base_z") };
+        inlineExtrusion["then"] = new JsonObject { ["properties"] = new JsonObject { ["height"] = Number(1e-3, 1e6) } };
+        entities.Add(inlineExtrusion);
         JsonObject ModelXyz() => new() { ["type"] = "array", ["minItems"] = 3, ["maxItems"] = 3, ["items"] = Number(-1e6, 1e6) };
         JsonObject ModelXy() => new() { ["type"] = "array", ["minItems"] = 2, ["maxItems"] = 2, ["items"] = Number(-1e6, 1e6) };
         JsonObject UnitAxis() => new() { ["type"] = "array", ["minItems"] = 3, ["maxItems"] = 3, ["items"] = Number(-1, 1), ["description"] = "Unit WCS vector, perpendicular to the other in-plane axis; no implicit scaling." };
@@ -307,9 +318,12 @@ internal static class CreateSchema
                 ["items"] = Object(new JsonObject { ["center"] = Xyz(), ["radius"] = Number(1e-3, 1e6) }, "center", "radius"),
                 ["description"] = "Circular sections parallel to WCS XY, strictly ascending Z with at least 0.001 mm separation. Smooth capped solid, no guides or twist. Total height and adjacent center distance <=1000000 mm."
             }, true)));
-        var radialProfile = Points(3); radialProfile["items"]!["description"] = "Radius / axial height pair in millimeters, radius >=0; starts in the XZ meridian of axis_origin.";
-        entities.Add(Entity("Solid3d", ("kind", new JsonObject { ["const"] = "revolve" }, true), ("profile", radialProfile, true), ("axis_origin", Xyz(), true),
-            ("angle", Number(1e-3, Math.PI * 2), true), ("start_angle", new JsonObject { ["type"] = "number", ["minimum"] = 0, ["exclusiveMaximum"] = Math.PI * 2, ["default"] = 0 }, false)));
+        var radialProfile = Points(3);
+        radialProfile["items"]!["description"] = "Nonnegative radius and signed axial coordinate in millimeters.";
+        var inlineRevolve = Entity("Solid3d", ("kind", new JsonObject { ["const"] = "revolve" }, true), ("profile", radialProfile, true), ("axis_origin", Xyz(), false),
+            ("angle", Number(1e-3, Math.PI * 2), true), ("start_angle", new JsonObject { ["type"] = "number", ["minimum"] = 0, ["exclusiveMaximum"] = Math.PI * 2, ["default"] = 0 }, false));
+        AllowBaseFrame(inlineRevolve, "axis_origin", "Axis through origin along X cross Y. Zero-angle ray is local +X; start_angle and angle are radians toward +Y. With axis_origin use WCS axes.");
+        entities.Add(inlineRevolve);
         var linePath = Object(new JsonObject { ["kind"] = new JsonObject { ["const"] = "line" }, ["start"] = Xyz(), ["end"] = Xyz() }, "kind", "start", "end");
         var arcPath = Object(new JsonObject
         {

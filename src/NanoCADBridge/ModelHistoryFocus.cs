@@ -29,7 +29,7 @@ internal sealed class ModelHistoryFocus
     internal IEnumerable<string> ExternalDownstreamIds => externalDownstream!.OrderBy(id => id, Identity);
 
     internal ModelHistoryFocus(List<McObjectId> contents, string bodyId, string request, bool includeDownstream, Action cancel,
-        IReadOnlySet<string>? driverConsumers = null)
+        IReadOnlySet<string>? driverConsumers = null, IEnumerable<ModelFixedHoleImpact.Support>? fixedSupports = null)
     {
         if (request == "issues")
         {
@@ -149,6 +149,8 @@ internal sealed class ModelHistoryFocus
             }
             placementLinks.RemoveAll(link => !graph.ContainsKey(link.creator_id));
             foreach (var link in placementLinks) Link(link.creator_id, link.hole_id);
+            foreach (var support in fixedSupports ?? [])
+                if (support.support_creator_feature_id is { } creator) Link(creator, support.hole_feature_id);
             downstream.UnionWith(Reachable(selected.Concat(downstream), dependents, cancel));
             downstream.ExceptWith(selected);
             placementLinks.RemoveAll(link => !(selected.Contains(link.creator_id) || downstream.Contains(link.creator_id)));

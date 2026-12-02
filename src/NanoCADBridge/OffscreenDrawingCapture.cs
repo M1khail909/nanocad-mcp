@@ -75,7 +75,7 @@ internal static class OffscreenDrawingCapture
                 if (protectedDimension != null) throw protectedDimension.Refusal();
             }
             var started = Ticks();
-            var png = DrawingLayoutRenderer.Read(document, saved, args.MaxEdge, view.render_mode, camera.render_camera, events, cancellation, out var references);
+            var png = DrawingLayoutRenderer.Read(document, saved, args.MaxEdge, view.render_mode, camera.render_camera, events, args.ExternalPng, cancellation, out var references);
             var finished = Ticks();
             if (png.Length > 600 * 1024)
                 throw new DomainException("CAPTURE_IMAGE_LIMIT", "The native bitmap exceeds the inline PNG budget. Request a smaller max_edge.");
@@ -108,6 +108,7 @@ internal static class OffscreenDrawingCapture
             {
                 source_kind = args.SelectedSource,
                 renderer = "native_layout_bitmap",
+                raster_pixel_source = args.ExternalPng ? "external_png" : null,
                 document_id = state.Id,
                 drawing_path = document.IsNamedDrawing ? document.Name : null,
                 revision,

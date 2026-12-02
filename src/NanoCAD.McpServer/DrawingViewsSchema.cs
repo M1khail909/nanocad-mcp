@@ -28,6 +28,8 @@ internal static class DrawingViewsSchema
             ["properties"] = new JsonObject
             {
                 ["view_handle"] = handle.DeepClone(),
+                ["label_handle"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 16, ["pattern"] = "^[0-9A-Fa-f]*[1-9A-Fa-f][0-9A-Fa-f]*$", ["description"] = "Check an existing paper dimension's measured text against the selected projection's lines and arcs. Supply only view_handle, label_handle, optional clearance and label_position." },
+                ["label_position"] = NumericArray(2),
                 ["include_aligned_group"] = new JsonObject { ["type"] = "boolean", ["default"] = false },
                 ["compact_spacing"] = new JsonObject { ["type"] = "boolean", ["description"] = "Prefer compact spacing even when the existing spacing fits at the requested origin." },
                 ["frame_handle"] = handle.DeepClone(),
@@ -41,6 +43,10 @@ internal static class DrawingViewsSchema
                 ["page_size"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1, ["maximum"] = int.MaxValue }
             }
         };
+        properties["sheet_placement"]!["allOf"] = JsonNode.Parse("""
+            [{"if":{"required":["label_position"]},"then":{"required":["label_handle"]}},
+             {"if":{"required":["label_handle"]},"then":{"propertyNames":{"enum":["view_handle","label_handle","label_position","clearance"]}}}]
+            """);
         properties["geometry_view_handle"] = handle.DeepClone();
         properties["source_identity_view_handle"] = handle.DeepClone();
         properties["source_identity_view_handle"]!["description"] = "Optional exact current view in this layout. Read native simple sources and complete complex insertion chains separately, plus sliced-body IDs and stored native source-generation settings for a Section view, without regeneration or traversal. Stored settings and actual projection participation are separate observations. Default omits this inventory.";

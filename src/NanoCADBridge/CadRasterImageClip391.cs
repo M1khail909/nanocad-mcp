@@ -11,6 +11,8 @@ internal static class CadRasterImageClip391
 {
     static double[] P(Point3d p)=>[p.X,p.Y,p.Z];
     static bool Enabled(RasterImage image)=>(image.DisplayOptions&ImageDisplayOptions.Clip)!=0;
+    internal static bool Closed(Point2dCollection ring) => ring.Count >= 4 &&
+        ring[0].X == ring[ring.Count-1].X && ring[0].Y == ring[ring.Count-1].Y;
     internal static object Read(RasterImage image)
     {
         double[][]? world=null;string? reason=null;
@@ -70,7 +72,14 @@ internal static class CadRasterImageClip391
         if(edit.Mode=="clear")
         {image.SetClipBoundaryToWholeImage();image.DisplayOptions&=~ImageDisplayOptions.Clip;}
         else
-        {using var boundary=new Point2dCollection(points);image.SetClipBoundary(ClipBoundaryType.Poly,boundary);image.DisplayOptions|=ImageDisplayOptions.Clip;}
+        {
+            // The polygon's final slot closes the ring. An open native array
+            // can read back all distinct vertices but draw one fewer corner.
+            using var boundary=new Point2dCollection(points);
+            boundary.Add(points[0]);
+            image.SetClipBoundary(ClipBoundaryType.Poly,boundary);
+            image.DisplayOptions|=ImageDisplayOptions.Clip;
+        }
         cancel();var after=Wire.Element(CadRasterImageDisplay390.Read(image));
         foreach(var field in before.EnumerateObject())
         {
@@ -83,7 +92,8 @@ internal static class CadRasterImageClip391
         if(edit.Mode=="polygon")
         {
             using var actual=image.GetClipBoundary();var transform=image.PixelToModelTransform;
-            if(!SamePolygon(edit.Boundary!.Select(p=>new Point3d(p.X,p.Y,p.Z)).ToArray(),actual.Cast<Point2d>().Select(p=>new Point3d(p.X,p.Y,0).TransformBy(transform)).ToArray(),Tolerance.Global.EqualPoint))
+            if(!Closed(actual) ||
+                !SamePolygon(edit.Boundary!.Select(p=>new Point3d(p.X,p.Y,p.Z)).ToArray(),actual.Cast<Point2d>().Select(p=>new Point3d(p.X,p.Y,0).TransformBy(transform)).ToArray(),Tolerance.Global.EqualPoint))
                 throw new DomainException("API_EXCEPTION","Native clip boundary differs from the requested WCS contour; refresh the actual native image before dependent work.");
         }
     }

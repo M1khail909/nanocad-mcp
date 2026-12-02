@@ -10,6 +10,7 @@ public sealed record VisualCaptureArguments(string BridgeId, string DocumentId, 
 {
     public string SelectedSource { get; init; } = VisualCaptureBridgeArguments.WindowSource;
     public bool NativeGraphics { get; init; }
+    public bool ExternalPng { get; init; }
     public bool ViewportOnly { get; init; }
     public CaptureWorldBounds? Bounds { get; init; }
     public bool RequiresViewport => NativeGraphics || ViewportOnly || Bounds != null;
@@ -19,7 +20,7 @@ public static class VisualCaptureSchema
     public static VisualCaptureArguments Parse(JsonElement input)
     {
         DomainException Invalid() => new("INVALID_ARGUMENT", "capture_view requires bridge_instance_id, document_id, expected_revision and accepts source (windows_graphics_capture, current_drawing or saved_drawing), max_edge 256..2048, expected_camera_token, viewport_only and bounds.");
-        if (input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Any(p => p.Name is not ("bridge_instance_id" or "document_id" or "expected_revision" or "max_edge" or "expected_camera_token" or "viewport_only" or "bounds" or "source"))) throw Invalid();
+        if (input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Any(p => p.Name is not ("bridge_instance_id" or "document_id" or "expected_revision" or "max_edge" or "expected_camera_token" or "viewport_only" or "bounds" or "source" or "raster_pixels"))) throw Invalid();
         if (input.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != input.EnumerateObject().Count()) throw Invalid();
         string Id(string name) { if (!input.TryGetProperty(name, out var p) || p.ValueKind != JsonValueKind.String || !Guid.TryParseExact(p.GetString(), "D", out var id) || id == Guid.Empty) throw Invalid(); return id.ToString("D"); }
         string bridge = Id("bridge_instance_id"), document = Id("document_id");
@@ -48,7 +49,10 @@ public static class VisualCaptureSchema
             selected = source.GetString()!; native = selected != VisualCaptureBridgeArguments.WindowSource;
             if (native && bounds != null) throw new DomainException("INVALID_ARGUMENT", "WCS bounds are supported by the window capture source. Native graphics captures the current view.");
         }
-        return new(bridge, document, revision, edge, token) { ViewportOnly = viewportOnly, Bounds = bounds, NativeGraphics = native, SelectedSource = selected };
+        bool external = input.TryGetProperty("raster_pixels", out var pixels);
+        if (external && (!native || pixels.ValueKind != JsonValueKind.String || pixels.GetString() != "external_png"))
+            throw new DomainException("INVALID_ARGUMENT", "raster_pixels=external_png requires current_drawing or saved_drawing.");
+        return new(bridge, document, revision, edge, token) { ViewportOnly = viewportOnly, Bounds = bounds, NativeGraphics = native, SelectedSource = selected, ExternalPng = external };
     }
     public static Tool Tool()
     {
@@ -62,6 +66,8 @@ public static class VisualCaptureSchema
             ["default"] = VisualCaptureBridgeArguments.WindowSource,
             ["description"] = "windows_graphics_capture observes the desktop window. current_drawing renders the active drawing including unsaved edits. saved_drawing renders the named DWG on disk. Both drawing sources use the current camera and return the viewport without editor chrome."
         };
+        input["properties"]!["raster_pixels"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("external_png"), ["description"] = "Trace a linked true-color PNG using its external file pixels and native insertion geometry in a supported drawing-backed renderer. In-memory image edits are outside this source." };
+        input["allOf"] = JsonNode.Parse("""[{"if":{"required":["raster_pixels"]},"then":{"required":["source"],"properties":{"source":{"enum":["current_drawing","saved_drawing"]}}}}]""");
         input["properties"]!["viewport_only"] = new JsonObject
         {
             ["type"] = "boolean",

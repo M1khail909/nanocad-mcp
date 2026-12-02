@@ -43,6 +43,7 @@ internal sealed class CadWriter
         else if (args is ModifyArguments modify)
         {
             if (CadDynamicBlockProperties.Handles(modify)) CadDynamicBlockProperties.Preflight(modify, state, tr, cancel ?? (() => { }));
+            else if (CadProjectedDiameterTextPosition.Prepare(modify, state, tr, cancel ?? (() => { })) != null) return state;
             else if (ModelBodyEraseWriter429.Handles(modify, state, tr)) ModelBodyEraseWriter429.Preflight(modify, state, tr, cancel);
             else if (CadTextFormat442.Handles(modify)) CadTextFormat442.Preflight(modify, state, tr, cancel);
             else if (CadAssociativeArray431.Handles(modify)) CadAssociativeArray431.Preflight(modify, state, tr, cancel);
@@ -459,6 +460,13 @@ internal sealed class CadWriter
             if (args is ModifyArguments rebindArgs && ModelProfileRebindWriter349.Handles(rebindArgs)) return ModelProfileRebindWriter349.Execute(rebindArgs, state, job, context, _log);
             if (args is ModifyArguments fillArgs && CadHatchFillWriter377.Handles(fillArgs)) return CadHatchFillWriter377.Execute(fillArgs, state, job, context, _log);
             if (args is ModifyArguments dimensionAssociationArgs && CadDimensionAssociationWriter385.Handles(dimensionAssociationArgs)) return CadDimensionAssociationWriter385.Execute(dimensionAssociationArgs, state, job, context, _log);
+            if (args is ModifyArguments projectedLabel && CadProjectedDiameterTextPosition.Candidate(projectedLabel))
+            {
+                Dictionary<string, CadProjectedDiameterTextPosition.Target>? labels;
+                using (var read = state.Document.Database.TransactionManager.StartTransaction())
+                    labels = CadProjectedDiameterTextPosition.Prepare(projectedLabel, state, read, job.CheckCancellation);
+                if (labels != null) return CadProjectedDiameterTextPosition.Execute(projectedLabel, state, job, context, labels);
+            }
             if (args is ModifyArguments associationArgs && CadHatchAssociationWriter358.Handles(associationArgs)) return CadHatchAssociationWriter358.Execute(associationArgs, state, job, context, _log);
             if (args is ModifyArguments boundaryArgs && CadHatchBoundaryWriter349.Handles(boundaryArgs)) return CadHatchBoundaryWriter349.Execute(boundaryArgs, state, job, context, _log);
             if (args is ModifyArguments featureRevolutionArgs && ModelFeatureRevolutionWriter.Handles(featureRevolutionArgs)) return ModelFeatureRevolutionWriter.Execute(featureRevolutionArgs, state, job, context, _log);
