@@ -157,11 +157,15 @@ public static class VisualCaptureService
         return (Pixels("width"), Pixels("height"), Pixels("source_width"), Pixels("source_height"));
     }
 
+    internal static bool IsSupportedHostProcessName(string processName) =>
+        string.Equals(processName, "nCad", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(processName, "nCadS", StringComparison.OrdinalIgnoreCase);
+
     private static IntPtr Target(Descriptor descriptor, IntPtr expected = default)
     {
         using var p = Process.GetProcessById(descriptor.process_id);
         if (p.HasExited || p.StartTime.ToUniversalTime().Ticks != descriptor.process_start_utc_ticks || p.SessionId != descriptor.session_id ||
-            !string.Equals(p.ProcessName, "nCad", StringComparison.OrdinalIgnoreCase)) throw new DomainException("BRIDGE_UNAVAILABLE", "nanoCAD process identity changed.");
+            !IsSupportedHostProcessName(p.ProcessName)) throw new DomainException("BRIDGE_UNAVAILABLE", "nanoCAD process identity changed.");
         var handle = p.MainWindowHandle;
         GetWindowThreadProcessId(handle, out uint owner);
         if (handle == IntPtr.Zero || !IsWindow(handle) || owner != (uint)descriptor.process_id || expected != IntPtr.Zero && handle != expected || !IsWindowVisible(handle) || IsIconic(handle))
