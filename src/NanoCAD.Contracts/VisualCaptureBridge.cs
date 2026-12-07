@@ -80,3 +80,28 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
         return new(bridge, capture, edge, inline) { ViewportOnly = viewportOnly, Bounds = bounds, CameraToken = cameraToken, NativeGraphics = native, SelectedSource = selected, ExternalPng = external };
     }
 }
+
+public static class VisualWorkerReport
+{
+    public static string? Token(JsonElement report, string name) =>
+        report.ValueKind == JsonValueKind.Object && report.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 and <= 72 } token &&
+        token.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_') ? token : null;
+
+    public static int? Number(JsonElement report, string name) =>
+        report.ValueKind == JsonValueKind.Object && report.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) ? number : null;
+
+    public static Dictionary<string, object>? Diagnostics(JsonElement report, string propertyName)
+    {
+        if (report.ValueKind != JsonValueKind.Object || !report.TryGetProperty(propertyName, out var details) ||
+            details.ValueKind != JsonValueKind.Object) return null;
+        var result = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var name in new[] { "backend", "stage", "wgc_failure", "fallback_failure" })
+            if (Token(details, name) is { } token) result.Add(name, token);
+        foreach (var name in new[] { "window_dpi", "item_width", "item_height", "content_width", "content_height", "surface_width",
+            "surface_height", "pool_resizes", "wgc_hresult", "fallback_hresult" })
+            if (Number(details, name) is { } number) result.Add(name, number);
+        return result.Count == 0 ? null : result;
+    }
+}
