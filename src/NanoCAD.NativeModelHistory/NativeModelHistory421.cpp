@@ -1073,6 +1073,67 @@ NanoCAD_ReassignSketchSupportPreservingFrame440(const wchar_t* documentGuid, con
         expectedSupportGuid, targetSupportGuid, phase, supportResult, frameResult, &sketchUpdateResult, &updateAllResult);
 }
 
+// Section.GetVertices exposes only the baseline. The separate frontal polyline
+// on the same resident MultiCAD Section is declared in 3DCore.h:7828-7844.
+extern "C" __declspec(dllexport) HRESULT __cdecl
+NanoCAD_ReadSectionFrontLine(const wchar_t* ownerId, const wchar_t* sectionId,
+    double* coordinates, int capacityPoints, int* requiredPoints)
+{
+    if (!requiredPoints || capacityPoints < 0 || (capacityPoints && !coordinates)) return E_INVALIDARG;
+    *requiredPoints = 0;
+    try
+    {
+        IMcObjectPtr object;
+        HRESULT status = ReadObject(ownerId, sectionId, object);
+        if (FAILED(status)) return status;
+        IMc3dSectionPtr section = object;
+        if (!section) return E_NOINTERFACE;
+        const int extra = section->numAdditionalPointsOnFrontLine();
+        if (extra < 0) return E_FAIL;
+        if (extra == 0) return S_OK;
+        mcsPoint3dArray path;
+        if (!section->getFrontSectionLinePoints(path) || path.GetSize() < 3)
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        *requiredPoints = path.GetSize();
+        if (capacityPoints == 0) return S_OK;
+        if (capacityPoints < *requiredPoints) return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+        for (int i = 0; i < *requiredPoints; ++i)
+        {
+            const auto& p = path[i];
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return E_INVALIDARG;
+            auto* xyz = coordinates + 3ULL * i;
+            xyz[0] = p.x; xyz[1] = p.y; xyz[2] = p.z;
+        }
+        return S_OK;
+    }
+    catch (...) { return E_UNEXPECTED; }
+}
+
+extern "C" __declspec(dllexport) HRESULT __cdecl
+NanoCAD_SetSectionFrontLine(const wchar_t* ownerId, const wchar_t* sectionId,
+    const double* coordinates, int pointCount)
+{
+    if (!coordinates || pointCount < 3) return E_INVALIDARG;
+    try
+    {
+        IMcObjectPtr object;
+        HRESULT status = ReadObject(ownerId, sectionId, object);
+        if (FAILED(status)) return status;
+        IMc3dSectionPtr section = object;
+        if (!section || section->state() != IMc3dSection::kPlane ||
+            section->isLiveSectionEnabled() || !section->getAssocPlanarObject().isNull()) return E_INVALIDARG;
+        mcsPoint3dArray points;
+        for (int i = 0; i < pointCount; ++i)
+        {
+            const auto* xyz = coordinates + 3ULL * i;
+            if (!std::isfinite(xyz[0]) || !std::isfinite(xyz[1]) || !std::isfinite(xyz[2])) return E_INVALIDARG;
+            points.Add(mcsPoint(xyz[0], xyz[1], xyz[2]));
+        }
+        return section->setFrontSectionLinePoints(points) ? S_OK : E_FAIL;
+    }
+    catch (...) { return E_UNEXPECTED; }
+}
+
 // accepted: -1 = no completed native return, 0/1 = actual rebuildPart return.
 // S_OK reports an observed native return, including false. It does not claim
 // every history item is healthy; the managed owning writer reads that state.

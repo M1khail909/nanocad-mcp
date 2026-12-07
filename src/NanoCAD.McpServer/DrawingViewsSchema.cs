@@ -53,6 +53,11 @@ internal static class DrawingViewsSchema
         properties["geometry_start_index"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = int.MaxValue, ["default"] = 0 };
         properties["geometry_source_marker"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = int.MaxValue, ["description"] = "Look up one current view GS marker in the native source object and topology maps. Returns the validated face, edge or vertex and its creating feature when available. Use include_geometry_sources to check visibility and coincident primitives." };
         properties["geometry_page_size"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1, ["maximum"] = int.MaxValue, ["default"] = 100 };
+        properties["hatch_contour_index"] = new JsonObject
+        {
+            ["type"] = "integer", ["minimum"] = 0,
+            ["description"] = "Read one projected hatch boundary from a selected native kHatch row. Supply its geometry_start_index. The page size is one. Each hatch row reports native bounds. A single-row read also reports the contour count."
+        };
         properties["marker_dimensions"] = new JsonObject
         {
             ["type"] = "object",
@@ -70,6 +75,8 @@ internal static class DrawingViewsSchema
         schema["allOf"] = JsonNode.Parse("""[{"if":{"required":["geometry_source_marker"]},"then":{"not":{"anyOf":[{"required":["geometry_start_index"]},{"required":["geometry_page_size"]},{"required":["include_geometry_sources"]}]}}}]""");
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["sheet_placement"]},"then":{"not":{"anyOf":[{"required":["geometry_view_handle"]},{"required":["source_identity_view_handle"]}]}}}"""));
         schema["dependentRequired"]!["marker_dimensions"] = new JsonArray("geometry_view_handle", "geometry_source_marker");
+        schema["dependentRequired"]!["hatch_contour_index"] = new JsonArray("geometry_view_handle", "geometry_start_index");
+        schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["hatch_contour_index"]},"then":{"properties":{"geometry_page_size":{"const":1}}}}"""));
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["marker_dimensions"]},"then":{"not":{"required":["source_identity_view_handle"]}}}"""));
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["source_body_handle"]},"then":{"not":{"anyOf":[{"required":["geometry_view_handle"]},{"required":["sheet_placement"]},{"required":["source_identity_view_handle"]}]}}}"""));
         schema["required"] = new JsonArray("bridge_instance_id", "document_id", "expected_revision", "layout_handle");

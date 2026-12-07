@@ -14,6 +14,11 @@ internal static class NativeSketchPolylineGeometry
         if (geometry.GeometryType != G.EntityGeomType.kPolyline)
             throw new DomainException("SKETCH_GEOMETRY_UNAVAILABLE", "A native polyline is required for this observation.");
         using var polyline = geometry.Polyline;
+        return Read(polyline, cancel);
+    }
+
+    internal static JsonElement Read(G.Polyline3d polyline, Action cancel)
+    {
         using var segments = polyline.Segments;
         var rows = new List<object>(); var budget = new ModelInventoryBudget(cancel);
         for (int index = 0; index < segments.Count; index++)

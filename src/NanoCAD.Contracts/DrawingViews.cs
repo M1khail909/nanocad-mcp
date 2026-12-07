@@ -51,7 +51,12 @@ public static class DrawingViewsValidation
                 throw new DomainException("INVALID_ARGUMENT", "geometry_source_marker requires one view and a nonnegative marker, without geometry pagination or include_geometry_sources.");
             marker = value;
         }
-        int start = PageValue("geometry_start_index", 0, 0, int.MaxValue), size = PageValue("geometry_page_size", 100, 1, int.MaxValue);
+        bool readContour = values.ContainsKey("hatch_contour_index");
+        if (readContour && (marker != null || !values.ContainsKey("geometry_start_index")))
+            throw new DomainException("INVALID_ARGUMENT", "hatch_contour_index requires geometry_start_index for one projected hatch.");
+        int start = PageValue("geometry_start_index", 0, 0, int.MaxValue);
+        int size = PageValue("geometry_page_size", readContour ? 1 : 100, 1, readContour ? 1 : int.MaxValue);
+        int? contour = readContour ? PageValue("hatch_contour_index", 0, 0, int.MaxValue) : null;
         MarkerDimensionPage? dimensions = null;
         if (values.Remove("marker_dimensions", out var options))
         {
@@ -80,6 +85,6 @@ public static class DrawingViewsValidation
         if (!values.Remove("layout_handle", out var layout) || values.ContainsKey("handle"))
             throw new DomainException("INVALID_ARGUMENT", "Explicit layout_handle from get_structure layouts is required.");
         values.Add("handle", layout);
-        return ModelVariablesValidation.Parse(Wire.Element(values)) with { GeometryViewHandle = geometryViewHandle, GeometryStartIndex = start, GeometryPageSize = size, DrawingViewSourceIdentityHandle = sourceIdentityHandle, IncludeGeometrySources = geometrySources, GeometrySourceMarker = marker, MarkerDimensions = dimensions, SheetPlacement = placement, DrawingViewSourceBody = sourceBody };
+        return ModelVariablesValidation.Parse(Wire.Element(values)) with { GeometryViewHandle = geometryViewHandle, GeometryStartIndex = start, GeometryPageSize = size, HatchContourIndex = contour, DrawingViewSourceIdentityHandle = sourceIdentityHandle, IncludeGeometrySources = geometrySources, GeometrySourceMarker = marker, MarkerDimensions = dimensions, SheetPlacement = placement, DrawingViewSourceBody = sourceBody };
     }
 }

@@ -91,6 +91,10 @@ internal static class SettingsEditingBlockTests
             var read=Wire.Element(new{bridge_instance_id=Bridge,document_id=Document,expected_revision="47",layout_handle="a1",geometry_view_handle="b1",geometry_start_index=1000,geometry_page_size=500});
             var page=DrawingViewsValidation.Parse(read);
             Check(page.BridgeId==Bridge&&page.DocumentId==Document&&page.ExpectedRevision=="47"&&page.Handles is ["A1"]&&page.GeometryViewHandle=="B1"&&page.GeometryStartIndex==1000&&page.GeometryPageSize==500,"Projection continuation lost source/context/page position");
+            var hatch=DrawingViewsValidation.Parse(Wire.Element(new{bridge_instance_id=Bridge,document_id=Document,expected_revision="47",layout_handle="A1",geometry_view_handle="B1",geometry_start_index=7,hatch_contour_index=2}));
+            Check(hatch.GeometryStartIndex==7 && hatch.GeometryPageSize==1 && hatch.HatchContourIndex==2,"Hatch contour selector lost the projection row or contour index.");
+            Invalid(()=>DrawingViewsValidation.Parse(Wire.Element(new{bridge_instance_id=Bridge,document_id=Document,expected_revision="47",layout_handle="A1",geometry_view_handle="B1",hatch_contour_index=0})));
+            Invalid(()=>DrawingViewsValidation.Parse(Wire.Element(new{bridge_instance_id=Bridge,document_id=Document,expected_revision="47",layout_handle="A1",geometry_view_handle="B1",geometry_start_index=7,geometry_page_size=2,hatch_contour_index=0})));
             Invalid(()=>DrawingViewsValidation.Parse(Wire.Element(new{bridge_instance_id=Bridge,document_id=Document,expected_revision="47",layout_handle="A1",geometry_start_index=1})));
             Invalid(()=>DrawingViewsValidation.Parse(Wire.Element(new{bridge_instance_id=Bridge,document_id=Document,expected_revision="47",layout_handle="A1",geometry_view_handle="B1",geometry_page_size=0})));
             return Task.CompletedTask;

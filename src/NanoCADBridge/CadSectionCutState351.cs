@@ -73,6 +73,7 @@ internal static class CadSectionCutState351
             section.State.ToString()=="Plane"&&!section.LiveSectionEnabled&&section.AssociatedPlanarObjectID.IsNull&&boundary!=null&&boundary.Count==2,
             "OUT_OF_SCOPE","Use a healthy non-live independent two-point Plane section; support-driven, jogged, boundary or volume sections need their owning geometry adapter.");
         var metadata=SectionViewState.Read(section,cancel);var vertices=metadata.GetProperty("vertices");
+        Require(metadata.GetProperty("front_section_line").GetArrayLength()==0,"OUT_OF_SCOPE","The straight cut editor cannot move a stepped front section line.");
         Require(vertices.GetArrayLength()==2,"OUT_OF_SCOPE","The actual retained Plane section must report two cut-line vertices.");
         for(int i=0;i<2;i++)
         {cancel();var vertex=boundary[i];Require(Point(vertices[i],Wire.Element(new[]{vertex.X,vertex.Y,vertex.Z})),"OBJECT_IDENTITY_MISMATCH","Native Section representation and model cut vertices disagree.");}

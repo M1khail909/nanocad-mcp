@@ -113,6 +113,7 @@ public sealed record Arguments(string? BridgeId, string? DocumentId, string? Exp
     public string[]? ModelFeatureDeletionIds { get; init; }
     public SheetPlacementRequest? SheetPlacement { get; init; }
     public bool IncludeGeometrySources { get; init; }
+    public int? HatchContourIndex { get; init; }
     public int? GeometrySourceMarker { get; init; }
     public MarkerDimensionPage? MarkerDimensions { get; init; }
     public string? DrawingViewSourceBody { get; init; }

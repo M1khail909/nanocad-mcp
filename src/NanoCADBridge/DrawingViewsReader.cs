@@ -350,7 +350,7 @@ internal static class DrawingViewsReader
             if (section == null || section.ID != view.SectionID || top == null || section.DbEntity.Document?.TopDoc?.ID != top.ID ||
                 section.Status.ToString() != "Ok" || section.IsSuppressed || section.State.ToString() != "Plane" ||
                 section.LiveSectionEnabled || !section.AssociatedPlanarObjectID.IsNull || section.GetVertices() is not { Count: 2 } ||
-                section.GetViews()?.Contains(view.ID) != true ||
+                NativeSectionFrontLine.Read(section).Length != 0 || section.GetViews()?.Contains(view.ID) != true ||
                 section.GetTop3dEntitiesForSectioning() is not { Count: 1 } cutSources || cutSources.Single() != source)
                 return null;
         }
@@ -617,8 +617,48 @@ internal static class DrawingViewsReader
         }
     }
 
+    private static object ProjectedHatch(G.Hatch hatch, bool single, int? selected, Action budget)
+    {
+        static object Bounds(G.BoundBlock box)
+        {
+            var low = box.MinPoint;
+            var high = box.MaxPoint;
+            double[] min = { low.X, low.Y, low.Z }, max = { high.X, high.Y, high.Z };
+            if (!min.All(double.IsFinite) || !max.All(double.IsFinite) || min.Where((value, i) => value > max[i]).Any())
+                throw new DomainException("VIEW_GEOMETRY_UNAVAILABLE", "The native projected hatch did not return finite ordered bounds.");
+            return new { min, max };
+        }
+
+        using var box = hatch.GetBoundBlock();
+        var bounds = Bounds(box);
+        if (!single)
+            return new { kind = "hatch", pattern_name = hatch.PatternName, bounds, contour_scope = "bounds_only" };
+
+        budget();
+        var contours = hatch.Contours ?? throw new DomainException("VIEW_GEOMETRY_UNAVAILABLE", "Native projected hatch contours are unavailable.");
+        try
+        {
+            object? boundary = null;
+            if (selected is int index)
+            {
+                if (index >= contours.Count)
+                    throw new DomainException("INVALID_ARGUMENT", "hatch_contour_index exceeds the current projected hatch inventory.");
+                var contour = contours[index] ?? throw new DomainException("VIEW_GEOMETRY_UNAVAILABLE", "The selected projected hatch contour is unavailable.");
+                using var contourBox = contour.OrthoBoundBlock();
+                boundary = new { index, bounds = Bounds(contourBox), geometry = NativeSketchPolylineGeometry.Read(contour, budget) };
+            }
+            return new { kind = "hatch", pattern_name = hatch.PatternName, bounds, contour_count = contours.Count,
+                contour_scope = selected.HasValue ? "selected_contour" : "count_only", selected_contour = boundary };
+        }
+        finally
+        {
+            foreach (var contour in contours.Distinct(ReferenceEqualityComparer.Instance))
+                if (contour is IDisposable owned) owned.Dispose();
+        }
+    }
+
     private static object ReadGeometry(Multicad.Mc3D.DrawingView view, Entity entity, DocumentState state, string instance, string document, int start, int pageSize,
-        bool includeSources, LocalSource? source, Action budget)
+        bool includeSources, LocalSource? source, int? hatchContour, Action budget)
     {
         budget();
         var geometry = view.GetViewGeometry(true, 0);
@@ -629,6 +669,8 @@ internal static class DrawingViewsReader
             if (geometry.Count == 0 && !CadDrawingViewGeometry280.AllowsEmptyOuterProjection(view, state, budget))
                 throw new DomainException("VIEW_GEOMETRY_UNAVAILABLE", "Selected native drawing view has no projected geometry or proven closed outer-cut contour.");
             if (start > geometry.Count) throw new DomainException("INVALID_ARGUMENT", "geometry_start_index exceeds the selected projection inventory; refresh the current view/revision.");
+            if (hatchContour.HasValue && (start == geometry.Count || geometry[start]?.GeometryType != G.EntityGeomType.kHatch))
+                throw new DomainException("INVALID_ARGUMENT", "Select a current kHatch row for hatch_contour_index.");
             var items = new List<object>(); bool complete = true; long bytes = 2048;
             int end = start + Math.Min(pageSize, geometry.Count - start);
             ProjectionIndex? allLines = null;
@@ -648,6 +690,8 @@ internal static class DrawingViewsReader
                 { using var line = item.LineSeg; detail = SketchGeometryReader.Line(line); if (includeSources) lineEnds = LineEnds.Read(line); }
                 else if (item?.GeometryType == G.EntityGeomType.kCircArc)
                 { using var arc = item.CircArc; detail = SketchGeometryReader.Arc(arc); }
+                else if (item?.GeometryType == G.EntityGeomType.kHatch)
+                { using var hatch = item.HatchGeom; detail = ProjectedHatch(hatch, pageSize == 1, hatchContour, budget); }
                 object entry = new
                 {
                     index,
@@ -860,7 +904,7 @@ internal static class DrawingViewsReader
                 };
             }
             else selectedGeometry = ReadGeometry(selected.View, selected.Entity, state, instance, state.Id, args.GeometryStartIndex, args.GeometryPageSize,
-                args.IncludeGeometrySources, selectedSource, Budget);
+                args.IncludeGeometrySources, selectedSource, args.HatchContourIndex, Budget);
         }
         Budget();
         var result = new

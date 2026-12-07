@@ -75,5 +75,25 @@ internal static class SectionViewTests
             edit["vertical_direction"] = new[] { 0, 0, -1 }; Reject(edit);
             return Task.CompletedTask;
         });
+        await test("stepped sections retain ordered cuts and reject malformed frontal paths", () =>
+        {
+            var edit = Edit();
+            double[][] path = [[150, -5, 0], [150, 35, 0], [165, 35, 0], [165, 85, 0], [150, 85, 0], [150, 90, 0]];
+            edit["section_line"] = path;
+            var original = Parse(edit);
+            var section = (CreateSectionViewEdit)original.Operations.Single();
+            if (section.SectionLine.Length != 6 || section.SectionLine[2] != new Point3(165, 35, 0)) throw new Exception("Lost stepped cut points.");
+            path[2][0] = path[3][0] = 168;
+            if (Parse(edit).Fingerprint() == original.Fingerprint()) throw new Exception("The cut offset is absent from the request fingerprint.");
+            foreach (var point in new double[][] { [168, 33, 0], [168, 35, 1], [150, 35, 0], [168, 90, 0] })
+            {
+                path[2] = point;
+                Reject(edit);
+            }
+            path[2] = [168, 35, 0];
+            path[^1] = [149, 90, 0];
+            Reject(edit);
+            return Task.CompletedTask;
+        });
     }
 }

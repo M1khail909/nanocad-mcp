@@ -336,7 +336,7 @@ internal static class OutputSchemas
     {
         void AddOptional(JsonObject target, string name, JsonObject schema) => target["properties"]![name] = schema;
         JsonObject Plane() => Object(("origin", Point()), ("axis_u", Point()), ("axis_v", Point()), ("normal", Point()));
-        JsonObject Section() => Object(("mc_id", Text()), ("state", Text()), ("status", Text()), ("vertices", Array(Point())), ("vertical_direction", Point()), ("viewing_direction", Point()), ("associated_plane_id", Nullable(Text())), ("depth", Number()), ("height_above", Number()), ("height_below", Number()), ("live_section_enabled", Bool()), ("view_ids", Array(Text())), ("top_source_ids", Array(Text())));
+        JsonObject Section() => Object(("mc_id", Text()), ("state", Text()), ("status", Text()), ("vertices", Array(Point())), ("front_section_line", Array(Point())), ("vertical_direction", Point()), ("viewing_direction", Point()), ("associated_plane_id", Nullable(Text())), ("depth", Number()), ("height_above", Number()), ("height_below", Number()), ("live_section_enabled", Bool()), ("view_ids", Array(Text())), ("top_source_ids", Array(Text())));
         JsonObject Break() => Object(("ref", Ref("ref")), ("mc_id", Text()), ("adapter_schema", Text()), ("class_id", Text()), ("parameter_space", Text()), ("break_type", Text()), ("break_type_index", Integer()), ("gap_between_lines", Number()), ("skew_vector", Point()), ("target_view_id", Text()));
         var projected = Object(("view_ref", Ref("ref")), ("coordinate_system", Text()), ("unit", Text()),
             ("geometry_details_complete", Bool()), ("element_identity", Text()),

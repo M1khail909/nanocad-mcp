@@ -91,6 +91,7 @@ internal static class CadDrawingViewEditState
             state = section.State.ToString(),
             status = section.Status.ToString(),
             vertices = vertices!.Select(Point).ToArray(),
+            front_section_line = NativeSectionFrontLine.Read(section),
             vertical = Vector(section.VerticalDirection),
             viewing = Vector(section.ViewingDirection),
             associated_plane = Id(section.AssociatedPlanarObjectID),

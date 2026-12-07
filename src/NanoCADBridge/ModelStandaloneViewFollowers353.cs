@@ -149,8 +149,8 @@ internal static class ModelStandaloneViewFollowers353
                     Need(host.Database.TryGetObjectId(new Db.Handle(section.ID.Handle),out var sectionId)&&!sectionId.IsNull&&!Gone(sectionId)&&
                         McObjectId.FromHandle(sectionId.Handle.Value,drawing.ID)==section.ID,
                         "Follower Section lacks an exact resident representation.","OBJECT_IDENTITY_MISMATCH");
-                    var resident=tx.GetObject(sectionId,Db.OpenMode.ForRead) as Db.Section;
-                    Need(resident!=null&&resident.GetType()==typeof(Db.Section),"Follower Section representation is not an ordinary native Section.");
+                    using var binding=SectionNativeBinding357.Section(tx.GetObject(sectionId,Db.OpenMode.ForRead),host.Database,cancel);
+                    var resident=binding.Value;
                     var owner=tx.GetObject(resident.OwnerId,Db.OpenMode.ForRead) as Db.BlockTableRecord;
                     Need(owner!=null&&owner.IsLayout&&owner.OwnerId==host.Database.BlockTableId&&owner.Cast<Db.ObjectId>().Contains(sectionId),
                         "Follower Section is not a retained local layout member.");

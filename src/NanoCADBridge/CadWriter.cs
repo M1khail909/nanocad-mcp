@@ -595,7 +595,8 @@ internal sealed class CadWriter
                 string[] documentationAdditions = Array.Empty<string>(), documentationErasures = Array.Empty<string>();
                 if (resolved.DocumentedSolids.Count > 0)
                 {
-                    var documentation = DirectSolidDocumentation.Capture(state.Document, modify.Operations.SelectMany(op => op.Handles), job.CheckCancellation);
+                    var documentation = DirectSolidDocumentation.Capture(state.Document, modify.Operations.SelectMany(op => op.Handles),
+                        job.CheckCancellation, allowPaperViews: modify.Operations.All(op => op is SolidDrillEditSpec));
                     // Resolve already proved these direct bodies have no native
                     // documentation/model consumers. Only explicitly requested
                     // erasures may remove them from a mixed machining batch.

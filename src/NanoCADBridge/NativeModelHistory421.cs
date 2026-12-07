@@ -99,6 +99,12 @@ internal static class NativeModelHistory421
         }
     }
     internal static void EnsureAvailable() => _ = Load();
+    internal static T SectionFrontExport<T>(string name) where T : Delegate
+    {
+        if (!NativeLibrary.TryGetExport(Load().Library, name, out var address))
+            throw Unavailable("The native model-history adapter does not expose section front lines.");
+        return Marshal.GetDelegateForFunctionPointer<T>(address);
+    }
     internal static NativeSolidReplacement409.InvokeNative LoadSolidReplacement409()
     {
         var library = Load().Library;

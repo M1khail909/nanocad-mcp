@@ -26,7 +26,9 @@ internal static class SectionViewWriter
         Need(layers.Has("VIEWS"), "Pre-create VIEWS in a separate committed create_layer request.", "LAYER_UNAVAILABLE");
         var viewLayer = (Db.LayerTableRecord)tx.GetObject(layers["VIEWS"], Db.OpenMode.ForRead);
         Need(!viewLayer.IsLocked && !viewLayer.IsFrozen && !viewLayer.IsOff && !viewLayer.IsDependent, "VIEWS must be available.", "LAYER_UNAVAILABLE");
-        var spec = (CreateSectionViewEdit)args.Operations[0]; var snapshot = Capture(state.Document, cancel); ValidateSources(spec, snapshot);
+        var spec = (CreateSectionViewEdit)args.Operations[0];
+        if (spec.SectionLine.Length > 2) NativeSectionFrontLine.RequireWriter();
+        var snapshot = Capture(state.Document, cancel); ValidateSources(spec, snapshot);
         SectionSourceSelection357.RequireSupportedScope(spec, snapshot, cancel);
         ResolveSources(spec, state, tx, cancel);
     }
@@ -84,9 +86,9 @@ internal static class SectionViewWriter
         var selected = bodies.Where(body => chosen.Contains(body.GetProperty("handle").GetString()!)).ToArray();
         Need(selected.Length == chosen.Count && selected.All(body => body.GetProperty("projection_id").ValueKind == JsonValueKind.String),
             "source_handles must identify current addressable top-level direct/native Model solids.", "SOURCE_SCOPE_MISMATCH");
-        bool Crosses(JsonElement body)
+        bool Crosses(JsonElement body, Point3 station)
         {
-            var bounds = body.GetProperty("geometry"); var n = Coordinates(spec.ViewingDirection); var p = Coordinates(spec.SectionLine[0]); double low = 0, high = 0;
+            var bounds = body.GetProperty("geometry"); var n = Coordinates(spec.ViewingDirection); var p = Coordinates(station); double low = 0, high = 0;
             for (int i = 0; i < 3; i++)
             {
                 double a = (bounds.GetProperty("min")[i].GetDouble() - p[i]) * n[i], b = (bounds.GetProperty("max")[i].GetDouble() - p[i]) * n[i];
@@ -94,7 +96,7 @@ internal static class SectionViewWriter
             }
             return low < 0 && high > 0;
         }
-        Need(selected.Any(Crosses), "Cut plane must lie strictly inside at least one selected source body's bounds.", "OUT_OF_SCOPE");
+        Need(selected.Any(body => spec.SectionLine.Any(station => Crosses(body, station))), "A cutting plane must lie strictly inside at least one selected source body's bounds.", "OUT_OF_SCOPE");
     }
     private static double[] Coordinates(Point3 p) => new[] { p.X, p.Y, p.Z };
     private static JsonElement[] Added(JsonElement before, JsonElement after)
@@ -137,7 +139,12 @@ internal static class SectionViewWriter
         var processing = data.GetProperty("top_source_ids").EnumerateArray().Select(item => item.GetString()).ToArray();
         Need(processing.All(id => !string.IsNullOrEmpty(id)) && processing.Distinct(StringComparer.Ordinal).Count() == processing.Length, "Section processing inventory contains invalid/duplicate identities.");
         Need(data.GetProperty("state").GetString() == "Plane" && data.GetProperty("status").GetString() == "Ok" && !data.GetProperty("live_section_enabled").GetBoolean() && data.GetProperty("associated_plane_id").ValueKind == JsonValueKind.Null, "Section state changed.");
-        Need(Same(data.GetProperty("vertices"), Wire.Element(spec.SectionLine.Select(Coordinates).ToArray())) && Same(data.GetProperty("viewing_direction"), Wire.Element(Coordinates(spec.ViewingDirection))) && Same(data.GetProperty("vertical_direction"), Wire.Element(Coordinates(spec.VerticalDirection))), "Section placement/direction differs from request.");
+        Need(Same(data.GetProperty("vertices"), Wire.Element(new[] { Coordinates(spec.SectionLine[0]), Coordinates(spec.SectionLine[^1]) })) && Same(data.GetProperty("viewing_direction"), Wire.Element(Coordinates(spec.ViewingDirection))) && Same(data.GetProperty("vertical_direction"), Wire.Element(Coordinates(spec.VerticalDirection))), "Section placement/direction differs from request.");
+        var path = data.GetProperty("front_section_line");
+        var expectedPath = spec.SectionLine.Length == 2 ? Array.Empty<Point3>() : spec.SectionLine;
+        Need(path.GetArrayLength() == expectedPath.Length && path.EnumerateArray().Zip(expectedPath).All(pair =>
+            pair.First.EnumerateArray().Zip(Coordinates(pair.Second)).All(coordinate => Math.Abs(coordinate.First.GetDouble() - coordinate.Second) <= 1e-8)),
+            "The regenerated native Section did not retain the requested ordered frontal path.");
         Need(data.GetProperty("view_ids").GetArrayLength() == 1 && data.GetProperty("view_ids")[0].GetString() == view.GetProperty("mc_id").GetString() && link.GetProperty("section_id").GetString() == data.GetProperty("mc_id").GetString() && link.GetProperty("is_section").GetBoolean() && link.GetProperty("is_root_section").GetBoolean() && !link.GetProperty("is_slice").GetBoolean(), "Section-view association mismatch.");
         Need(view.GetProperty("status").GetString() == "Ok" && view.GetProperty("name").GetString() == spec.Name && view.GetProperty("scale").GetDouble() == spec.Scale && view.GetProperty("design_scale").GetDouble() == 1 && view.GetProperty("root").GetString() == view.GetProperty("mc_id").GetString() && view.GetProperty("children").GetArrayLength() == 0 && view.GetProperty("direction").GetString() == "kViewFront" && Same(view.GetProperty("origin"), Wire.Element(new[] { spec.Origin.X, spec.Origin.Y, 0d })), "Section view properties differ from request.");
         foreach (var field in new[] { "bodies", "blocks", "layers", "current_layer", "view_layer", paper ? "views" : "paper_views" }) Need(Same(old.GetProperty(field), current.GetProperty(field)), "Unrelated observed state changed: " + field);
@@ -176,10 +183,13 @@ internal static class SectionViewWriter
             Need(!sectionId.IsNull && (section.DbEntity.DocumentID.IsNull || section.DbEntity.DocumentID == modelSheet.ID), "Fresh Section has invalid/foreign native identity.", "OBJECT_IDENTITY_MISMATCH");
             Need(McObjectManager.Add2Document(section.DbEntity, modelSheet) && section.ID == sectionId && section.DbEntity.DocumentID == modelSheet.ID,
                 "Fresh Section registration rejected or changed native identity/document.", "OBJECT_IDENTITY_MISMATCH");
-            Need(section.SetVertices(spec.SectionLine.Select(p => new Point3d(p.X, p.Y, p.Z)).ToArray()), "Section vertices rejected.");
+            var first = spec.SectionLine[0]; var last = spec.SectionLine[^1];
+            Need(section.SetVertices(new[] { new Point3d(first.X, first.Y, first.Z), new Point3d(last.X, last.Y, last.Z) }), "Section baseline vertices rejected.");
             section.State = Section.StateType.Plane; section.LiveSectionEnabled = false;
             section.VerticalDirection = new Vector3d(spec.VerticalDirection.X, spec.VerticalDirection.Y, spec.VerticalDirection.Z);
-            section.ViewingDirection = new Vector3d(spec.ViewingDirection.X, spec.ViewingDirection.Y, spec.ViewingDirection.Z); section.DbEntity.Update();
+            section.ViewingDirection = new Vector3d(spec.ViewingDirection.X, spec.ViewingDirection.Y, spec.ViewingDirection.Z);
+            if (spec.SectionLine.Length > 2) NativeSectionFrontLine.Set(section, spec.SectionLine);
+            section.DbEntity.Update();
             Trace("section_source_configuration_before"); var selection = SectionSourceSelection357.Configure(section, modelSheet, sourceIds, before.GetProperty("section_settings"), state, job.CheckCancellation); Trace("section_source_configuration_returned");
             job.CheckCancellation(); var view = new DrawingView(); var viewId = view.ID;
             Need(!viewId.IsNull && viewId != sectionId && (view.DbEntity.DocumentID.IsNull || view.DbEntity.DocumentID == sheet.ID), "Fresh section view has invalid/foreign native identity.", "OBJECT_IDENTITY_MISMATCH");
@@ -190,9 +200,10 @@ internal static class SectionViewWriter
             view.SectionID = section.ID; view.SetIsSection(true); view.DirectionType = DrawingView.ViewDirectionType.kViewFront;
             var up = new Vector3d(spec.VerticalDirection.X, spec.VerticalDirection.Y, spec.VerticalDirection.Z);
             var normal = new Vector3d(spec.ViewingDirection.X, spec.ViewingDirection.Y, spec.ViewingDirection.Z);
-            // Section direction and view projection are separate native properties.
-            // Set both explicitly; assigning SectionID does not define the view basis.
-            view.ProjPlane = new Plane3d(Point3d.Origin, up.CrossProduct(normal), up);
+            // Keep the established straight-cut orientation. For an offset cut,
+            // let the linked Section define the root projection as in the SDK example.
+            if (spec.SectionLine.Length == 2)
+                view.ProjPlane = new Plane3d(Point3d.Origin, up.CrossProduct(normal), up);
             view.ViewPlane = new Plane3d(new Point3d(spec.Origin.X, spec.Origin.Y, 0), Vector3d.XAxis, Vector3d.YAxis);
             view.Name = spec.Name; view.DbEntity.DScale = spec.Scale; view.DbEntity.Scale = 1;
             // Apply selected Model source IDs after resident registration and fresh
@@ -221,6 +232,8 @@ internal static class SectionViewWriter
             var warnings = Same(actualNormal, Wire.Element(Coordinates(spec.ViewingDirection))) ? Array.Empty<string>() : new[]{
                 "SECTION_VIEW_BASIS_REQUIRES_VISUAL_CHECK: Section viewing_direction is verified, but native DrawingView projection normal differs (requested="+
                 Wire.Element(Coordinates(spec.ViewingDirection)).GetRawText()+", observed="+actualNormal.GetRawText()+"). Inspect get_drawing_views and the rendered section before relying on its orientation."};
+            if (spec.SectionLine.Length > 2)
+                warnings = warnings.Append("In nanoCAD 26 a stepped section can omit hatching on an offset leg and show a line through solid material at a change of plane. Inspect the sheet on both sides of the offset before using the drawing.").ToArray();
             warnings = warnings.Append("Native Section settings select the explicit requested Model sources in each fresh generation mode; complete selected view participants are verified separately from the broader configuration-derived Section processing inventory and sliced intersections. Existing Section settings and model sources remain checked. Inspect the intended section through MCP; projected indices are not persistent annotation edges.").ToArray();
             var result = Result.Ok(job.OriginalRequestId, new ModifiedStructure(args.OperationId, "committed", false, changes, "native_command_grouping_not_yet_accepted"), context, warnings);
             job.CheckCancellation(); job.BeginCommit(); commitAttempted = true; Close(); SectionSourceSelection357.Verify(selection, section, view, state, () => { }, viewOwner); Need(Same(changed, Capture(state.Document, () => { })), "Observed state changed after ending tracking."); job.RecordCommit(result); Trace("commit_recorded"); return result;

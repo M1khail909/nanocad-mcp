@@ -52,10 +52,25 @@ internal static class DirectSolidDocumentation
         }
     }
 
-    internal sealed record Snapshot(JsonElement Common, Dictionary<string, JsonElement> Sections, HashSet<string> Targets);
-    internal static Snapshot Capture(Document doc, IEnumerable<string> targets, Action cancel)
+    internal sealed record Snapshot(JsonElement Common, Dictionary<string, JsonElement> Sections, HashSet<string> Targets,
+        bool AllowPaperViews, ModelStandaloneViewFollowers353.Snapshot[] PaperFollowers);
+    internal static Snapshot Capture(Document doc, IEnumerable<string> targets, Action cancel, bool allowPaperViews = false, bool captureFollowers = true)
     {
-        var common = DrawingViewWriter.Observe(doc, cancel);
+        var common = DrawingViewWriter.Observe(doc, cancel, allowPaperViews);
+        var chosen = targets.ToHashSet(StringComparer.Ordinal);
+        var followers = new List<ModelStandaloneViewFollowers353.Snapshot>();
+        if (captureFollowers && allowPaperViews && common.GetProperty("paper_views").GetArrayLength() != 0)
+        {
+            var bodies = chosen.Select(ResolveMachinedBody).ToArray();
+            foreach (var body in bodies)
+            {
+                var group = ModelStandaloneViewFollowers353.Capture(body, [], cancel);
+                Need(!group.Observations.Contains(ModelStandaloneViewFollowers353.SelectorWarning),
+                    "A resident view did not expose its sources for the documented direct edit.");
+                group.MutableSources.UnionWith(bodies.Select(target => target.ID));
+                followers.Add(group);
+            }
+        }
         var sections = new Dictionary<string, JsonElement>();
         foreach (var entry in common.GetProperty("views").EnumerateArray())
         {
@@ -70,7 +85,14 @@ internal static class DirectSolidDocumentation
                 sections[view.SectionID.ToString()] = SectionViewState.Read(section!, cancel);
             }
         }
-        return new(common, sections, targets.ToHashSet(StringComparer.Ordinal));
+        return new(common, sections, chosen, allowPaperViews, followers.ToArray());
+    }
+
+    private static Mc3dSolid ResolveMachinedBody(string handle)
+    {
+        var id = McObjectId.FromHandle(Convert.ToInt64(handle, 16), McDocument.ActiveDocument.ID);
+        return id.GetObjectOfType<Mc3dAlienSolid>() is { } body && body.ID == id ? body :
+            throw new DomainException("UNSUPPORTED_SOLID_HISTORY", "The documented drilling source must retain its direct native solid identity.");
     }
 
     private static bool IsGeneratedEntityType(string? type) => type == typeof(Db.Line).FullName || type == typeof(Db.Arc).FullName ||
@@ -132,7 +154,7 @@ internal static class DirectSolidDocumentation
         Need(!erased.Overlaps(protectedHandles), "A mixed edit cannot remove native bodies, drawing views or sections through an inventory exception.");
         var expectedHandles = originalEntities.Keys.Where(h => !erased.Contains(h)).Concat(additions).ToHashSet(StringComparer.Ordinal);
         var geometryTargets = before.Targets.Where(expectedHandles.Contains).Concat(additions).ToHashSet(StringComparer.Ordinal);
-        var committed = DrawingViewWriter.Observe(doc, () => { });
+        var committed = DrawingViewWriter.Observe(doc, () => { }, before.AllowPaperViews);
         var committedEntities = committed.GetProperty("entities").EnumerateArray()
             .ToDictionary(x => x.GetProperty("handle").GetString()!, StringComparer.Ordinal);
         Need(expectedHandles.SetEquals(committedEntities.Keys), "The committed entity inventory differs from the original entities and exact returned changes.");
@@ -162,11 +184,28 @@ internal static class DirectSolidDocumentation
             Need(view != null, "A dependent view disappeared before regeneration.");
             view!.GeomChanged = true;
         }
+        foreach (var group in before.PaperFollowers)
+        {
+            var body = group.Body.GetObjectOfType<Mc3dAlienSolid>();
+            Need(body != null && body.ID == group.Body, "The machined source disappeared before the Paper view refresh.");
+            ModelStandaloneViewFollowers353.PrepareRefresh(body!, group);
+        }
         McObjectManager.UpdateAll();
-        var after = Capture(doc, before.Targets, () => { });
+        var after = Capture(doc, before.Targets, () => { }, before.AllowPaperViews, captureFollowers: false);
         bool Same(JsonElement a, JsonElement b) => ModelParameterSnapshot.Equivalent(a, b);
         foreach (var field in new[] { "views", "sections" })
             Need(Same(before.Common.GetProperty(field), after.Common.GetProperty(field)), "Direct edit changed documentation identity, settings, source links or entity inventory.");
+        if (before.AllowPaperViews)
+        {
+            Need(Same(before.Common.GetProperty("paper_views"), after.Common.GetProperty("paper_views")),
+                "Direct machining changed Paper view identity, layout, settings, section path or source membership.");
+            foreach (var group in before.PaperFollowers)
+            {
+                var body = group.Body.GetObjectOfType<Mc3dAlienSolid>();
+                Need(body != null && body.ID == group.Body, "The direct source disappeared during the Paper view refresh.");
+                ModelStandaloneViewFollowers353.Verify(body!, group, []);
+            }
+        }
         var entities = after.Common.GetProperty("entities").EnumerateArray().ToDictionary(x => x.GetProperty("handle").GetString()!);
         Need(expectedHandles.SetEquals(entities.Keys), "Entity inventory differs from the original entities and exact returned changes after rebuilding documentation.");
         foreach (var handle in additions)
@@ -202,7 +241,8 @@ internal static class DirectSolidDocumentation
         {
             var view = McObjectId.FromHandle(Convert.ToInt64(entry.GetProperty("handle").GetString(), 16), McDocument.ActiveDocument.ID).GetObjectOfType<DrawingView>()!;
             var geometry = view.GetViewGeometry(true, 0);
-            Need(geometry != null && geometry.Count > 0, "An updated projection has no geometry.");
+            try { Need(geometry != null && geometry.Count > 0, "An updated projection has no geometry."); }
+            finally { if (geometry != null) foreach (var item in geometry.Distinct(ReferenceEqualityComparer.Instance)) if (item is IDisposable owned) owned.Dispose(); }
         }
         doc.Editor.Regen();
     }
