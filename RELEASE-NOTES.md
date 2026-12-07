@@ -2,6 +2,14 @@
 
 [Documentation](docs/en/index.md)
 
+## Build 466
+
+- Added tangent-circle construction from existing lines, arcs and circles. Specify a radius for two source curves, or let MCP solve the radius from three. The result includes the contact point on each curve.
+- Added associative stepped section views from an ordered cutting path. MCP returns the stored path and flags stepped views for a visual hatch check. nanoCAD 26 can leave cut material unhatched at an offset.
+- Face-supported sketches can now dimension a circle center directly from two straight boundary edges aligned with the sketch axes. A flat-bottom cut made from that sketch follows changes to either edge and retains both offsets.
+- Added parametric Boolean subtraction between editable bodies. The feature retains the target and cutting body, so edits to the cutter update the result.
+- Added bore inspection for solids without feature history. Select a cylindrical wall to read connected stage diameters and depths, shoulders, openings, flat bottoms and intersecting cylindrical passages. Ends that cannot be identified are reported as unresolved.
+
 ## Build 465
 
 - Existing associative dimensions can be reattached to replacement geometry by specifying the source and snap for each measured point. Subsequent edits to the replacement curve update the original dimension.
