@@ -52,6 +52,20 @@ internal static class CreateSchema
                 ("closed", new JsonObject { ["type"] = "boolean", ["default"] = false }, false)),
             Entity("Text", ("text", Text(4096), true), ("position", Point(), true), ("height", Number(1e-9), true), ("text_style", style, false), ("format", TextFormatSchema442.CreateFormat(), false)));
         entities.Add(MLeaderInstanceSchema442.Create());
+        var tangentSources = new JsonObject
+        {
+            ["type"] = "array",
+            ["minItems"] = 2,
+            ["maxItems"] = 3,
+            ["items"] = Object(new JsonObject { ["handle"] = BasicModelingSchema.Handle(), ["near"] = Point() }, "handle", "near")
+        };
+        var tangentCircle = Entity("Circle", ("construction", new JsonObject { ["const"] = "tangent" }, true),
+            ("sources", tangentSources, true), ("radius", Number(1e-9), false), ("contact_tolerance", Number(1e-9), false));
+        tangentCircle["oneOf"] = new JsonArray(
+            new JsonObject { ["required"] = new JsonArray("radius"), ["properties"] = new JsonObject { ["sources"] = new JsonObject { ["maxItems"] = 2 } } },
+            new JsonObject { ["properties"] = new JsonObject { ["radius"] = false, ["sources"] = new JsonObject { ["minItems"] = 3 } } });
+        tangentCircle["description"] = "Construct an independent native Circle tangent to two existing coplanar Line/Arc/Circle entities with a given radius or to three with a solved radius. For each source, near is an approximate pick on the intended side in the drawing workplane (default XY). Of the isolated finite solutions, choose the contacts closest overall to the picks. Ties require more specific picks. Optional contact_tolerance in millimeters limits each pick distance. tangent_circles reports the center and actual contacts in WCS. Sources stay unchanged; contacts are not persistent constraints.";
+        entities.Add(tangentCircle);
         entities.Add(ConstructionCurveSchema443.Create("Ray")); entities.Add(ConstructionCurveSchema443.Create("Xline"));
         var paragraph = Text(2048); paragraph["minLength"] = 0;
         var splineKnots = new JsonObject

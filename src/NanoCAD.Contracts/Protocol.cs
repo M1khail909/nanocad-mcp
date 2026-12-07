@@ -129,6 +129,7 @@ public sealed record Arguments(string? BridgeId, string? DocumentId, string? Exp
     public string? BodyName { get; init; }
     public ModelFaceQuery? FaceQuery { get; init; }
     public ModelEdgeQuery? EdgeQuery { get; init; }
+    public BoreQuery? BoreQuery { get; init; }
     public string? HistoryFocus { get; init; }
     public bool IncludeDownstreamHistory { get; init; }
     public string? VariableFeatureId { get; init; }

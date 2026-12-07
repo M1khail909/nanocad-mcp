@@ -296,7 +296,20 @@ internal static class NativeSketchInitialization385
         var bindings = InputBindings(input, objects, members, cancel);
         string Bound(string key)
         { NativeSketchMembers385.Need(bindings.TryGetValue(key, out var id), "SKETCH_BINDING_UNAVAILABLE", "An initial constraint operand is neither a created geometry key nor a verified declared native projection source."); return id!; }
-        return input.Constraints.Select(spec => spec with { First = Bound(spec.First), Second = spec.Second == null ? null : Bound(spec.Second), Third = spec.Third == null ? null : Bound(spec.Third) }).ToArray();
+        var axisMembers = input.Constraints.Any(spec => spec.SecondPoint == SketchAxisEdgeOffset.Role)
+            ? members.Members.Where(member => member.ReferenceOnly).ToDictionary(member => member.Id.ToString(), StringComparer.OrdinalIgnoreCase) : null;
+        return input.Constraints.Select(spec =>
+        {
+            var bound = spec with { First = Bound(spec.First), Second = spec.Second == null ? null : Bound(spec.Second), Third = spec.Third == null ? null : Bound(spec.Third) };
+            if (spec.SecondPoint != SketchAxisEdgeOffset.Role) return bound;
+            var member = axisMembers![bound.Second!];
+            NativeSketchMembers385.Need(member.ReferenceOnly && member.Curve.Kind == "line" && member.Curve.Start != null && member.Curve.End != null,
+                "SKETCH_REFERENCE_UNAVAILABLE", "axis_edge requires the selected immutable same-sketch line projection.");
+            var start = member.Curve.Start!; var end = member.Curve.End!;
+            SketchAxisEdgeOffset.CheckDirection(bound.Kind, end.X - start.X, end.Y - start.Y);
+            // A native axis dimension stores a point on the line. Both endpoints have the same measured coordinate.
+            return bound with { SecondPoint = "end" };
+        }).ToArray();
     }
     internal static void RequireRequested(NanoCAD.Contracts.NativeSketchInitialization385 input, NativeSketchCreated385[] objects, NativeSketchMembers385.Snapshot current, Action cancel)
     {

@@ -31,7 +31,7 @@ internal static class NativeSketchSchema385
             "name", "object_ids", "dx", "dy")
     };
 
-    internal static JsonObject Constraint(bool nativeIds = true)
+    internal static JsonObject Constraint(bool nativeIds = true, bool allowAxisEdge = false)
     {
         JsonObject Member() => nativeIds ? Id() : new() { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 64 };
         JsonObject One(string[] kinds, bool second = false, bool firstPoint = false, bool secondPoint = false, bool value = false, bool third = false)
@@ -47,7 +47,18 @@ internal static class NativeSketchSchema385
         var smooth = One(["smooth"], true, true, true);
         smooth["properties"]!["first_point"] = Enum("start", "end"); smooth["properties"]!["second_point"] = Enum("start", "end");
         smooth["description"] = "Retained native Smooth at explicit start/end endpoints of at least one open Spline and an adjacent curve. Initially match endpoint positions and tangent continuation. Keep constraints independent. Drive supported shape changes through the existing native sketch controls; use current returned IDs/fresh control tokens and verify the rebuilt curve/profile/body. No G2 or universal deformation guarantee.";
-        return new() { ["oneOf"] = new JsonArray(One(["horizontal", "vertical", "fix"]), One(["parallel", "perpendicular", "collinear", "tangent", "equal", "concentric"], second: true), One(["symmetric"], second: true, third: true), One(["coincident"], true, true, true), smooth, One(["fix_point"], firstPoint: true), One(["radius", "diameter", "length"], value: true), One(["distance", "distance_x", "distance_y"], true, true, true, true), One(["angle"], second: true, value: true)) };
+        var variants = new JsonArray(One(["horizontal", "vertical", "fix"]), One(["parallel", "perpendicular", "collinear", "tangent", "equal", "concentric"], second: true), One(["symmetric"], second: true, third: true), One(["coincident"], true, true, true), smooth, One(["fix_point"], firstPoint: true), One(["radius", "diameter", "length"], value: true), One(["distance", "distance_x", "distance_y"], true, true, true, true), One(["angle"], second: true, value: true));
+        if (allowAxisEdge)
+        {
+            var edge = One(["distance_x", "distance_y"], true, true, true, true);
+            var fields = edge["properties"]!;
+            fields["first_point"] = Enum("center");
+            fields["second"] = Id();
+            fields["second_point"] = Enum("axis_edge");
+            edge["description"] = "Locate an owned circle center from an actual projected straight edge in reference_ids. Use distance_x for a Y-parallel edge and distance_y for an X-parallel edge. On face support choose a boundary edge of that face. The stored dimension is measured along the sketch axis; check the datum orientation if a later edit rotates the edge.";
+            variants.Add(edge);
+        }
+        return new() { ["oneOf"] = variants };
     }
     internal static JsonObject Geometry() => Array(new JsonObject
     {
@@ -59,7 +70,7 @@ internal static class NativeSketchSchema385
     }, 1);
     internal static JsonObject InitialConstraints(bool allowReferenceIds = false)
     {
-        var value = Array(Constraint(false));
+        var value = Array(Constraint(false, allowReferenceIds));
         value["description"] = allowReferenceIds
             ? "Initial first/second/third operands are own native_geometry keys or exact braced source GUIDs supplied in reference_ids. A source GUID binds the real newly created same-sketch projection; never invent a projection ID, drawing handle or alias. At least one paired operand must be own geometry; projections remain immutable. fix fixes one complete owned Line/Circle/Arc without point selectors. symmetric relates two Lines or two Circles about a separate actual Line supplied as third. Point selectors use actual start/end/center geometry in the observed native sketch frame; linear controls millimeters and angles radians."
             : "Initial first/second/third operands are own native_geometry keys from this request. fix fixes one complete owned Line/Circle/Arc without point selectors. symmetric relates two Lines or two Circles about a separate actual Line supplied as third. Point selectors use actual start/end/center geometry in the observed native sketch frame; linear controls millimeters and angles radians.";

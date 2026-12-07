@@ -39,6 +39,24 @@ internal static class SolidTopologyTests
                 throw new Exception("Native and B-rep face identities were conflated in the contract.");
             return Task.CompletedTask;
         });
+        await test("bore recognition binds its seed to the selected solid snapshot", () =>
+        {
+            var input = Input();
+            string token = new('F', 64);
+            input["bore_query"] = new { face_id = "12", snapshot_token = token };
+            if (SolidTopologyValidation.Parse(Wire.Element(input)).BoreQuery != new BoreQuery("12", token))
+                throw new Exception("Bore selection lost its face or body snapshot.");
+            input["face_query"] = new { identity_space = "brep", surface = "cylinder" };
+            Reject(input);
+            input.Remove("face_query");
+            foreach (var invalid in new object[] { new { face_id = "12" }, new { face_id = "012", snapshot_token = token },
+                new { face_id = "12", snapshot_token = token.ToLowerInvariant() }, new { face_id = Guid.NewGuid(), snapshot_token = token } })
+            {
+                input["bore_query"] = invalid;
+                Reject(input);
+            }
+            return Task.CompletedTask;
+        });
         await test("direct boundary query binds a canonical B-rep face to its body snapshot without accepting model identities", () =>
         {
             var input = Input();

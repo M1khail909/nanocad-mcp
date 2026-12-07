@@ -16,6 +16,8 @@ The calculation uses the actual selected geometry, its relations and the sketch 
 
 ## Drawing layout and part inspection
 
+Use `inspect_solid_topology` with `bore_query` to measure a hole in a solid without a modeling history. Select one cylindrical wall by its current B-rep face ID and snapshot token. The result gives the diameter and depth of each connected cylindrical stage, the shared shoulder faces, planar openings or flat bottoms, and intersecting cylindrical passages that can be identified from their material boundaries. A conical end or an unclassified neighbor remains unresolved. Measured stages require two complete circular rims. Request the `brep.bore_query` result schema for the field definitions.
+
 `sheet_placement` can check a single dimension label against the actual lines and circular arcs of an ordinary projection. Supply the view and label handles plus the clearance in paper units. An optional label position previews the translated text envelope. A projected diameter can be positioned when it is created. For an existing associated projected diameter with effective DIMTMOVE=2, `set_dimension_text_position` moves its text in paper coordinates and verifies the diameter measurement, both original anchors and its new position. In this movement mode the text can sit away from the arrows without a leader. Inspect the regenerated sheet for legibility.
 
 For tracing a linked true-color PNG, a drawing-backed capture accepts `raster_pixels=external_png` on the tested nanoCAD 26 bitmap renderer. It reads the referenced external file and preserves native insertion placement, camera and vector graphics. The receipt identifies the file basis. Resident pixel edits, images inside external DWGs and unsupported image formats require separate observation.
@@ -82,6 +84,7 @@ The assistant is instructed to inspect each changed DWG sheet after placing view
 | Curves and contours | Create and edit Points, Lines, Circles, Arcs, Ellipses, Polylines and Splines within each operation's supported plane and ownership. Spatial Splines and 3D Polylines are available. Smooth Polylines can use actual tangent arcs and straight segments. |
 | Drafting edits | Supported move, rotation, copying, mirroring, scaling, offset, trim, split, extension, fillet and chamfer operations. Availability depends on the object and its relationships. |
 | Existing geometry snaps | Point and Line inputs, native trim, Circle/Arc centers and the point roles of all nine ordinary dimension kinds can use supported snaps to existing geometry. |
+| Tangent circles | Construct an independent circle tangent to two existing curves at a specified radius or to three curves at a solved radius. Pick near the intended contact on each line, arc or circle. The result includes the actual contact points. |
 | Repetition | Rectangular, circular and path drawing arrays; block grids; independent copies. Arrays and copies have different editing behavior. |
 | Text and notes | Native TEXT/MTEXT, dimensions, leaders and multi-arrow MLeaders; supported formatting, alignment, placement and editing. |
 | Tables and symbols | Native Tables with supported values, formulas and layout edits; static blocks and attributes; supported properties of existing dynamic block insertions; selected shared style edits. |
@@ -132,6 +135,10 @@ For inline extrusion and revolution profiles, `base_frame` supplies the WCS orig
 For a guided Loft, `loft_guide_contacts` reports finite 3D intersection points between one guide and each ordered section. A guide that misses a section, or a section the kernel cannot inspect, is identified individually. Use a cut through the resulting solid to check the shape between the input sections.
 
 The optional `normal_option` requests that the side wall leave a section in the direction of its plane normal. For smooth unguided Lofts through three circles and through mixed profiles, nanoCAD 26.0.7476 rejected `first`, `last`, `ends` and `all` during solid creation. The same sections formed solids with the default settings. In an axial cut through the circular control, the side wall inclined about 10° from the section normal at the first end and 18° at the last. The bridge preserves the requested condition when reporting a failure.
+
+A face-supported sketch can drive a flat-bottom cylindrical cut from two distinct boundary edges aligned with the sketch axes. The assistant can select each edge directly for its axis offset. Independent changes to the two sides retained both edge offsets, the bore diameter and the blind depth.
+
+A native Boolean cut can subtract one editable construction body from another. The feature keeps references to the target and tool. A retained driving circle on the tool can resize the resulting passage. The result history reports the actual Boolean operation and both operand IDs.
 
 Parametric modeling can retain native sketches, geometric relations, dimensional controls, named variables, expressions, profiles and feature history. Supported features can be repeated with native rectangular or circular patterns and mirrored within one part. The assistant can change supported drivers and check the dependent geometry.
 

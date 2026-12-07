@@ -39,7 +39,8 @@ public sealed record CreateArguments(string BridgeId, string DocumentId, string 
 }
 public sealed record CreatedEntities(string operation_id, string status, bool replayed, EntityRef[] created, string undo_history,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] SmoothPolylineFit409[]? polyline_fits = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ModelSketchCreation410[]? model_sketch_creation = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ModelSketchCreation410[]? model_sketch_creation = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] TangentCircleReport[]? tangent_circles = null);
 public sealed record WriteErrorDetails(string operation_id, string outcome, bool replayed, string undo_history, object? cause);
 
 public static partial class CreateValidation
@@ -183,6 +184,8 @@ public static partial class CreateValidation
                     var start = Point(item, "start", path); var end = Point(item, "end", path);
                     if (Coincident(start, end)) throw Invalid(path, "Line endpoints must differ.", "INVALID_GEOMETRY");
                     specs.Add(new LineSpec(start, end, layer)); break;
+                case "Circle" when allowDimensions && item.TryGetProperty("construction", out _):
+                    specs.Add(ParseTangentCircle(item, path, layer)); break;
                 case "Circle":
                     specs.Add(ParsePlanarCircle(item, path, layer, allowDimensions)); break;
                 case "Arc":

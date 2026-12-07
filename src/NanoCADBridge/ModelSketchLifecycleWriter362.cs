@@ -131,7 +131,7 @@ internal static partial class ModelSketchLifecycleWriter362
             for (int index = 0; index < loft.GuideRailsCount; index++) foreach (var path in loft.GetGuideRailsParams(index) ?? []) RetainDrawingPath(path.ID);
         }
         var sources = Sources(handles, state, tx, drawing, owner, sketch?.Sketch, sketch?.Projections.Ids ?? [], cancel); var construction = ModelProfileDiscovery348.ConstructionIds(owner, cancel);
-        var nativeReferences = edit is ModelSketchCreate362 nativeRequest ? ModelSketchNativeReferences410.Resolve(nativeRequest.ReferenceIds ?? [], body, representation, state, args.BridgeId, cancel) : [];
+        var nativeReferences = edit is ModelSketchCreate362 nativeRequest ? ModelSketchNativeReferences410.Resolve(nativeRequest, support, body, representation, state, args.BridgeId, cancel) : [];
         var consumers = profile == null ? null : ModelProfileConsumers410.Capture(profile.Profile, owner, cancel);
         if (consumers != null) ModelProfileConsumers410.RequireBody(consumers, body);
         return new(edit, body, drawing, owner, representation, solid.Layer, contents, construction, parameters, Wire.Element(EntityAdapter.StoredProperties(solid)), ModelProfileElementsState358.Metadata(solid, tx, cancel, true),

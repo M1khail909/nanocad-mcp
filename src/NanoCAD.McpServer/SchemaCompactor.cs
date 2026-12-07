@@ -291,6 +291,11 @@ internal static class SchemaCompactor
                 Hint("geometry_source_marker", "Use a current view geometry marker and the same drawing revision.");
                 Hint("marker_dimensions", "Find dimensions anchored to the selected view marker. Follow the returned page index.");
                 break;
+            case "inspect_solid_topology":
+                Hint("face_query", "Choose model IDs for part features or brep IDs for direct solids. Query planar or cylindrical faces; cylinder_role uses a physical section.");
+                Hint("edge_query", "Select edges on a current face in the same identity space. Follow the page index. Reacquire IDs after a rebuild.");
+                Hint("bore_query", "Trace the connected stages and openings of the selected bore. Use the current B-rep face ID and snapshot token.");
+                break;
             case "inspect_model_history":
                 Hint("include_downstream_history", "Include direct and indirect consumers inside the part for the selected native history ID.");
                 Hint("history_focus", "One part. Request its issues or a current feature ID and its dependencies, consumers and controls.");

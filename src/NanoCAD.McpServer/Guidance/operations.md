@@ -96,11 +96,15 @@ Read existing projection/section placement and, when needed, exact projected geo
 
 Locate the actual faces or edges needed for a targeted solid operation. Refresh their identities after changing the body; do not inspect every body speculatively.
 
+To measure an existing bore, find its cylindrical wall with `face_query` in the `brep` identity space. Omit `cylinder_role` when a side passage interrupts the wall. Pass its `native_id` as `bore_query.face_id` with the same body's `snapshot_token`. Read `stages` for diameters and axial depths, `ends` for openings and flat bottoms, and `side_passages` for intersecting walls. An unresolved end or boundary limits the reported form to `partial`.
+
 # inspect_constraints
 
 Understand persistent source-geometry relationships and their drivers before edits. Annotation dimensions alone do not establish these relationships. Drawing-source constraints include whole-object Fix, three-operand Symmetric with an explicit axis, and supported zero-based lightweight Polyline segment operands. Choose only the relations needed by the design; avoid redundant anchors. These are not the internal sketch controls of a 3D part. A reported relation is not proof of a solved geometry change; inspect the affected result after a meaningful driver edit.
 
 # create_entities
+
+To construct a circle through tangencies in an ordinary drawing, use type=Circle with construction=tangent. Select two existing Line/Arc/Circle handles and the radius, or three handles to solve the radius. Supply an approximate near point on the intended side of each curve in the drawing workplane. The tool chooses the finite solution with contacts closest overall to the picks; refine the picks if two solutions tie. Give contact_tolerance only when each contact must be within a particular distance of its pick. The tangent_circles receipt lists the center and each verified contact in WCS. This creates one independent circle. For tangency that must follow future source changes, use the applicable drawing or sketch constraints.
 
 Choose the native representation before reading a branch schema. An ordinary curve, Hatch, Table or annotation uses its native type; direct bodies use Solid3d with the exact kind; controlled part construction uses its model_* kind. For new versus retained-body edits, shell/Boolean choices and repeat dependencies, read parametric help when that distinction is unresolved. Annotation versus driving dimensions is explained in documentation help. Then read topic=operation with this tool and the exact variant once.
 

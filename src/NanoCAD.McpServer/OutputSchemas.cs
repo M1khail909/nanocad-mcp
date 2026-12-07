@@ -10,6 +10,8 @@ internal static class OutputSchemas
         var data = Object(("operation_id", Text()), ("status", new JsonObject { ["type"] = "string", ["const"] = "committed" }),
             ("replayed", Bool()), ("created", Array(Ref("ref"))), ("undo_history", Text()));
         data["properties"]!["polyline_fits"] = Array(SmoothPolylineSchema409.FitResult());
+        data["properties"]!["tangent_circles"] = Array(Object(("entity_index", Integer()), ("center_wcs", Point()),
+            ("radius", Number()), ("contacts", Array(Object(("source_handle", Text()), ("point_wcs", Point()))))));
         data["properties"]!["model_sketch_creation"] = Array(Object(("body_ref", Ref("ref")), ("body_mc_id", Text()),
             ("sketch_id", Text()), ("profile_id", Text()), ("feature_id", Text()), ("last_item_id", Text()),
             ("native_objects", NativeSketchSchema385.Created()), ("constraint_changes", NativeSketchSchema385.Changes()),
@@ -181,6 +183,8 @@ internal static class OutputSchemas
             ("body_mc_id", Text()), ("sketch_id", Text()), ("profile_id", Text()), ("feature_id", Text()), ("angle_variable_id", Text()),
             ("part_operation", Text()), ("angle_degrees", Number()), ("axis_ref", Ref("ref")), ("source_refs", Array(Ref("ref"))),
             ("volume_before", Number()), ("volume_after", Number()), ("source_representation_replaced", Bool())));
+        data["properties"]!["model_boolean_cuts"] = Array(Object(("target", Ref("ref")), ("tool", Ref("ref")), ("result", Ref("ref")), ("feature_id", Text()),
+            ("first_body_id", Text()), ("tool_body_id", Text()), ("result_body_id", Text()), ("volume_before", Number()), ("volume_after", Number())));
         data["properties"]!["model_edge_features"] = Array(Object(("source", Ref("ref")), ("body_ref", Ref("ref")), ("body_mc_id", Text()),
             ("feature_id", Text()), ("variable_id", Text()), ("kind", Text()), ("edge_ids", Array(Text())), ("size", Number()),
             ("volume_before", Number()), ("volume_after", Number()), ("source_representation_replaced", Bool())));
@@ -322,9 +326,16 @@ internal static class OutputSchemas
             ("snapshot_token", Text()), ("native_change_count", Nullable(Integer())), ("coordinate_system", Text()), ("boundary_of_face_id", Text()), ("curve", Nullable(Text())),
             ("boundary_edges", Integer()), ("total_matches", Integer()), ("start_index", Integer()), ("next_index", Nullable(Integer())),
             ("complete", Bool()), ("edges", Array(directEdge)));
+        var bore = Object(("source_ref", Ref("ref")), ("identity_space", Text()), ("snapshot_token", Text()), ("coordinate_system", Text()),
+            ("selected_face_id", Text()), ("axis_origin", Point()), ("axis_direction", Point()), ("form", Text()), ("complete", Bool()),
+            ("stages", Array(Object(("face_id", Text()), ("diameter", Number()), ("start_station", Number()), ("end_station", Number()), ("depth", Number())))),
+            ("shoulder_face_ids", Array(Text())), ("ends", Array(Object(("kind", Text()), ("station", Number()), ("face_id", Nullable(Text())), ("edge_ids", Array(Text()))))),
+            ("side_passages", Array(Object(("stage_face_id", Text()), ("face_id", Text()), ("edge_ids", Array(Text())), ("diameter", Number()), ("axis_origin", Point()), ("axis_direction", Point())))),
+            ("unresolved", Array(Object(("stage_face_id", Text()), ("neighbor_face_id", Nullable(Text())), ("edge_ids", Array(Text())), ("reason", Text())))), ("result_scope", Text()));
         return variant switch
         {
-            null => new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct, directBoundary) },
+            null => new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct, directBoundary, bore) },
+            "brep.bore_query" => bore,
             "brep.face_query" => direct,
             "brep.edge_query" => directBoundary,
             "model.face_query" => focused,

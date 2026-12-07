@@ -26,7 +26,7 @@ internal static class GuidanceCatalog
                     ["description"] = "Required for topic=operation, schema or result_schema. Tool name without nanocad. prefix.",
                     ["enum"] = new JsonArray(ToolCatalog.OperationNames.Select(n => (JsonNode?)JsonValue.Create(n)).ToArray())
                 },
-                ["variant"] = new JsonObject { ["type"] = "string", ["description"] = "Input accepts a create/modify item or analyze_geometry mode. Results accept an analysis mode or a topology branch (brep.face_query, brep.edge_query, model.face_query, model.edge_query). Omit for all results." },
+                ["variant"] = new JsonObject { ["type"] = "string", ["description"] = "Input accepts a create/modify item or analyze_geometry mode. Results accept an analysis mode or topology branch (brep.face_query, brep.edge_query, brep.bore_query, model.face_query, model.edge_query). Omit for all results." },
                 ["include_envelope"] = new JsonObject { ["type"] = "boolean", ["description"] = "For array item variants, true includes common request fields and false references them. Defaults to true for schema and false for operation." }
             },
             ["allOf"] = new JsonArray(
@@ -112,7 +112,7 @@ internal static class GuidanceCatalog
         if (variant == null)
             return ToolCatalog.Tools.Single(t => t.Name == "nanocad." + operation).OutputSchema!.Value.GetRawText();
         return OutputSchemas.FocusedResult(operation, variant)?.GetRawText()
-            ?? throw new McpProtocolException("Unknown result variant. Choose an analyze_geometry mode or an inspect_solid_topology query (brep.face_query, brep.edge_query, model.face_query or model.edge_query). Omit variant for the complete result schema.", McpErrorCode.InvalidParams);
+            ?? throw new McpProtocolException("Unknown result variant. Choose an analyze_geometry mode or an inspect_solid_topology query (brep.face_query, brep.edge_query, brep.bore_query, model.face_query or model.edge_query). Omit variant for the complete result schema.", McpErrorCode.InvalidParams);
     }
 
     private static string ReadInput(string operation, string? variant, bool includeEnvelope)

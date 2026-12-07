@@ -250,7 +250,7 @@ internal static class ModelHistoryReader
                             angle2_variable_id = Id(revolution.RotationAngle2ParamVarID)
                         } : projection != null
                         ? new { kind = "projection", source_object_id = Id(projection.SrcObjectID), host_sketch_id = Id(projection.HostSketchID), planar_object_id = Id(projection.PlanarObjectID) }
-                        : ModelManufacturingHistory.Parameters(nodeId, Budget, readTwoEdgePlacement: args.IncludeDownstreamHistory) ?? ModelEdgeFeatureHistory.Parameters(nodeId) ?? ModelPlacementHistory.Parameters(nodeId) ?? SheetMetalHistory.Read(nodeId, id);
+                        : ModelManufacturingHistory.Parameters(nodeId, Budget, readTwoEdgePlacement: args.IncludeDownstreamHistory) ?? ModelBooleanCutWriter.Parameters(nodeId) ?? ModelEdgeFeatureHistory.Parameters(nodeId) ?? ModelPlacementHistory.Parameters(nodeId) ?? SheetMetalHistory.Read(nodeId, id);
                 }
                 string? nativeReferenceFailure = nativeSources.Failures.TryGetValue(nodeId.ToString(), out var referenceFailure) ? referenceFailure : null;
                 nativeReferenceFailure ??= focus?.DependencyProblem(nodeId.ToString());

@@ -85,7 +85,8 @@ internal static class CurveCreateSnapTests
             foreach (string type in new[] { "Circle", "Arc" })
             {
                 var variant = variants.EnumerateArray().Single(item =>
-                    item.GetProperty("properties").GetProperty("type").GetProperty("const").GetString() == type);
+                    item.GetProperty("properties").GetProperty("type").GetProperty("const").GetString() == type &&
+                    item.GetProperty("properties").TryGetProperty("center_snap", out _));
                 var properties = variant.GetProperty("properties");
                 var snap = properties.GetProperty("center_snap");
                 if (!snap.TryGetProperty("properties", out _)) snap = items.GetProperty("properties").GetProperty("center_snap");
@@ -93,6 +94,70 @@ internal static class CurveCreateSnapTests
                     "Client cannot discover the native curve freshness field.");
                 Check(!variant.GetProperty("required").EnumerateArray().Any(field => field.GetString() == "center") &&
                     variant.GetProperty("allOf")[0].GetProperty("oneOf").GetArrayLength() == 2, "Point alternatives lost their exclusive validation.");
+            }
+            return Task.CompletedTask;
+        });
+        await test("tangent circle input distinguishes fixed and solved radii and retains distinct existing sources", () =>
+        {
+            var a = new { handle = "01a", near = new[] { 1, 2 } };
+            var b = new { handle = "2b", near = new[] { 3, 4 } };
+            var c = new { handle = "3c", near = new[] { 5, 6 } };
+            var pair = new { type = "Circle", construction = "tangent", sources = new[] { a, b }, radius = 7, contact_tolerance = .1 };
+            Check(Parse(new { type = "Circle", construction = "tangent", sources = new[] { a, b }, radius = 7 })
+                is TangentCircleSpec { ContactTolerance: null }, "A rough branch pick must work without a contact distance bound.");
+            Check(Parse(pair) is TangentCircleSpec { Radius: 7, Sources.Length: 2 } paired &&
+                paired.Sources[0].Handle == Validation.NormalizeHandle(a.handle) && paired.Sources[1].Near.Y == 4,
+                "Two-source construction did not retain the selected branch.");
+            Check(Parse(new { type = "Circle", construction = "tangent", sources = new[] { a, b, c }, contact_tolerance = .1 })
+                is TangentCircleSpec { Radius: null }, "Three-source construction must solve the radius.");
+            Reject(() => Parse(new { type = "Circle", construction = "tangent", sources = new[] { a, b, c }, radius = 1, contact_tolerance = .1 }));
+            Reject(() => Parse(new { type = "Circle", construction = "tangent", sources = new[] { a, b }, contact_tolerance = .1 }));
+            Reject(() => Parse(new { type = "Circle", construction = "tangent", sources = new[] { a, a }, radius = 7, contact_tolerance = .1 }));
+            Reject(() => Parse(new { type = "Circle", construction = "tangent", sources = new[] { a, b }, radius = 7, contact_tolerance = 0 }));
+            Reject(() => CreateValidation.ParseEntities(Wire.Element(new[] { pair }), allowBlockMembers: true));
+            Check(AuditServerContractSupport.Help("create_entities", "Circle").Contains("contact_tolerance"),
+                "Focused Circle help is missing the tangent option.");
+            return Task.CompletedTask;
+        });
+        await test("tangent branch solver covers lines, internal circles and three circular supports", () =>
+        {
+            var x = new TangentCircleGeometry.Line(new(-60, 0), new(60, 0));
+            var y = new TangentCircleGeometry.Line(new(0, -60), new(0, 60));
+            var slope = new TangentCircleGeometry.Line(new(60, 0), new(0, 60));
+            bool Found(TangentCircleGeometry.Support[] supports, double? r, double cx, double cy, double radius) =>
+                TangentCircleGeometry.Solve(supports, r).Any(s => Math.Abs(s.Center.X - cx) < 1e-7 &&
+                    Math.Abs(s.Center.Y - cy) < 1e-7 && Math.Abs(s.Radius - radius) < 1e-7);
+            foreach (int a in new[] { -5, 5 })
+                foreach (int b in new[] { -5, 5 }) Check(Found([x, y], 5, a, b, 5), "Missing perpendicular-line branch.");
+            double inner = 60 / (2 + Math.Sqrt(2));
+            Check(Found([x, y, slope], null, inner, inner, inner), "Missing triangular incircle.");
+            var round = new TangentCircleGeometry.Round(new(80, 11), 5);
+            foreach (int cx in new[] { 72, 88 }) Check(Found([x, round], 5, cx, 5, 5), "Missing line/circle branch.");
+            Check(Found([x, new TangentCircleGeometry.Round(new(0, 12), 15)], 5, Math.Sqrt(51), 5, 5), "Missing internal tangency.");
+            var a1 = new TangentCircleGeometry.Round(new(0, 0), 2);
+            var a2 = new TangentCircleGeometry.Round(new(12, 0), 2);
+            var a3 = new TangentCircleGeometry.Round(new(6, 6 * Math.Sqrt(3)), 2);
+            Check(Found([a1, a2, a3], null, 6, 2 * Math.Sqrt(3), 4 * Math.Sqrt(3) - 2), "Missing three-circle solution.");
+            // Known exact contacts on an asymmetric circle offset far from the drawing origin.
+            // Exercise all line/circle orderings, including an enclosing source.
+            var origin = new Point2(450123, -321567);
+            for (int mask = 0; mask < 8; mask++)
+            {
+                var supports = new TangentCircleGeometry.Support[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    double angle = new[] { .21, 2.46, 4.13 }[i];
+                    double dx = Math.Cos(angle), dy = Math.Sin(angle);
+                    var contact = new Point2(origin.X + dx * 9, origin.Y + dy * 9);
+                    bool enclosing = i == 1;
+                    double radius = enclosing ? 17 : 3 + i;
+                    double distance = enclosing ? 9 - radius : 9 + radius;
+                    supports[i] = (mask & 1 << i) == 0
+                        ? new TangentCircleGeometry.Line(new(contact.X + dy * 14, contact.Y - dx * 14),
+                            new(contact.X - dy * 14, contact.Y + dx * 14))
+                        : new TangentCircleGeometry.Round(new(origin.X + dx * distance, origin.Y + dy * distance), radius);
+                }
+                Check(Found(supports, null, origin.X, origin.Y, 9), "Missing translated mixed-support branch " + mask);
             }
             return Task.CompletedTask;
         });

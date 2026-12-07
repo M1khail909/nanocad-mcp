@@ -32,6 +32,18 @@ internal static class SolidTopologySchema
             }
         };
         JsonObject Triple() => new() { ["type"] = "array", ["minItems"] = 3, ["maxItems"] = 3, ["items"] = new JsonObject { ["type"] = "number" } };
+        schema["properties"]!["bore_query"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["required"] = new JsonArray("face_id", "snapshot_token"),
+            ["description"] = "Recognize a finite bore from a cylindrical B-rep wall. Select the wall with face_query (identity_space=brep, surface=cylinder); omit cylinder_role for interrupted walls. Read connected stages, end faces, cross-passages and unresolved boundaries. Depths use the common WCS axis, in drawing units.",
+            ["properties"] = new JsonObject
+            {
+                ["face_id"] = new JsonObject { ["type"] = "string", ["pattern"] = "^[1-9][0-9]*$" },
+                ["snapshot_token"] = new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-F]{64}$" }
+            }
+        };
         JsonObject Minimum(double value) => new() { ["type"] = "number", ["minimum"] = value };
         schema["properties"]!["face_query"] = new JsonObject
         {

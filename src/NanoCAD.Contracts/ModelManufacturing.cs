@@ -72,7 +72,7 @@ public static partial class ModifyValidation
         {
             var fixedPosition = d.TryGetProperty("center", out _);
             bool concentric = add && d.TryGetProperty("concentric_edge_id", out _);
-            if (add && !fixedPosition && !concentric) throw new DomainException("CAPABILITY_UNAVAILABLE", "Native TwoEdges hole creation did not complete on this host. Use a fixed-center hole only when fixed placement expresses the task, or a supported retained sketch cut for positional dependencies. Existing hole editing has a separate scope.");
+            if (add && !fixedPosition && !concentric) throw new DomainException("CAPABILITY_UNAVAILABLE", "On the assessed nanoCAD 26 host, creating a TwoEdges HoleFeature retained the references but left the part uncut. For a flat-bottom cylindrical cut located from two perpendicular sides, see parametric guidance for a face-supported sketch with two driving offsets. A fixed-center hole has no edge-offset dependencies.");
             var placementKeys = concentric ? new[] { "edge_token", "concentric_edge_id" } : fixedPosition ? new[] { "center" } : new[] { "offset1", "offset2", "sector" };
             var common = new[] { "diameter", "through", "depth", "seat", "seat_diameter", "seat_depth", "seat_angle_degrees", "flat_bottom", "bottom_angle_degrees" }.Concat(placementKeys);
             Shape(d, at, (add ? common.Concat(new[] { "face_token", "face_id" }) : common).Append("replace_driver_formulas").ToArray());

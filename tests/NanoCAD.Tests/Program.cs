@@ -747,6 +747,8 @@ await DiscoveryRetentionTests.Run(Test);
 await DrilledSolidCopyTests.Run(Test);
 await SolidFinishingCopyTests.Run(Test);
 await SolidMachiningEditTests.Run(Test);
+await SketchAxisEdgeTests.Run(Test);
+await ModelBooleanCutTests.Run(Test);
 await ModelEdgeFeatureTests.Run(Test);
 await SolidBooleanTests.Run(Test);
 await ViewportMviewTests.Run(Test);

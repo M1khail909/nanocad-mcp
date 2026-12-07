@@ -30,7 +30,7 @@ internal static class McpPresentation
             _ => null
         };
         var input = SchemaCompactor.PublishFlatInput(tool.InputSchema);
-        if (!structured && tool.Name is "nanocad.inspect_model_history" or "nanocad.set_model_parameter" or "nanocad.analyze_point_cloud" or "nanocad.get_drawing_views" or "nanocad.inspect_sketch_constraints" or "nanocad.inspect_constraints" or "nanocad.query_objects" or "nanocad.inspect_block" or "nanocad.inspect_point_cloud")
+        if (!structured && tool.Name is "nanocad.inspect_model_history" or "nanocad.inspect_solid_topology" or "nanocad.set_model_parameter" or "nanocad.analyze_point_cloud" or "nanocad.get_drawing_views" or "nanocad.inspect_sketch_constraints" or "nanocad.inspect_constraints" or "nanocad.query_objects" or "nanocad.inspect_block" or "nanocad.inspect_point_cloud")
             input = SchemaCompactor.PublishSelectionHelp(tool.Name["nanocad.".Length..], input);
         if (!structured && tool.Name == "nanocad.create_entities") input = SchemaCompactor.ShareCreationKindAlternatives(input);
         if (!structured && tool.Name is "nanocad.modify_entities" or "nanocad.modify_structure") input = SchemaCompactor.PublishOperationIndex(input);

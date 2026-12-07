@@ -10,9 +10,16 @@ public static class SolidTopologyValidation
         var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         ModelFaceQuery? faceQuery = null;
         ModelEdgeQuery? edgeQuery = null;
+        BoreQuery? boreQuery = null;
         bool includeNativeFaces = false, seenNativeFaces = false, includeNativeEdges = false, seenNativeEdges = false;
         foreach (var p in input.EnumerateObject())
         {
+            if (p.Name == "bore_query")
+            {
+                if (boreQuery != null) throw new DomainException("INVALID_ARGUMENT", "Duplicate bore_query.");
+                boreQuery = BoreQuery.Parse(p.Value);
+                continue;
+            }
             if (p.Name == "edge_query")
             {
                 if (edgeQuery != null) throw new DomainException("INVALID_ARGUMENT", "Duplicate edge_query.");
@@ -47,10 +54,32 @@ public static class SolidTopologyValidation
         var args = Validation.Parse("inspect_objects", Wire.Element(values));
         if (args.BridgeId == null || args.DocumentId == null || args.ExpectedRevision == null)
             throw new DomainException("INVALID_ARGUMENT", "Topology inspection requires explicit bridge/document/revision.");
-        if ((faceQuery != null || edgeQuery != null) && (includeNativeFaces || includeNativeEdges)
+        if (boreQuery != null && (faceQuery != null || edgeQuery != null || includeNativeFaces || includeNativeEdges)
+            || (faceQuery != null || edgeQuery != null) && (includeNativeFaces || includeNativeEdges)
             || faceQuery != null && edgeQuery != null)
             throw new DomainException("INVALID_ARGUMENT", "Choose one focused topology query or a full native inventory.");
-        return args with { IncludeNativeModelFaces = includeNativeFaces, IncludeNativeModelEdges = includeNativeEdges, FaceQuery = faceQuery, EdgeQuery = edgeQuery };
+        return args with { IncludeNativeModelFaces = includeNativeFaces, IncludeNativeModelEdges = includeNativeEdges, FaceQuery = faceQuery, EdgeQuery = edgeQuery, BoreQuery = boreQuery };
+    }
+}
+
+public sealed record BoreQuery(string FaceId, string SnapshotToken)
+{
+    public static BoreQuery Parse(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            var fields = value.EnumerateObject().ToArray();
+            if (fields.Length == 2 && value.TryGetProperty("face_id", out var face) && face.ValueKind == JsonValueKind.String
+                && value.TryGetProperty("snapshot_token", out var token) && token.ValueKind == JsonValueKind.String)
+            {
+                string id = face.GetString()!, snapshot = token.GetString()!;
+                var culture = System.Globalization.CultureInfo.InvariantCulture;
+                if (long.TryParse(id, System.Globalization.NumberStyles.None, culture, out var number) && number > 0 && id == number.ToString(culture)
+                    && snapshot.Length == 64 && snapshot.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F'))
+                    return new(id, snapshot);
+            }
+        }
+        throw new DomainException("INVALID_ARGUMENT", "bore_query requires the current canonical B-rep face_id and its body snapshot_token.");
     }
 }
 

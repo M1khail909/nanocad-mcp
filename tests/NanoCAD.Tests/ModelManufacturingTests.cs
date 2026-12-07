@@ -1,5 +1,6 @@
 using NanoCAD.Contracts;
 using NanoCAD.McpServer;
+using NanoCAD.Ipc;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 internal static class ModelManufacturingTests
@@ -83,14 +84,33 @@ internal static class ModelManufacturingTests
             if (!ServerGuidance.Instructions.Contains("native hole, thread, circular-pattern and mirror") || !ServerGuidance.Instructions.Contains("not proof of a physical helix")) throw new Exception("Embedded guidance missing");
             return Task.CompletedTask;
         });
-        await test("manufacturing hole creation preserves the unavailable TwoEdges boundary", () =>
+        await test("unavailable native TwoEdges hole creation is rejected before IPC", async () =>
         {
             var e = Edit("hole", true); var definition = e["definition"]!.AsObject(); definition.Remove("center");
             definition["offset1"] = 10; definition["offset2"] = 20; definition["sector"] = 0;
             definition["edge_token"] = token; definition["first_edge_id"] = a; definition["second_edge_id"] = b;
-            try { Parse(e); throw new Exception("Unavailable TwoEdges creation was accepted."); }
-            catch (DomainException error) when (error.Error.code == "CAPABILITY_UNAVAILABLE") { }
-            return Task.CompletedTask;
+            int calls = 0;
+            using var listener = new BridgeListener(Discovery.Describe(id, "two-edges-guard-no-CAD"), (request, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                return Task.FromResult(Result.Ok(request.requestId, new { }));
+            }, new JsonLog("manufacturing-test"));
+            var request = Wire.Element(new
+            {
+                bridge_instance_id = id,
+                document_id = id,
+                expected_revision = "1",
+                operation_id = Guid.NewGuid().ToString(),
+                units = "Millimeters",
+                operations = new[] { e }
+            });
+            var args = request.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
+            var response = await new ToolService().CallAsync("modify_entities", args, default);
+            var text = response.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Single();
+            using var envelope = JsonDocument.Parse(text.Text);
+            if (response.IsError != true || calls != 0 ||
+                envelope.RootElement.GetProperty("error").GetProperty("code").GetString() != "CAPABILITY_UNAVAILABLE")
+                throw new Exception("The unavailable TwoEdges creation must be refused before sending any request to the bridge.");
         });
         await test("manufacturing hole requires only the selected seat fields", () =>
         {

@@ -82,6 +82,7 @@ internal sealed class CadWriter
             else if (ModelShellThicknessWriter.Handles(modify)) ModelShellThicknessWriter.Preflight(modify, state, tr, cancel);
             else if (ModelRebuildWriter419.Handles(modify)) ModelRebuildWriter419.Preflight(modify, state, tr, cancel);
             else if (ModelFeatureSuppressionWriter.Handles(modify)) ModelFeatureSuppressionWriter.Preflight(modify, state, tr, cancel);
+            else if (modify.Operations.Any(op => op is ModelBooleanCutSpec)) ModelBooleanCutWriter.Preflight(modify, state, tr, cancel);
             else if (ModelEdgeFeatureWriter.Handles(modify)) ModelEdgeFeatureWriter.Preflight(modify, state, tr, cancel);
             else if (ModelSketchWriter.Handles(modify)) ModelSketchWriter.Preflight(modify, state, tr, cancel);
             else if (SketchConstraintWriter.Handles(modify)) SketchConstraintWriter.Preflight(modify, state, tr, cancel);
@@ -169,16 +170,18 @@ internal sealed class CadWriter
         return state;
     }
 
-    private static CreateArguments MaterializeSnaps(CreateArguments args, Database database, Transaction tr, Action cancel)
+    private static CreateArguments MaterializeSnaps(CreateArguments args, Database database, Transaction tr, Action cancel,
+        List<TangentCircleReport>? tangentReports = null)
     {
-        if (!args.Entities.Any(entity => entity is PointFromNativeSnapSpec or LineFromNativeSnapSpec or INativeSnappedCreation)) return args;
+        if (!args.Entities.Any(entity => entity is PointFromNativeSnapSpec or LineFromNativeSnapSpec or INativeSnappedCreation or TangentCircleSpec)) return args;
         var space = CadWriteSpace.Resolve(database, tr, args.TargetSpace);
         return args with
         {
-            Entities = args.Entities.Select<EntitySpec, EntitySpec>(entity => entity switch
+            Entities = args.Entities.Select<EntitySpec, EntitySpec>((entity, index) => entity switch
         {
             PointFromNativeSnapSpec point => CadNativeCurveSnap.ResolvePoint(point, database, tr, space, cancel),
             LineFromNativeSnapSpec line => CadNativeCurveSnap.ResolveLine(line, database, tr, space, cancel),
+            TangentCircleSpec circle => CadTangentCircle.Resolve(circle, database, tr, space, index, tangentReports, cancel),
             INativeSnappedCreation planar => planar.Materialize(input =>
             {
                 if (input.Point is { } literal) return literal;
@@ -478,6 +481,7 @@ internal sealed class CadWriter
             if (args is ModifyArguments shellThicknessArgs && ModelShellThicknessWriter.Handles(shellThicknessArgs)) return ModelShellThicknessWriter.Execute(shellThicknessArgs, state, job, context, _log);
             if (args is ModifyArguments rebuildModelArgs && ModelRebuildWriter419.Handles(rebuildModelArgs)) return ModelRebuildWriter419.Execute(rebuildModelArgs, state, job, context, _log);
             if (args is ModifyArguments featureStateArgs && ModelFeatureSuppressionWriter.Handles(featureStateArgs)) return ModelFeatureSuppressionWriter.Execute(featureStateArgs, state, job, context, _log);
+            if (args is ModifyArguments boolArgs && boolArgs.Operations.Any(op => op is ModelBooleanCutSpec)) return ModelBooleanCutWriter.Execute(boolArgs, state, job, context);
             if (args is ModifyArguments edgeArgs && ModelEdgeFeatureWriter.Handles(edgeArgs)) return ModelEdgeFeatureWriter.Execute(edgeArgs, state, job, context, _log);
             if (args is ModifyArguments sketchGeometryArgs && ModelSketchWriter.Handles(sketchGeometryArgs)) return ModelSketchWriter.Execute(sketchGeometryArgs, state, job, context, _log);
             if (args is ModifyArguments sketchArgs && SketchConstraintWriter.Handles(sketchArgs)) return SketchConstraintWriter.Execute(sketchArgs, state, job, context, _log);
@@ -520,7 +524,8 @@ internal sealed class CadWriter
             object data;
             if (args is CreateArguments create)
             {
-                create = MaterializeSnaps(create, state.Document.Database, tr, job.CheckCancellation);
+                var tangentReports = new List<TangentCircleReport>();
+                create = MaterializeSnaps(create, state.Document.Database, tr, job.CheckCancellation, tangentReports);
                 var dependencies = Resolve(create, state.Document.Database, tr, job.CheckCancellation);
                 var fitReports = new List<SmoothPolylineFit409>();
                 // Construct every detached entity before opening Model Space for write.
@@ -546,10 +551,11 @@ internal sealed class CadWriter
                     entity.LayerId = dependencies.Layers[i];
                     if (create.Entities[i] is SmoothPolylineSpec409 smooth) fitReports.Add(CadSmoothPolylineCreator409.VerifyCreated((Polyline)entity, smooth, i, job.CheckCancellation));
                 }
-                if (fitReports.Count > 0)
+                if (fitReports.Count > 0 || tangentReports.Count > 0)
                 {
                     var projected = entities.Select(_ => new EntityRef(create.BridgeId, create.DocumentId, "FFFFFFFFFFFFFFFF")).ToArray();
-                    SerializedCapacity357.Check(new CreatedEntities(create.OperationId, "committed", false, projected, "not_guaranteed", fitReports.ToArray()), Wire.PayloadBudget - 16384, job.CheckCancellation);
+                    SerializedCapacity357.Check(new CreatedEntities(create.OperationId, "committed", false, projected, "not_guaranteed", fitReports.ToArray(),
+                        tangent_circles: tangentReports.ToArray()), Wire.PayloadBudget - 16384, job.CheckCancellation);
                 }
                 // Inspect every detached annotation's actual font before the
                 // first resident append; retain uncertain formatting as warnings.
@@ -587,7 +593,8 @@ internal sealed class CadWriter
                     if (create.Entities[i] is EllipseSpec or SplineSpec) CadPlaneCurveGeometry393.VerifyCreated(entities[i], create.Entities[i], job.CheckCancellation);
                     references[i] = new(_instance, state.Id, entities[i].Handle.ToString());
                 }
-                data = new CreatedEntities(args.OperationId, "committed", false, references, rollbackNotGuaranteed ? "not_guaranteed" : "single_command", fitReports.Count == 0 ? null : fitReports.ToArray());
+                data = new CreatedEntities(args.OperationId, "committed", false, references, rollbackNotGuaranteed ? "not_guaranteed" : "single_command",
+                    fitReports.Count == 0 ? null : fitReports.ToArray(), tangent_circles: tangentReports.Count == 0 ? null : tangentReports.ToArray());
             }
             else if (args is ModifyArguments modify)
             {

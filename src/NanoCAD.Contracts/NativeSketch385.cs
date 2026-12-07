@@ -67,7 +67,7 @@ public static class NativeSketchValidation385
             if (references.Contains(identity)) return Guid.ParseExact(identity, "B").ToString("B").ToUpperInvariant();
             throw Invalid(path, "Initial operands use own native_geometry keys or exact source GUIDs supplied in reference_ids; no invented projection alias.");
         }
-        var specs = SketchConstraintValidation385.Parse(constraints, path + ".initial_constraints", false)
+        var specs = SketchConstraintValidation385.Parse(constraints, path + ".initial_constraints", false, allowAxisEdge: references.Count > 0)
             .Select(spec => spec with { First = Operand(spec.First), Second = spec.Second == null ? null : Operand(spec.Second), Third = spec.Third == null ? null : Operand(spec.Third) }).ToArray();
         var distinct = new HashSet<string>(StringComparer.Ordinal);
         foreach (var spec in specs)
@@ -75,8 +75,14 @@ public static class NativeSketchValidation385
             if (spec.Second != null && spec.First == spec.Second || spec.Third != null && (spec.Third == spec.First || spec.Third == spec.Second)) throw Invalid(path, "Select distinct initial operands, including a separate symmetry axis.");
             if (!keys.Contains(spec.First) && (spec.Second == null || !keys.Contains(spec.Second)))
                 throw Invalid(path, "At least one initial relation operand must be own native_geometry; projected references are not driven directly.");
+            if (spec.SecondPoint == SketchAxisEdgeOffset.Role && (!references.Contains(spec.Second!) ||
+                !result.Any(row => row.Key == spec.First && row.Kind == "circle")))
+                throw Invalid(path, "axis_edge requires an owned circle center and a distinct projected edge from reference_ids.");
             if (!distinct.Add(SketchConstraintValidation385.BindingKey(spec))) throw Invalid(path, "Duplicate initial relation binding after native reference normalization; keep one control for each binding.");
         }
+        foreach (var group in specs.GroupBy(s => (s.First, s.Second, s.Kind, s.FirstPoint)))
+            if (group.Any(s => s.SecondPoint == SketchAxisEdgeOffset.Role) && group.Count() > 1)
+                throw Invalid(path, "Use one axis offset per center and projected edge.");
         var initialization = new NativeSketchInitialization385(result.ToArray(), specs, referenceIds == null ? null : references.ToArray())
         {
             RequireVerifiedConstraints = requireVerifiedConstraints,
@@ -157,7 +163,7 @@ public static class SketchConstraintValidation385
         }
         return JsonSerializer.Serialize(key);
     }
-    public static SketchConstraintSpec[] Parse(JsonElement array, string path, bool nativeIds = true)
+    public static SketchConstraintSpec[] Parse(JsonElement array, string path, bool nativeIds = true, bool allowAxisEdge = false)
     {
         DomainException Invalid(string message) => new("INVALID_ARGUMENT", message, false, new { path });
         if (array.ValueKind != JsonValueKind.Array) throw Invalid("Expected a constraints array."); var result = new List<SketchConstraintSpec>(); var unique = new HashSet<string>(StringComparer.Ordinal);
@@ -174,7 +180,8 @@ public static class SketchConstraintValidation385
             if (third != null && (third == first || third == second)) throw Invalid("The symmetry axis must be a separate actual Line member.");
             if (kind != "symmetric" && row.TryGetProperty("third", out _)) throw Invalid("Only symmetry uses a third member for its actual Line axis.");
             bool points = kind is "coincident" or "smooth" or "fix_point" or "distance" or "distance_x" or "distance_y"; string? a = points ? Text("first_point") : null, b = points && pair ? Text("second_point") : null;
-            if (a != null && a is not ("start" or "end" or "center") || b != null && b is not ("start" or "end" or "center")) throw Invalid("Use an actual Line/Arc endpoint or Circle/Arc center.");
+            bool axisEdge = allowAxisEdge && kind is ("distance_x" or "distance_y") && a == "center" && b == SketchAxisEdgeOffset.Role;
+            if (a != null && a is not ("start" or "end" or "center") || b != null && b is not ("start" or "end" or "center") && !axisEdge) throw Invalid("Use an actual Line/Arc endpoint or Circle/Arc center.");
             if (kind == "smooth" && (a == "center" || b == "center")) throw Invalid("Smooth binds actual start/end endpoints; one operand must be a native Spline.");
             if (!points && (row.TryGetProperty("first_point", out _) || row.TryGetProperty("second_point", out _)) || !pair && row.TryGetProperty("second_point", out _)) throw Invalid("Point references do not apply to this relation.");
             double? value = null; if (Dimensional(kind))

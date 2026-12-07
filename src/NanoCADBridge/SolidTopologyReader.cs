@@ -30,6 +30,8 @@ internal static class SolidTopologyReader
         if (tx.GetObject(id, OpenMode.ForRead) is not Solid3d solid || solid.GetType() != typeof(Solid3d) || solid.OwnerId != model)
             throw new DomainException("OUT_OF_SCOPE", "Topology requires a top-level native Model Space Solid3d.");
         if (solid.IsNull) throw new DomainException("DEGENERATE_GEOMETRY", "Solid is empty.");
+        if (args.BoreQuery is { } bore)
+            return Capture(solid, new EntityRef(instance, state.Id, solid.Handle.ToString()), cancellation, boreQuery: bore);
         if (args.FaceQuery is { DirectBrep: true } query)
             return Capture(solid, new EntityRef(instance, state.Id, solid.Handle.ToString()), cancellation, identifySurfaces: true, directQuery: query);
         if (args.EdgeQuery is { DirectBrep: true } edges)
@@ -49,7 +51,7 @@ internal static class SolidTopologyReader
     }
     internal static object Capture(Solid3d solid, EntityRef source, CancellationToken cancellation, Action? checkCancel = null, bool identifySurfaces = false,
         string? selectedFace = null, ISet<string>? selectedBoundaryEdges = null, ModelFaceQuery? directQuery = null, ModelEdgeQuery? edgeQuery = null,
-        Solid3d? residentSource = null)
+        Solid3d? residentSource = null, BoreQuery? boreQuery = null)
     {
         void Budget() { checkCancel?.Invoke(); cancellation.ThrowIfCancellationRequested(); }
         Budget();
@@ -183,6 +185,14 @@ internal static class SolidTopologyReader
         Budget(); var serialized = JsonSerializer.SerializeToUtf8Bytes(new { source, faces = tokenFaces, edges = orderedEdges, record, show, changes, faceIncidence, arcWitnesses }, Wire.Json);
         if (serialized.LongLength > 8L * 1024 * 1024) throw new DomainException("RESPONSE_LIMIT_EXCEEDED", "Native solid topology snapshot exceeds the actual8MiB serialized byte budget.");
         var token = Convert.ToHexString(SHA256.HashData(serialized)); Budget();
+        if (boreQuery != null)
+        {
+            if (boreQuery.SnapshotToken != token)
+                throw new DomainException("STALE_TOPOLOGY", "Reacquire the selected bore wall on this body's current snapshot.");
+            if (!faceIds.Contains(boreQuery.FaceId))
+                throw new DomainException("SUBENTITY_NOT_FOUND", "The selected bore face does not belong to this B-rep.");
+            return CadSolidMeasurement409.ReadBore(solid, source, token, boreQuery.FaceId, Budget);
+        }
         if (edgeQuery != null)
         {
             if (edgeQuery.SnapshotToken != token)
