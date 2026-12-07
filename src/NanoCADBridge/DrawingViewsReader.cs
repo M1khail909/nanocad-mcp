@@ -647,8 +647,15 @@ internal static class DrawingViewsReader
                 using var contourBox = contour.OrthoBoundBlock();
                 boundary = new { index, bounds = Bounds(contourBox), geometry = NativeSketchPolylineGeometry.Read(contour, budget) };
             }
-            return new { kind = "hatch", pattern_name = hatch.PatternName, bounds, contour_count = contours.Count,
-                contour_scope = selected.HasValue ? "selected_contour" : "count_only", selected_contour = boundary };
+            return new
+            {
+                kind = "hatch",
+                pattern_name = hatch.PatternName,
+                bounds,
+                contour_count = contours.Count,
+                contour_scope = selected.HasValue ? "selected_contour" : "count_only",
+                selected_contour = boundary
+            };
         }
         finally
         {

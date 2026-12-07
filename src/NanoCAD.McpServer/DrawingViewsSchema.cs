@@ -55,7 +55,8 @@ internal static class DrawingViewsSchema
         properties["geometry_page_size"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1, ["maximum"] = int.MaxValue, ["default"] = 100 };
         properties["hatch_contour_index"] = new JsonObject
         {
-            ["type"] = "integer", ["minimum"] = 0,
+            ["type"] = "integer",
+            ["minimum"] = 0,
             ["description"] = "Read one projected hatch boundary from a selected native kHatch row. Supply its geometry_start_index. The page size is one. Each hatch row reports native bounds. A single-row read also reports the contour count."
         };
         properties["marker_dimensions"] = new JsonObject
