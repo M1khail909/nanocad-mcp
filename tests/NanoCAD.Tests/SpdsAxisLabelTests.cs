@@ -71,6 +71,13 @@ internal static class SpdsAxisLabelTests
                 throw new Exception("Unexpected marker or axis geometry change.");
             Reject(() => SpdsAxisLabels.ExpectedAxes(before, edit with { ExpectedLabel = "Б" }), "PRECONDITION_FAILED");
             Reject(() => SpdsAxisLabels.ExpectedAxes(before, edit with { MarkerIndex = 5 }), "SPDS_AXIS_MARKER_NOT_FOUND");
+            var automatic = new[] { before[0] with { naming_mode = "automatic_from_start" },
+                before[0] with { index = 1, naming_mode = "automatic_from_start" }, before[1] with { naming_mode = "automatic_from_end" } };
+            Reject(() => SpdsAxisLabels.ExpectedAxes(automatic, edit), "SPDS_AUTOMATIC_NUMBERING");
+            var manual = SpdsAxisLabels.ExpectedAxes(automatic, edit with { AllowManualNumbering = true });
+            if (manual[0].naming_mode != "manual" || manual[0].markers[0].label != "Б" || manual[1].naming_mode != "manual" ||
+                manual[1].markers != automatic[1].markers || manual[2] != automatic[2])
+                throw new Exception("Manual numbering changed another direction or label.");
             return Task.CompletedTask;
         });
     }

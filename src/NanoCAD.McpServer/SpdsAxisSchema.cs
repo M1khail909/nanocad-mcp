@@ -35,6 +35,11 @@ internal static class SpdsAxisSchema
             ["expected_label"] = new JsonObject { ["type"] = "string", ["maxLength"] = 128 },
             ["label"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 128 }
         });
+        operation["properties"]!.AsObject()["allow_manual_numbering"] = new JsonObject
+        {
+            ["type"] = "boolean", ["default"] = false,
+            ["description"] = "Permit the selected grid direction to switch from automatic to manual numbering while retaining the other labels. Set only when authorized."
+        };
         operation["description"] = "Change one observed marker label on a native local SPDS axis or rectangular/polar axis grid in Model Space. Read inspect_objects with sections:[\"spds\"]. Copy the current token, direction, axis index, marker index and old label. An individual axis has direction standalone and index 0. Use a single-line literal label. Submit one operation per request. A native failure after mutation may leave a change; inspect again before retrying.";
         return operation;
     }
@@ -52,6 +57,7 @@ internal static class SpdsAxisSchema
             ["geometry"] = Array(Number()),
             ["visible"] = new JsonObject { ["type"] = "boolean" },
             ["markers_hidden"] = new JsonObject { ["type"] = "boolean" },
+            ["naming_mode"] = new JsonObject { ["enum"] = new JsonArray("manual", "automatic_from_start", "automatic_from_end", null) },
             ["markers"] = Array(Object(new JsonObject
             {
                 ["index"] = Index(),

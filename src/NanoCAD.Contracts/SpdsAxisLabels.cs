@@ -4,11 +4,11 @@ using System.Text.Json;
 namespace NanoCAD.Contracts;
 
 public sealed record SpdsAxisLabelEdit(string Handle, string ExpectedAxisToken, string Direction, int AxisIndex,
-    int MarkerIndex, string ExpectedLabel, string Label) : EditSpec("set_spds_axis_label", [Handle]);
+    int MarkerIndex, string ExpectedLabel, string Label, bool AllowManualNumbering = false) : EditSpec("set_spds_axis_label", [Handle]);
 
 public sealed record SpdsAxisMarker(int index, string label, double[] center_ocs, double radius);
 public sealed record SpdsAxisItem(string direction, int index, string axis_type, double[] geometry,
-    bool visible, bool markers_hidden, SpdsAxisMarker[] markers);
+    bool visible, bool markers_hidden, SpdsAxisMarker[] markers, string? naming_mode = null);
 public sealed record SpdsAxisLabelChange(EntityRef @ref, string direction, int axis_index, int marker_index,
     string previous_label, string label, string expected_axis_token);
 
@@ -19,7 +19,7 @@ public static class SpdsAxisLabels
 
     internal static SpdsAxisLabelEdit Parse(JsonElement input, string path, string[] handles)
     {
-        string[] fields = ["operation", "handles", "expected_axis_token", "direction", "axis_index", "marker_index", "expected_label", "label"];
+        string[] fields = ["operation", "handles", "expected_axis_token", "direction", "axis_index", "marker_index", "expected_label", "label", "allow_manual_numbering"];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in input.EnumerateObject())
             if (!seen.Add(field.Name) || !fields.Contains(field.Name, StringComparer.Ordinal))
@@ -45,7 +45,14 @@ public static class SpdsAxisLabels
         int axisIndex = Index("axis_index");
         if (direction == "standalone" && axisIndex != 0)
             throw InputError.Create(path + ".axis_index", "A standalone axis has index 0.");
-        return new(handles[0], token.ToUpperInvariant(), direction, axisIndex, Index("marker_index"), Text("expected_label", true), Text("label"));
+        bool allowManualNumbering = false;
+        if (input.TryGetProperty("allow_manual_numbering", out var allow))
+        {
+            if (allow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw InputError.Create(path + ".allow_manual_numbering", "Expected a boolean.");
+            allowManualNumbering = allow.GetBoolean();
+        }
+        return new(handles[0], token.ToUpperInvariant(), direction, axisIndex, Index("marker_index"), Text("expected_label", true), Text("label"), allowManualNumbering);
     }
 
     public static string Token(object state) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(state, Wire.Json)));
@@ -59,10 +66,18 @@ public static class SpdsAxisLabels
         var marker = before[axis].markers[edit.MarkerIndex];
         if (!string.Equals(marker.label, edit.ExpectedLabel, StringComparison.Ordinal))
             throw new DomainException("PRECONDITION_FAILED", "The selected SPDS marker label changed. Inspect it again.");
+        if (marker.label == edit.Label) return before;
         var after = (SpdsAxisItem[])before.Clone();
-        var markers = (SpdsAxisMarker[])before[axis].markers.Clone();
+        if (before[axis].naming_mode is "automatic_from_start" or "automatic_from_end")
+        {
+            if (!edit.AllowManualNumbering)
+                throw new DomainException("SPDS_AUTOMATIC_NUMBERING", "Changing this marker requires switching the selected grid direction to manual numbering. Inspect its naming_mode and supply allow_manual_numbering=true to authorize the change.");
+            for (int i = 0; i < after.Length; i++)
+                if (after[i].direction == edit.Direction) after[i] = after[i] with { naming_mode = "manual" };
+        }
+        var markers = (SpdsAxisMarker[])after[axis].markers.Clone();
         markers[edit.MarkerIndex] = marker with { label = edit.Label };
-        after[axis] = before[axis] with { markers = markers };
+        after[axis] = after[axis] with { markers = markers };
         return after;
     }
 }

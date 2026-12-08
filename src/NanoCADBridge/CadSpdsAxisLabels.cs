@@ -39,15 +39,23 @@ internal static class CadSpdsAxisLabels
         if (drawing == null || drawing.ModelSpaceId.ToOldIdPtr() != model.OldIdPtr || entity.OwnerId != model ||
             entity.Database?.UnmanagedObject != state.Document.Database.UnmanagedObject)
             throw new DomainException("OUT_OF_SCOPE", "Select a top-level native SPDS object in this drawing's Model Space.");
-        var id = McObjectId.FromHandle(entity.Handle.Value, drawing.ID);
+        var id = McObjectId.FromOldIdPtr(entity.ObjectId.OldIdPtr);
         if (id.IsNull || id.ToOldIdPtr() != entity.ObjectId.OldIdPtr)
             throw new DomainException("SPDS_OBJECT_UNAVAILABLE", "The selected DWG handle has no verified live MultiCAD identity.");
         McEntity? native = (McEntity?)id.GetObjectOfType<McAxisEntity>() ??
             (McEntity?)id.GetObjectOfType<McSpdsGridRect>() ?? id.GetObjectOfType<McSpdsGridPolar>();
         if (native == null)
             throw new DomainException("UNSUPPORTED_SPDS_OBJECT", "This operation supports native standalone SPDS axes and rectangular or polar axis grids.");
-        if (native.ID != id || native.DbEntity.DocumentID != drawing.ID)
-            throw new DomainException("OBJECT_IDENTITY_MISMATCH", "The native axis identity or drawing owner differs from the selected DWG entity.");
+        var db = native.DbEntity;
+        using var owner = db.Document;
+        using var ownerDrawing = owner?.TopDoc;
+        bool objectMatches = native.ID == id && native.ID.ToOldIdPtr() == entity.ObjectId.OldIdPtr;
+        bool ownerMatches = owner != null && db.DocumentID == owner.ID && owner.ID == id.IdHostDoc &&
+            owner.ID.ToOldIdPtr() == model.OldIdPtr;
+        bool drawingMatches = ownerDrawing?.ID == drawing.ID && id.IdHostTopDoc == drawing.ID;
+        if (!objectMatches || !ownerMatches || !drawingMatches)
+            throw new DomainException("OBJECT_IDENTITY_MISMATCH", "The native axis, Model Space owner or top drawing identity differs from the selected DWG entity.",
+                false, new { object_matches = objectMatches, owner_matches = ownerMatches, drawing_matches = drawingMatches });
         return native;
     }
 
@@ -81,7 +89,7 @@ internal static class CadSpdsAxisLabels
     }
 
     private static SpdsAxisItem ObserveAxis(McBasicAxis axis, string direction, int index, Action cancel,
-        Func<uint, string>? gridLabel = null, uint? gridMarkerCount = null)
+        Func<uint, string>? gridLabel = null, uint? gridMarkerCount = null, string? namingMode = null)
     {
         if (!axis.IsValidAxis()) throw new DomainException("SPDS_AXIS_GEOMETRY_UNAVAILABLE", "The native axis is unavailable.");
         using var methods = axis.Methods;
@@ -102,7 +110,7 @@ internal static class CadSpdsAxisLabels
         if (geometry.Any(value => !double.IsFinite(value)) || rows.Any(row => !double.IsFinite(row.radius) ||
             row.center_ocs.Any(value => !double.IsFinite(value))))
             throw new DomainException("SPDS_AXIS_GEOMETRY_UNAVAILABLE", "The native axis returned nonfinite geometry.");
-        return new(direction, index, axis.TypeAxis.ToString(), geometry, methods.Visible, markers.isHideMarker(), rows);
+        return new(direction, index, axis.TypeAxis.ToString(), geometry, methods.Visible, markers.isHideMarker(), rows, namingMode);
     }
 
     private static Snapshot Observe(Db.Entity entity, Db.ObjectId model, DocumentState state, string instance, Action cancel)
@@ -128,13 +136,20 @@ internal static class CadSpdsAxisLabels
             foreach (var direction in rectangular ? new[] { "x", "y" } : new[] { "radial", "angular" })
             {
                 using var methods = grid.getAxisMethods(GridDirection(direction));
+                string namingMode = methods.NamingMode switch
+                {
+                    Chunk_naming_mode.Chunk_naming_mode_manual => "manual",
+                    Chunk_naming_mode.Chunk_naming_mode_inc => "automatic_from_start",
+                    Chunk_naming_mode.Chunk_naming_mode_dec => "automatic_from_end",
+                    _ => throw new DomainException("SPDS_AXIS_NAMING_MODE_UNAVAILABLE", "The native numbering mode of this direction could not be verified.")
+                };
                 uint count = methods.Count;
                 for (uint i = 0; i < count; i++)
                 {
                     cancel();
                     var index = i;
                     var row = ObserveAxis(methods.GetAxis(index), direction, checked((int)index), cancel,
-                        marker => methods.getText(index, marker), methods.getMarkersCount(index));
+                        marker => methods.getText(index, marker), methods.getMarkersCount(index), namingMode);
                     budget.Add(row);
                     axes.Add(row);
                 }
@@ -201,6 +216,12 @@ internal static class CadSpdsAxisLabels
                     else
                     {
                         using var methods = ((McEntitySpdsGrid)native).getAxisMethods(GridDirection(edit.Direction));
+                        if (methods.NamingMode != Chunk_naming_mode.Chunk_naming_mode_manual)
+                        {
+                            if (!edit.AllowManualNumbering)
+                                throw new DomainException("SPDS_AUTOMATIC_NUMBERING", "The grid now uses automatic numbering.");
+                            methods.NamingMode = Chunk_naming_mode.Chunk_naming_mode_manual;
+                        }
                         if (!methods.setText((uint)edit.AxisIndex, edit.Label, (uint)edit.MarkerIndex))
                             throw new DomainException("SPDS_LABEL_UPDATE_FAILED", "The native grid refused the requested label.");
                     }
