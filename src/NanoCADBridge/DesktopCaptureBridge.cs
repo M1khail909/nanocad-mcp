@@ -17,7 +17,7 @@ internal static class DesktopCaptureBridge
 {
     // The IPC listener never accepts this operation. Only capture_window queues it.
     internal const string ViewportTargetRead = "internal_capture_viewport_target";
-    private sealed record ViewportTarget(IntPtr Window, int Width, int Height, int ViewportNumber,
+    private sealed record ViewportTarget(IntPtr Window, IntPtr NativeWindow, int Width, int Height, int ViewportNumber,
         string NativeDocument, string DocumentId, string Revision, RegionProjection? Region);
     private sealed record RegionProjection(CapturePixelRect Crop, (double, double) Origin, (double, double) X,
         (double, double) Y, (double, double) Far);
@@ -32,8 +32,7 @@ internal static class DesktopCaptureBridge
 
         var state = documents.Get(document);
         string revision = state.Revision;
-        // MAPI IMcsNativeView::getViewHWND is the window where the native drawing is rendered.
-        // Compare its client size to the active viewport's SCREENSIZE in the WGC worker.
+        // MAPI can return either the rendering window or its document container.
         var sheet = McDocumentsManager.GetActiveSheet();
         var view = sheet.ActiveView;
         object number = Application.GetSystemVariable("CVPORT");
@@ -45,10 +44,11 @@ internal static class DesktopCaptureBridge
             throw new DomainException("CAPTURE_VIEWPORT_UNAVAILABLE", "Native drawing window or viewport pixel dimensions are unavailable.");
 
         RegionProjection? region = null;
+        IntPtr captureWindow;
         CaptureViewportPixels mapping;
         try
         {
-            mapping = DesktopViewportPixels.Read(view.Handle, (int)size.X, (int)size.Y, args.Bounds == null);
+            (captureWindow, mapping) = DesktopViewportPixels.Read(view.Handle, (int)size.X, (int)size.Y, args.Bounds == null);
         }
         catch (DomainException error) when (args.Bounds == null && error.Error.code == "CAPTURE_BOUNDS_UNAVAILABLE")
         {
@@ -78,7 +78,7 @@ internal static class DesktopCaptureBridge
             var far = Project(bounds.MaxX, bounds.MaxY);
             region = new(CapturePixelRect.Enclose(origin, x, y, far, pixelWidth, pixelHeight), origin, x, y, far);
         }
-        var target = new ViewportTarget(view.Handle, pixelWidth, pixelHeight, viewport,
+        var target = new ViewportTarget(captureWindow, view.Handle, pixelWidth, pixelHeight, viewport,
             view.DocID.ToString(), state.Id, revision, region);
         if (!ReferenceEquals(Application.DocumentManager.MdiActiveDocument, document) || state.Revision != revision)
             throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The document changed during viewport observation.", true);
@@ -150,7 +150,7 @@ internal static class DesktopCaptureBridge
             }
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             deadline.CancelAfter(TimeSpan.FromSeconds(8));
-            string output;
+            JsonElement frame;
             Process child;
             try { child = Process.Start(start) ?? throw new DomainException("CAPTURE_UNAVAILABLE", "Desktop visual worker could not start."); }
             catch (System.ComponentModel.Win32Exception) { throw new DomainException("CAPTURE_UNAVAILABLE", "Desktop visual worker could not start."); }
@@ -161,72 +161,67 @@ internal static class DesktopCaptureBridge
                 try
                 {
                     await child.WaitForExitAsync(deadline.Token);
-                    output = await stdout; _ = await stderr;
-                    if (child.ExitCode == 4 && viewport != null)
+                    string output = await stdout; _ = await stderr;
+                    frame = ReadWorkerReport(output);
+                    if (child.ExitCode != 0 || frame.ValueKind != JsonValueKind.Object)
                     {
-                        string? reason = null;
-                        try
+                        var details = new
                         {
-                            using var failure = JsonDocument.Parse(output);
-                            if (failure.RootElement.TryGetProperty("reason", out var value) && value.ValueKind == JsonValueKind.String)
-                                reason = value.GetString();
-                        }
-                        catch (JsonException) { }
-                        throw new DomainException(crop == null ? "CAPTURE_VIEWPORT_UNAVAILABLE" : "CAPTURE_BOUNDS_UNAVAILABLE",
-                            "The active viewport could not be matched to the captured window.", false, new { reason });
+                            worker_exit_code = child.ExitCode,
+                            reason = VisualWorkerReport.Token(frame, "reason") ?? VisualWorkerReport.Token(frame, "error"),
+                            hresult = VisualWorkerReport.Number(frame, "hresult"),
+                            capture_diagnostics = VisualWorkerReport.Diagnostics(frame, "diagnostics")
+                        };
+                        if (child.ExitCode == 4 && viewport != null)
+                            throw new DomainException(crop == null ? "CAPTURE_VIEWPORT_UNAVAILABLE" : "CAPTURE_BOUNDS_UNAVAILABLE",
+                                "The active viewport could not be matched to the captured window.", false, details);
+                        throw new DomainException("CAPTURE_FAILED", "Windows did not provide a usable window image.", false, details);
                     }
-                    if (child.ExitCode != 0 || output.Length > 8192)
-                        throw new DomainException("CAPTURE_FAILED", "Windows did not provide a usable window image.");
                 }
                 catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
                 { throw new DomainException("CAPTURE_TIMEOUT", "Desktop capture deadline expired; only its visual worker was stopped.", true); }
                 finally { if (!child.HasExited) { child.Kill(); await child.WaitForExitAsync(CancellationToken.None); } }
             }
-            JsonDocument parsed;
-            try { parsed = JsonDocument.Parse(output); }
-            catch (JsonException) { throw new DomainException("CAPTURE_FAILED", "Desktop visual worker returned invalid metadata."); }
-            using (parsed)
+            if (!frame.TryGetProperty("captured", out var captured) || captured.ValueKind != JsonValueKind.True ||
+                VisualWorkerReport.Number(frame, "pid") != descriptor.process_id)
+                throw new DomainException("CAPTURE_FAILED", "Desktop worker identity or result differs.");
+            if (viewport != null)
             {
-                var frame = parsed.RootElement;
-                if (!frame.GetProperty("captured").GetBoolean() || frame.GetProperty("pid").GetInt32() != descriptor.process_id)
-                    throw new DomainException("CAPTURE_FAILED", "Desktop worker identity or result differs.");
-                if (viewport != null)
-                {
-                    int sourceWidth = crop == null ? viewport.Width : crop.right - crop.left;
-                    int sourceHeight = crop == null ? viewport.Height : crop.bottom - crop.top;
-                    if (!frame.TryGetProperty("viewport_only", out var applied) || applied.ValueKind != JsonValueKind.True ||
-                        frame.GetProperty("source_width").GetInt32() != sourceWidth ||
-                        frame.GetProperty("source_height").GetInt32() != sourceHeight)
-                        throw new DomainException("CAPTURE_VIEWPORT_UNAVAILABLE", "The visual worker did not confirm the native viewport crop.");
-                    if (crop != null && (!frame.TryGetProperty("crop_pixels", out var appliedCrop) || CapturePixelRect.Read(appliedCrop) != crop))
-                        throw new DomainException("CAPTURE_BOUNDS_UNAVAILABLE", "The visual worker did not confirm the requested bounds crop.");
-                    if (await GetViewportTarget(queue, request.arguments, cancellation) != viewport)
-                        throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The active native viewport changed during capture.", true);
-                }
-                var info = new FileInfo(framePath);
-                if (!info.Exists || info.Length > 600 * 1024 || (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new DomainException("CAPTURE_IMAGE_LIMIT", "Desktop PNG exceeds600KiB; request a smaller max_edge.");
-                if (MainWindow() != window) throw new DomainException("CAPTURE_WINDOW_UNAVAILABLE", "The nanoCAD main window changed during capture.");
-                return Result.Ok(request.requestId, new
-                {
-                    capture_id = args.CaptureId,
-                    process_id = descriptor.process_id,
-                    viewport_only = viewport != null,
-                    capture_document_id = viewport?.DocumentId,
-                    capture_revision = viewport?.Revision,
-                    capture_bounds = args.Bounds?.ToWire(),
-                    crop_pixels = crop,
-                    viewport_width = viewport?.Width,
-                    viewport_height = viewport?.Height,
-                    png_base64 = args.InlineImage ? Convert.ToBase64String(await File.ReadAllBytesAsync(framePath, cancellation)) : null,
-                    width = frame.GetProperty("width").GetInt32(),
-                    height = frame.GetProperty("height").GetInt32(),
-                    source_width = frame.GetProperty("source_width").GetInt32(),
-                    source_height = frame.GetProperty("source_height").GetInt32(),
-                    frame_system_relative_ticks = frame.GetProperty("frame_system_relative_ticks").GetString(),
-                    capture_started_system_relative_ticks = frame.GetProperty("capture_started_system_relative_ticks").GetString()
-                });
+                int sourceWidth = crop == null ? viewport.Width : crop.right - crop.left;
+                int sourceHeight = crop == null ? viewport.Height : crop.bottom - crop.top;
+                if (!frame.TryGetProperty("viewport_only", out var applied) || applied.ValueKind != JsonValueKind.True ||
+                    VisualWorkerReport.Number(frame, "source_width") != sourceWidth ||
+                    VisualWorkerReport.Number(frame, "source_height") != sourceHeight)
+                    throw new DomainException("CAPTURE_VIEWPORT_UNAVAILABLE", "The visual worker did not confirm the native viewport crop.");
+                if (crop != null && (!frame.TryGetProperty("crop_pixels", out var appliedCrop) || CapturePixelRect.Read(appliedCrop) != crop))
+                    throw new DomainException("CAPTURE_BOUNDS_UNAVAILABLE", "The visual worker did not confirm the requested bounds crop.");
+                if (await GetViewportTarget(queue, request.arguments, cancellation) != viewport)
+                    throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The active native viewport changed during capture.", true);
             }
+            var info = new FileInfo(framePath);
+            if (!info.Exists || info.Length > 600 * 1024 || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new DomainException("CAPTURE_IMAGE_LIMIT", "Desktop PNG exceeds600KiB; request a smaller max_edge.");
+            if (MainWindow() != window) throw new DomainException("CAPTURE_WINDOW_UNAVAILABLE", "The nanoCAD main window changed during capture.");
+            return Result.Ok(request.requestId, new
+            {
+                capture_id = args.CaptureId,
+                process_id = descriptor.process_id,
+                viewport_only = viewport != null,
+                capture_document_id = viewport?.DocumentId,
+                capture_revision = viewport?.Revision,
+                capture_bounds = args.Bounds?.ToWire(),
+                crop_pixels = crop,
+                viewport_width = viewport?.Width,
+                viewport_height = viewport?.Height,
+                png_base64 = args.InlineImage ? Convert.ToBase64String(await File.ReadAllBytesAsync(framePath, cancellation)) : null,
+                width = VisualWorkerReport.Number(frame, "width"),
+                height = VisualWorkerReport.Number(frame, "height"),
+                source_width = VisualWorkerReport.Number(frame, "source_width"),
+                source_height = VisualWorkerReport.Number(frame, "source_height"),
+                frame_system_relative_ticks = frame.GetProperty("frame_system_relative_ticks").GetString(),
+                capture_started_system_relative_ticks = frame.GetProperty("capture_started_system_relative_ticks").GetString(),
+                capture_diagnostics = VisualWorkerReport.Diagnostics(frame, "diagnostics")
+            });
         }
         finally
         {
@@ -234,6 +229,17 @@ internal static class DesktopCaptureBridge
                 try { File.Delete(Path.Combine(directory, "frame.png")); Directory.Delete(directory); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    private static JsonElement ReadWorkerReport(string output)
+    {
+        if (output.Length > 8192) return default;
+        try
+        {
+            using var json = JsonDocument.Parse(output);
+            return json.RootElement.Clone();
+        }
+        catch (JsonException) { return default; }
     }
 
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
