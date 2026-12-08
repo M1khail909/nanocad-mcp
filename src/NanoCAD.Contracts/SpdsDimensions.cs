@@ -11,6 +11,7 @@ public sealed record SpdsDimensionChange(EntityRef @ref, string kind, string par
 public static class SpdsDimensions
 {
     public const string WallOperation = "set_spds_wall_dimensions";
+    public const string StairOperation = "set_spds_stair_dimensions";
     public const double Maximum = 1e9;
 
     internal static SpdsDimensionEdit Parse(JsonElement input, string path, string[] handles, string operation)
@@ -23,10 +24,10 @@ public static class SpdsDimensions
         if (handles.Length != 1) throw InputError.Create(path + ".handles", "Select one native SPDS object.");
 
         string? ReadText(string name) => input.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String ? item.GetString() : null;
-        double ReadNumber(string name, bool expected)
+        double ReadNumber(string name, bool allowZero)
         {
             if (input.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out double value) &&
-                double.IsFinite(value) && (expected ? value >= 0 : value > 0) && value <= Maximum) return value;
+                double.IsFinite(value) && (allowZero ? value >= 0 : value > 0) && value <= Maximum) return value;
             throw InputError.Create(path + "." + name, "Expected a bounded finite dimension in millimeters.");
         }
 
@@ -34,7 +35,7 @@ public static class SpdsDimensions
         if (token is not { Length: 64 } || !token.All(Uri.IsHexDigit))
             throw InputError.Create(path + ".expected_spds_token", "Use the current SHA-256 token from the SPDS inspection.");
         string? parameter = ReadText("parameter");
-        if (parameter is not ("height" or "thickness"))
+        if (parameter != "height" && parameter != (operation == WallOperation ? "thickness" : "width"))
             throw InputError.Create(path + ".parameter", "Use a dimension listed in editable_parameters for this native object.");
         bool detach = false;
         if (input.TryGetProperty("allow_template_detach", out var allow))
@@ -43,6 +44,7 @@ public static class SpdsDimensions
                 throw InputError.Create(path + ".allow_template_detach", "Expected a boolean.");
             detach = allow.GetBoolean();
         }
-        return new(operation, handles[0], token.ToUpperInvariant(), parameter, ReadNumber("expected_value", true), ReadNumber("value", false), detach);
+        bool zeroHeightAllowed = operation == StairOperation && parameter == "height";
+        return new(operation, handles[0], token.ToUpperInvariant(), parameter, ReadNumber("expected_value", true), ReadNumber("value", zeroHeightAllowed), detach);
     }
 }

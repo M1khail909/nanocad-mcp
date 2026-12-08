@@ -12,7 +12,7 @@ internal static class SpdsSchema
     private static JsonObject Direction() => new() { ["type"] = "string", ["enum"] = new JsonArray("standalone", "x", "y", "radial", "angular") };
     private static JsonObject Array(JsonObject items) => new() { ["type"] = "array", ["items"] = items };
     private static JsonObject Nullable(JsonObject value) => new() { ["anyOf"] = new JsonArray(value, new JsonObject { ["type"] = "null" }) };
-    private static JsonObject Parameter() => new() { ["enum"] = new JsonArray("height", "thickness") };
+    private static JsonObject Parameters(string other) => new() { ["enum"] = new JsonArray("height", other) };
     private static JsonObject Object(JsonObject properties) => new()
     {
         ["type"] = "object",
@@ -81,26 +81,33 @@ internal static class SpdsSchema
         ["expected_axis_token"] = Token()
     });
 
-    internal static JsonObject WallOperation()
+    internal static JsonObject DimensionOperation(bool stair)
     {
         var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
         handles["minItems"] = 1;
         handles["maxItems"] = 1;
         var operation = Object(new JsonObject
         {
-            ["operation"] = new JsonObject { ["const"] = SpdsDimensions.WallOperation },
+            ["operation"] = new JsonObject { ["const"] = stair ? SpdsDimensions.StairOperation : SpdsDimensions.WallOperation },
             ["handles"] = handles,
             ["expected_spds_token"] = Token(),
-            ["parameter"] = Parameter(),
+            ["parameter"] = Parameters(stair ? "width" : "thickness"),
             ["expected_value"] = new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = SpdsDimensions.Maximum },
-            ["value"] = new JsonObject { ["type"] = "number", ["exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
+            ["value"] = new JsonObject { ["type"] = "number", [stair ? "minimum" : "exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
         });
         operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject
         {
             ["type"] = "boolean", ["default"] = false,
             ["description"] = "Allow the native dimension setter to detach the existing catalog template as part of the edit. Set only when authorized."
         };
-        operation["description"] = "Edit one native SPDS wall height or thickness in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
+        string scope = stair ? "Edit native SPDS stair rise (height) or width. Width requires a straight untapered run, and the edge proportions must be retained. Dependent stairs are outside this scope."
+            : "Edit native SPDS wall height or thickness. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors.";
+        operation["description"] = scope + " Change one dimension in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
+        if (stair) operation["allOf"] = new JsonArray(new JsonObject
+        {
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = "width" } } },
+            ["then"] = new JsonObject { ["properties"] = new JsonObject { ["value"] = new JsonObject { ["exclusiveMinimum"] = 0 } } }
+        });
         return operation;
     }
 
@@ -120,15 +127,32 @@ internal static class SpdsSchema
         {
             ["name"] = Nullable(Text()), ["width"] = Number(), ["priority"] = Number(), ["color"] = Number()
         })),
-        ["editable_parameters"] = Array(Parameter()),
+        ["editable_parameters"] = Array(Parameters("thickness")),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
         ["minimum_height"] = Nullable(Number()), ["expected_spds_token"] = Token()
     });
 
+    internal static JsonObject StairInventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["const"] = "stair" }, ["ref"] = reference.DeepClone(),
+        ["height"] = Number(), ["width"] = Number(), ["template_id"] = Nullable(Text()),
+        ["is_arc"] = new JsonObject { ["type"] = "boolean" }, ["baseline"] = Array(Number()), ["justification"] = Text(),
+        ["run"] = Number(), ["step_count"] = Index(), ["step_depth"] = Number(),
+        ["first_step_offset"] = Number(), ["last_step_offset"] = Number(),
+        ["edge_widths"] = Object(new JsonObject
+        {
+            ["start_left"] = Number(), ["start_right"] = Number(), ["end_left"] = Number(), ["end_right"] = Number()
+        }),
+        ["editable_parameters"] = Array(Parameters("width")),
+        ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
+        ["expected_spds_token"] = Token()
+    });
+
     internal static JsonObject DimensionChange(JsonObject reference) => Object(new JsonObject
     {
-        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["const"] = "wall" },
-        ["parameter"] = Parameter(), ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
+        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair") },
+        ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "width") },
+        ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
         ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
     });
 }

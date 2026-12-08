@@ -28,9 +28,10 @@ internal static class CadSpdsNative
         cancel();
         using var native = Bind<McEntity>(entity, model, state, id =>
             (McEntity?)id.GetObjectOfType<McAxisEntity>() ?? (McEntity?)id.GetObjectOfType<McSpdsGridRect>() ??
-            (McEntity?)id.GetObjectOfType<McSpdsGridPolar>() ?? id.GetObjectOfType<McPTWall>());
-        return native is McPTWall wall
-            ? CadSpdsDimensions.Read(entity, wall, state, instance, cancel)
+            (McEntity?)id.GetObjectOfType<McSpdsGridPolar>() ?? (McEntity?)id.GetObjectOfType<McPTWall>() ??
+            id.GetObjectOfType<McPTStair>());
+        return native is McPtObject element
+            ? CadSpdsDimensions.Read(entity, element, state, instance, cancel)
             : CadSpdsAxisLabels.Read(entity, native, state, instance, cancel);
     }
 

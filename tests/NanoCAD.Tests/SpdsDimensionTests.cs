@@ -44,5 +44,27 @@ internal static class SpdsDimensionTests
                 throw new Exception("Missing published native wall operation.");
             return Task.CompletedTask;
         });
+
+        await test("SPDS stair dimensions distinguish width from wall thickness and accept zero rise", () =>
+        {
+            ModifyArguments Parse(string parameter, double value) => ModifyValidation.Parse(Wire.Element(new
+            {
+                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
+                expected_revision = "1", units = "Millimeters", target_space = "model",
+                operations = new[] { new { operation = SpdsDimensions.StairOperation, handles = new[] { "12EB" },
+                    expected_spds_token = new string('B', 64), parameter, expected_value = 1200, value } }
+            }));
+            var edit = (SpdsDimensionEdit)Parse("height", 0).Operations.Single();
+            if (edit.OperationName != SpdsDimensions.StairOperation || edit.Parameter != "height" || edit.Value != 0 ||
+                ((SpdsDimensionEdit)Parse("width", 1250).Operations.Single()).Value != 1250)
+                throw new Exception("The stair writer lost the requested dimension.");
+            foreach (var incorrect in new[] { ("thickness", 1250d), ("width", 0d), ("height", -1d) })
+            {
+                try { Parse(incorrect.Item1, incorrect.Item2); }
+                catch (DomainException) { continue; }
+                throw new Exception("An invalid stair operation was accepted.");
+            }
+            return Task.CompletedTask;
+        });
     }
 }
