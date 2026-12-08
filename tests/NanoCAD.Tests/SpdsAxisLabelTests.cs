@@ -1,0 +1,77 @@
+using System.Text.Json;
+using NanoCAD.Contracts;
+using NanoCAD.McpServer;
+
+internal static class SpdsAxisLabelTests
+{
+    internal static async Task Run(Func<string, Func<Task>, Task> test)
+    {
+        var token = new string('A', 64);
+        object Labels(string direction, int axisIndex, int markerIndex, string label = "Б") => new
+        {
+            operation = SpdsAxisLabels.Operation,
+            handles = new[] { "579" },
+            expected_axis_token = token,
+            direction,
+            axis_index = axisIndex,
+            marker_index = markerIndex,
+            expected_label = "А",
+            label
+        };
+        ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
+        {
+            bridge_instance_id = Guid.NewGuid(),
+            document_id = Guid.NewGuid(),
+            operation_id = Guid.NewGuid(),
+            expected_revision = "1",
+            units = "Millimeters",
+            target_space = space,
+            operations
+        }));
+        void Reject(Action action, string? code = null)
+        {
+            try { action(); }
+            catch (DomainException error) when (code == null || error.Error.code == code) { return; }
+            throw new Exception("The invalid SPDS edit was accepted.");
+        }
+
+        await test("SPDS marker editing publishes a focused single-label operation", () =>
+        {
+            var edit = (SpdsAxisLabelEdit)Parse("model", Labels("y", 1, 0)).Operations.Single();
+            if (edit.Handle != "579" || edit.Direction != "y" || edit.AxisIndex != 1 || edit.ExpectedLabel != "А" || edit.Label != "Б")
+                throw new Exception("Axis marker binding did not round-trip.");
+            Reject(() => Parse("model", Labels("standalone", 1, 0)));
+            Reject(() => Parse("model", Labels("x", 0, -1)));
+            Reject(() => Parse("model", Labels("x", 0, 0, "Б\nВ")));
+            Reject(() => Parse("paper", Labels("standalone", 0, 0)), "OUT_OF_SCOPE");
+            Reject(() => Parse("model", Labels("x", 0, 0), Labels("x", 0, 1)), "INVALID_OPERATION_ORDER");
+
+            var inspect = ToolCatalog.Tools.Single(tool => tool.Name == "nanocad.inspect_objects").InputSchema;
+            if (!inspect.GetProperty("properties").GetProperty("sections").GetProperty("items").GetProperty("enum")
+                .EnumerateArray().Any(section => section.GetString() == SpdsAxisLabels.InspectSection))
+                throw new Exception("Missing native SPDS inspection route.");
+            var modify = ToolCatalog.Tools.Single(tool => tool.Name == "nanocad.modify_entities").InputSchema;
+            if (!modify.GetProperty("properties").GetProperty("operations").GetProperty("items").GetProperty("oneOf").EnumerateArray()
+                .Any(branch => branch.GetProperty("properties").GetProperty("operation") is JsonElement operation &&
+                    operation.TryGetProperty("const", out var name) && name.GetString() == SpdsAxisLabels.Operation))
+                throw new Exception("Missing native SPDS edit route.");
+            return Task.CompletedTask;
+        });
+
+        await test("SPDS marker editing preserves geometry and other markers and rejects stale text", () =>
+        {
+            SpdsAxisItem[] before = [new("x", 0, "linear", [5, 0, 5], true, false,
+                [new(0, "А", [0, 0, 0], 5), new(1, "А1", [0, 5, 0], 5)]),
+                new("y", 0, "linear", [2, 0, 1], true, false, [new(0, "1", [1, 0, 0], 5)])];
+            var edit = (SpdsAxisLabelEdit)Parse("model", Labels("x", 0, 0)).Operations[0];
+            var after = SpdsAxisLabels.ExpectedAxes(before, edit);
+            if (after[0].markers[0].label != "Б" || before[0].markers[0].label != "А" ||
+                after[0].markers[1] != before[0].markers[1] || after[0].geometry != before[0].geometry || after[1] != before[1] ||
+                SpdsAxisLabels.Token(before) == SpdsAxisLabels.Token(after))
+                throw new Exception("Unexpected marker or axis geometry change.");
+            Reject(() => SpdsAxisLabels.ExpectedAxes(before, edit with { ExpectedLabel = "Б" }), "PRECONDITION_FAILED");
+            Reject(() => SpdsAxisLabels.ExpectedAxes(before, edit with { MarkerIndex = 5 }), "SPDS_AXIS_MARKER_NOT_FOUND");
+            return Task.CompletedTask;
+        });
+    }
+}

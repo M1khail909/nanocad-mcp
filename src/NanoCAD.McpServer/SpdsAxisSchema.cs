@@ -1,0 +1,75 @@
+using System.Text.Json.Nodes;
+using NanoCAD.Contracts;
+
+namespace NanoCAD.McpServer;
+
+internal static class SpdsAxisSchema
+{
+    private static JsonObject Text() => new() { ["type"] = "string" };
+    private static JsonObject Number() => new() { ["type"] = "number" };
+    private static JsonObject Index() => new() { ["type"] = "integer", ["minimum"] = 0 };
+    private static JsonObject Token() => new() { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{64}$" };
+    private static JsonObject Direction() => new() { ["type"] = "string", ["enum"] = new JsonArray("standalone", "x", "y", "radial", "angular") };
+    private static JsonObject Array(JsonObject items) => new() { ["type"] = "array", ["items"] = items };
+    private static JsonObject Object(JsonObject properties) => new()
+    {
+        ["type"] = "object",
+        ["additionalProperties"] = false,
+        ["properties"] = properties,
+        ["required"] = new JsonArray(properties.Select(pair => (JsonNode?)JsonValue.Create(pair.Key)).ToArray())
+    };
+
+    internal static JsonObject LabelOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 1;
+        handles["maxItems"] = 1;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["type"] = "string", ["const"] = SpdsAxisLabels.Operation },
+            ["handles"] = handles,
+            ["expected_axis_token"] = Token(),
+            ["direction"] = Direction(),
+            ["axis_index"] = Index(),
+            ["marker_index"] = Index(),
+            ["expected_label"] = new JsonObject { ["type"] = "string", ["maxLength"] = 128 },
+            ["label"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = 128 }
+        });
+        operation["description"] = "Change one observed marker label on a native local SPDS axis or rectangular/polar axis grid in Model Space. Read inspect_objects with sections:[\"spds\"]. Copy the current token, direction, axis index, marker index and old label. An individual axis has direction standalone and index 0. Use a single-line literal label. Submit one operation per request. A native failure after mutation may leave a change; inspect again before retrying.";
+        return operation;
+    }
+
+    internal static JsonObject Inventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("axis", "rectangular_axis_grid", "polar_axis_grid") },
+        ["ref"] = reference.DeepClone(),
+        ["expected_axis_token"] = Token(),
+        ["axes"] = Array(Object(new JsonObject
+        {
+            ["direction"] = Direction(),
+            ["index"] = Index(),
+            ["axis_type"] = Text(),
+            ["geometry"] = Array(Number()),
+            ["visible"] = new JsonObject { ["type"] = "boolean" },
+            ["markers_hidden"] = new JsonObject { ["type"] = "boolean" },
+            ["markers"] = Array(Object(new JsonObject
+            {
+                ["index"] = Index(),
+                ["label"] = Text(),
+                ["center_ocs"] = Array(Number()),
+                ["radius"] = Number()
+            }))
+        }))
+    });
+
+    internal static JsonObject Change(JsonObject reference) => Object(new JsonObject
+    {
+        ["ref"] = reference.DeepClone(),
+        ["direction"] = Direction(),
+        ["axis_index"] = Index(),
+        ["marker_index"] = Index(),
+        ["previous_label"] = Text(),
+        ["label"] = Text(),
+        ["expected_axis_token"] = Token()
+    });
+}

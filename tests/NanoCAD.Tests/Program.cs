@@ -759,6 +759,7 @@ await ProjectedViewAssociationReadTests.Run(Test, TestHostMetadata);
 await LibraryBlockDwgTests.Run(Test);
 await LibraryBlockReleaseGuardTests.Run(TestHostMetadata);
 await DynamicBlockPropertiesTests.Run(Test);
+await SpdsAxisLabelTests.Run(Test);
 await DynamicBlockPropertiesOutputSchemaTests.Run(Test);
 await NativeMetadataValuesTests.Run(Test);
 await NativeOwnedDataAssociationTests.Run(Test);
