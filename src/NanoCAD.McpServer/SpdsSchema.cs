@@ -3,7 +3,7 @@ using NanoCAD.Contracts;
 
 namespace NanoCAD.McpServer;
 
-internal static class SpdsAxisSchema
+internal static class SpdsSchema
 {
     private static JsonObject Text() => new() { ["type"] = "string" };
     private static JsonObject Number() => new() { ["type"] = "number" };
@@ -11,6 +11,8 @@ internal static class SpdsAxisSchema
     private static JsonObject Token() => new() { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{64}$" };
     private static JsonObject Direction() => new() { ["type"] = "string", ["enum"] = new JsonArray("standalone", "x", "y", "radial", "angular") };
     private static JsonObject Array(JsonObject items) => new() { ["type"] = "array", ["items"] = items };
+    private static JsonObject Nullable(JsonObject value) => new() { ["anyOf"] = new JsonArray(value, new JsonObject { ["type"] = "null" }) };
+    private static JsonObject Parameter() => new() { ["enum"] = new JsonArray("height", "thickness") };
     private static JsonObject Object(JsonObject properties) => new()
     {
         ["type"] = "object",
@@ -77,5 +79,56 @@ internal static class SpdsAxisSchema
         ["previous_label"] = Text(),
         ["label"] = Text(),
         ["expected_axis_token"] = Token()
+    });
+
+    internal static JsonObject WallOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 1;
+        handles["maxItems"] = 1;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["const"] = SpdsDimensions.WallOperation },
+            ["handles"] = handles,
+            ["expected_spds_token"] = Token(),
+            ["parameter"] = Parameter(),
+            ["expected_value"] = new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = SpdsDimensions.Maximum },
+            ["value"] = new JsonObject { ["type"] = "number", ["exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
+        });
+        operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject
+        {
+            ["type"] = "boolean", ["default"] = false,
+            ["description"] = "Allow the native dimension setter to detach the existing catalog template as part of the edit. Set only when authorized."
+        };
+        operation["description"] = "Edit one native SPDS wall height or thickness in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
+        return operation;
+    }
+
+    internal static JsonObject WallInventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["const"] = "wall" },
+        ["ref"] = reference.DeepClone(),
+        ["height"] = Number(), ["thickness"] = Number(), ["floor"] = Nullable(Text()), ["template_id"] = Nullable(Text()),
+        ["is_arc"] = new JsonObject { ["type"] = "boolean" },
+        ["baseline"] = Array(Number()), ["representation"] = Text(),
+        ["openings"] = Array(Object(new JsonObject
+        {
+            ["handle"] = Text(), ["bottom"] = Nullable(Number()), ["height"] = Nullable(Number()),
+            ["placement"] = Nullable(Array(Number()))
+        })),
+        ["materials"] = Array(Object(new JsonObject
+        {
+            ["name"] = Nullable(Text()), ["width"] = Number(), ["priority"] = Number(), ["color"] = Number()
+        })),
+        ["editable_parameters"] = Array(Parameter()),
+        ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
+        ["minimum_height"] = Nullable(Number()), ["expected_spds_token"] = Token()
+    });
+
+    internal static JsonObject DimensionChange(JsonObject reference) => Object(new JsonObject
+    {
+        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["const"] = "wall" },
+        ["parameter"] = Parameter(), ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
+        ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
     });
 }

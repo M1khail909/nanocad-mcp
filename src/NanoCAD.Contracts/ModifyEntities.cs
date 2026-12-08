@@ -90,6 +90,8 @@ public sealed record ModifiedEntities(string operation_id, string status, bool r
     public DynamicBlockPropertyChange[]? dynamic_block_changes { get; init; }
     public SpdsAxisLabelChange? spds_axis_label_change { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SpdsDimensionChange? spds_dimension_change { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TableCellChange[]? table_cell_changes { get; init; }
 }
 
@@ -182,6 +184,7 @@ public static partial class ModifyValidation
             {
                 case "set_dynamic_block_property": edits.Add(DynamicBlockPropertiesValidation.Parse(item, path)); break;
                 case SpdsAxisLabels.Operation: edits.Add(SpdsAxisLabels.Parse(item, path, ids)); break;
+                case SpdsDimensions.WallOperation: edits.Add(SpdsDimensions.Parse(item, path, ids, kind)); break;
                 case "set_point_position": edits.Add(ParsePointPosition408(item, path, ids)); break;
                 case "set_legacy_polyline": edits.Add(ParseLegacyPolyline408(item, path, ids)); break;
                 case "copy_transform_2d": edits.Add(ParseCopyTransform407(item, path, ids)); break;
@@ -435,8 +438,8 @@ public static partial class ModifyValidation
         if (edits.Any(edit => edit is DrawingProfileEdit) && edits.Count != 1) throw Invalid("$.operations", "A drawing profile/constraint operation must be the only operation in the request.");
         if (edits.Any(edit => edit is ModelUserVariableEdit) && edits.Count != 1) throw Invalid("$.operations", "Creating a document variable must be the only operation.");
         if (edits.Any(edit => edit is ModelParameterNameEdit) && edits.Count != 1) throw Invalid("$.operations", "Parameter naming must be the only operation in the request.");
-        if (edits.Any(edit => edit is SpdsAxisLabelEdit) && edits.Count != 1)
-            throw Invalid("$.operations", "Edit one native SPDS marker per request and inspect the next token after commit.", "INVALID_OPERATION_ORDER");
+        if (edits.Any(edit => edit is SpdsAxisLabelEdit or SpdsDimensionEdit) && edits.Count != 1)
+            throw Invalid("$.operations", "Edit one native SPDS value per request and inspect the next token after commit.", "INVALID_OPERATION_ORDER");
         if (edits.Any(e => e is SolidFaceEditSpec) && edits.Count != 1) throw Invalid("$.operations", "Face edits require a fresh topology snapshot between operations.");
         foreach (var machining in edits.Where(edit => edit is SolidFinishingEditSpec or SolidOffsetEdit353 or SolidDrillEditSpec))
             if (edits.Any(other => !ReferenceEquals(other, machining) && other.Handles.Contains(machining.Handles[0])))

@@ -127,7 +127,8 @@ internal static class OutputSchemas
             ("erased", Array(Ref("ref"))), ("created", Array(Ref("ref"))),
             ("copies", Array(Object(("operation_index", Integer()), ("source", Ref("ref")), ("created", Ref("ref"))))), ("undo_history", Text()));
         data["properties"]!["dynamic_block_changes"] = Array(DynamicBlockPropertiesSchema.Change(Ref("ref")));
-        data["properties"]!["spds_axis_label_change"] = SpdsAxisSchema.Change(Ref("ref"));
+        data["properties"]!["spds_axis_label_change"] = SpdsSchema.Change(Ref("ref"));
+        data["properties"]!["spds_dimension_change"] = SpdsSchema.DimensionChange(Ref("ref"));
         data["properties"]!["solid_separation_results"] = Array(Object(("operation_index", Integer()), ("source", Ref("ref")), ("parts", Array(Ref("ref")))));
         data["properties"]!["repetition_results"] = Array(CopyTransforms2dSchema407.Result(Ref("ref")));
         data["properties"]!["solid_slice_results"] = Array(Object(("operation_index", Integer()), ("source", Ref("ref")), ("positive", Ref("ref")), ("negative", Ref("ref"))));

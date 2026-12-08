@@ -344,7 +344,7 @@ internal sealed class CadReader
                     if (dependencies != null)
                         detail.Add("drawing_dependencies", dependencies.Read(entity));
                     if (args.DetailSections.Contains(SpdsAxisLabels.InspectSection, StringComparer.Ordinal))
-                        detail.Add("spds", CadSpdsAxisLabels.Read(entity, modelId, state, _instance, cancellationToken.ThrowIfCancellationRequested));
+                        detail.Add("spds", CadSpdsNative.Read(entity, modelId, state, _instance, cancellationToken.ThrowIfCancellationRequested));
                     if (needsGeometry) CadDynamicBlockObservation.Compact(detail, entity, transaction, _instance, state.Id, cancellationToken.ThrowIfCancellationRequested);
                     items.Add(new { handle, success = true, entity = detail, error = (DomainError?)null });
                 }

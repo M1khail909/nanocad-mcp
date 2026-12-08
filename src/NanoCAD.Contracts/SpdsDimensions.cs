@@ -1,0 +1,48 @@
+using System.Text.Json;
+
+namespace NanoCAD.Contracts;
+
+public sealed record SpdsDimensionEdit(string OperationName, string Handle, string ExpectedSpdsToken,
+    string Parameter, double ExpectedValue, double Value, bool AllowTemplateDetach = false) : EditSpec(OperationName, [Handle]);
+
+public sealed record SpdsDimensionChange(EntityRef @ref, string kind, string parameter, double previous_value,
+    double value, string expected_spds_token, string? previous_template_id, string? template_id);
+
+public static class SpdsDimensions
+{
+    public const string WallOperation = "set_spds_wall_dimensions";
+    public const double Maximum = 1e9;
+
+    internal static SpdsDimensionEdit Parse(JsonElement input, string path, string[] handles, string operation)
+    {
+        string[] fields = ["operation", "handles", "expected_spds_token", "parameter", "expected_value", "value", "allow_template_detach"];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in input.EnumerateObject())
+            if (!seen.Add(field.Name) || !fields.Contains(field.Name, StringComparer.Ordinal))
+                throw InputError.Create(path + "." + field.Name, "Unknown or duplicate field.");
+        if (handles.Length != 1) throw InputError.Create(path + ".handles", "Select one native SPDS object.");
+
+        string? ReadText(string name) => input.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+        double ReadNumber(string name, bool expected)
+        {
+            if (input.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out double value) &&
+                double.IsFinite(value) && (expected ? value >= 0 : value > 0) && value <= Maximum) return value;
+            throw InputError.Create(path + "." + name, "Expected a bounded finite dimension in millimeters.");
+        }
+
+        string? token = ReadText("expected_spds_token");
+        if (token is not { Length: 64 } || !token.All(Uri.IsHexDigit))
+            throw InputError.Create(path + ".expected_spds_token", "Use the current SHA-256 token from the SPDS inspection.");
+        string? parameter = ReadText("parameter");
+        if (parameter is not ("height" or "thickness"))
+            throw InputError.Create(path + ".parameter", "Use a dimension listed in editable_parameters for this native object.");
+        bool detach = false;
+        if (input.TryGetProperty("allow_template_detach", out var allow))
+        {
+            if (allow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw InputError.Create(path + ".allow_template_detach", "Expected a boolean.");
+            detach = allow.GetBoolean();
+        }
+        return new(operation, handles[0], token.ToUpperInvariant(), parameter, ReadNumber("expected_value", true), ReadNumber("value", false), detach);
+    }
+}

@@ -19,45 +19,16 @@ internal static class CadSpdsAxisLabels
     internal static void Preflight(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel) =>
         Prepare(args, state, tr, cancel);
 
-    private static void RequireRuntime()
+    internal static object Read(Db.Entity entity, McEntity native, DocumentState state, string instance, Action cancel)
     {
-        if (!AppDomain.CurrentDomain.GetAssemblies().Any(assembly => assembly.GetName().Name == "mapimgd"))
-            throw new DomainException("SPDS_RUNTIME_UNAVAILABLE", "The active host has not loaded the native MultiCAD runtime.");
-    }
-
-    internal static object Read(Db.Entity entity, Db.ObjectId model, DocumentState state, string instance, Action cancel)
-    {
-        RequireRuntime();
-        var source = Observe(entity, model, state, instance, cancel);
+        var source = Observe(entity, native, state, instance, cancel);
         return new { source.kind, source.@ref, source.axes, expected_axis_token = SpdsAxisLabels.Token(source) };
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static McEntity Bind(Db.Entity entity, Db.ObjectId model, DocumentState state)
-    {
-        var drawing = McDocument.ActiveDocument?.TopDoc;
-        if (drawing == null || drawing.ModelSpaceId.ToOldIdPtr() != model.OldIdPtr || entity.OwnerId != model ||
-            entity.Database?.UnmanagedObject != state.Document.Database.UnmanagedObject)
-            throw new DomainException("OUT_OF_SCOPE", "Select a top-level native SPDS object in this drawing's Model Space.");
-        var id = McObjectId.FromOldIdPtr(entity.ObjectId.OldIdPtr);
-        if (id.IsNull || id.ToOldIdPtr() != entity.ObjectId.OldIdPtr)
-            throw new DomainException("SPDS_OBJECT_UNAVAILABLE", "The selected DWG handle has no verified live MultiCAD identity.");
-        McEntity? native = (McEntity?)id.GetObjectOfType<McAxisEntity>() ??
-            (McEntity?)id.GetObjectOfType<McSpdsGridRect>() ?? id.GetObjectOfType<McSpdsGridPolar>();
-        if (native == null)
-            throw new DomainException("UNSUPPORTED_SPDS_OBJECT", "This operation supports native standalone SPDS axes and rectangular or polar axis grids.");
-        var db = native.DbEntity;
-        using var owner = db.Document;
-        using var ownerDrawing = owner?.TopDoc;
-        bool objectMatches = native.ID == id && native.ID.ToOldIdPtr() == entity.ObjectId.OldIdPtr;
-        bool ownerMatches = owner != null && db.DocumentID == owner.ID && owner.ID == id.IdHostDoc &&
-            owner.ID.ToOldIdPtr() == model.OldIdPtr;
-        bool drawingMatches = ownerDrawing?.ID == drawing.ID && id.IdHostTopDoc == drawing.ID;
-        if (!objectMatches || !ownerMatches || !drawingMatches)
-            throw new DomainException("OBJECT_IDENTITY_MISMATCH", "The native axis, Model Space owner or top drawing identity differs from the selected DWG entity.",
-                false, new { object_matches = objectMatches, owner_matches = ownerMatches, drawing_matches = drawingMatches });
-        return native;
-    }
+    private static McEntity Bind(Db.Entity entity, Db.ObjectId model, DocumentState state) =>
+        CadSpdsNative.Bind<McEntity>(entity, model, state, id => (McEntity?)id.GetObjectOfType<McAxisEntity>() ??
+            (McEntity?)id.GetObjectOfType<McSpdsGridRect>() ?? id.GetObjectOfType<McSpdsGridPolar>());
 
     private static double[] Coordinates(Point point) => [point.X, point.Y, point.Z];
 
@@ -113,10 +84,9 @@ internal static class CadSpdsAxisLabels
         return new(direction, index, axis.TypeAxis.ToString(), geometry, methods.Visible, markers.isHideMarker(), rows, namingMode);
     }
 
-    private static Snapshot Observe(Db.Entity entity, Db.ObjectId model, DocumentState state, string instance, Action cancel)
+    private static Snapshot Observe(Db.Entity entity, McEntity native, DocumentState state, string instance, Action cancel)
     {
         cancel();
-        var native = Bind(entity, model, state);
         var db = native.DbEntity;
         var axes = new List<SpdsAxisItem>();
         var budget = new ModelInventoryBudget(cancel);
@@ -155,11 +125,10 @@ internal static class CadSpdsAxisLabels
                 }
             }
         }
-        using var reactors = entity.GetPersistentReactorIds();
         var snapshot = new Snapshot(kind, new EntityRef(instance, state.Id, entity.Handle.ToString()), native.ID.ToString(),
             db.DocumentID.ToString(), entity.OwnerId.Handle.ToString(), entity.LayerId.Handle.ToString(), db.ParentId.ToString(),
             db.ChildrenIds.Select(id => id.ToString()).OrderBy(id => id, StringComparer.Ordinal).ToArray(),
-            reactors.Cast<Db.ObjectId>().Select(id => id.Handle.ToString()).OrderBy(id => id, StringComparer.Ordinal).ToArray(), origin, axes.ToArray());
+            CadSpdsNative.ReactorHandles(entity), origin, axes.ToArray());
         SerializedCapacity357.Check(snapshot, Wire.PayloadBudget - 16384, cancel);
         return snapshot;
     }
@@ -167,21 +136,15 @@ internal static class CadSpdsAxisLabels
     private static (Db.ObjectId Id, Db.ObjectId Model, Snapshot Before, Snapshot Expected) Prepare(ModifyArguments args,
         DocumentState state, Db.Transaction tr, Action cancel)
     {
-        RequireRuntime();
+        CadSpdsNative.RequireRuntime();
         cancel();
         var edit = (SpdsAxisLabelEdit)args.Operations[0];
-        var database = state.Document.Database;
-        var model = CadWriteSpace.Resolve(database, tr, "model");
-        var id = CadStructureWriter.Find(database, edit.Handle);
-        if (tr.GetObject(id, Db.OpenMode.ForRead) is not Db.Entity entity || entity.OwnerId != model)
-            throw new DomainException("OUT_OF_SCOPE", "Select a top-level SPDS axis or grid in active Model Space.");
-        var layer = (Db.LayerTableRecord)tr.GetObject(entity.LayerId, Db.OpenMode.ForRead);
-        if (layer.IsLocked || layer.IsOff || layer.IsFrozen || layer.IsDependent)
-            throw new DomainException("LAYER_UNAVAILABLE", "The selected SPDS object's layer must be visible, unlocked and local.");
-        var before = Observe(entity, model, state, args.BridgeId, cancel);
+        var (entity, model) = CadSpdsNative.EditableEntity(tr, state, edit.Handle);
+        using var native = Bind(entity, model, state);
+        var before = Observe(entity, native, state, args.BridgeId, cancel);
         if (SpdsAxisLabels.Token(before) != edit.ExpectedAxisToken)
             throw new DomainException("PRECONDITION_FAILED", "The selected native axis or grid changed. Inspect it again.");
-        return (id, model, before, before with { axes = SpdsAxisLabels.ExpectedAxes(before.axes, edit) });
+        return (entity.ObjectId, model, before, before with { axes = SpdsAxisLabels.ExpectedAxes(before.axes, edit) });
     }
 
     internal static Result Execute(ModifyArguments args, DocumentState state, WriteJob job, ReadContext context)
@@ -202,7 +165,7 @@ internal static class CadSpdsAxisLabels
                 {
                     using var read = transactions.StartTransaction();
                     var entity = (Db.Entity)read.GetObject(prepared.Id, Db.OpenMode.ForRead);
-                    var native = Bind(entity, prepared.Model, state);
+                    using var native = Bind(entity, prepared.Model, state);
                     job.CheckCancellation();
                     started = true;
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
@@ -234,7 +197,11 @@ internal static class CadSpdsAxisLabels
 
             Snapshot after;
             using (var read = transactions.StartTransaction())
-                after = Observe((Db.Entity)read.GetObject(prepared.Id, Db.OpenMode.ForRead), prepared.Model, state, args.BridgeId, job.CheckCancellation);
+            {
+                var entity = (Db.Entity)read.GetObject(prepared.Id, Db.OpenMode.ForRead);
+                using var native = Bind(entity, prepared.Model, state);
+                after = Observe(entity, native, state, args.BridgeId, job.CheckCancellation);
+            }
             var token = SpdsAxisLabels.Token(after);
             if (token != SpdsAxisLabels.Token(prepared.Expected))
                 throw new DomainException("SPDS_LABEL_READBACK_MISMATCH", "Native readback did not confirm the requested label and retained axis data.");

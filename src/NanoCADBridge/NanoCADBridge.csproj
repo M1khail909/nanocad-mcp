@@ -12,6 +12,7 @@
     <Reference Include="hostdbmgd" HintPath="$(NanoCadManagedDir)\hostdbmgd.dll" Private="false" />
     <Reference Include="hostPointCloudsMgd" HintPath="$(NanoCadManagedDir)\hostPointCloudsMgd.dll" Private="false" />
     <Reference Include="mapimgd" HintPath="$(NanoCadManagedDir)\..\bin_nPlat\mapimgd.dll" Private="false" />
+    <Reference Include="imapimgd" HintPath="$(NanoCadManagedDir)\..\bin_nPlat\imapimgd.dll" Private="false" />
     <Reference Include="MapiBaseTypes" HintPath="$(NanoCadManagedDir)\..\bin_nPlat\MapiBaseTypes.dll" Private="false" />
     <Reference Include="MapiBaseTypes2" HintPath="$(NanoCadManagedDir)\..\bin_nPlat\MapiBaseTypes2.dll" Private="false" />
     <Reference Include="mapinet" HintPath="$(NanoCadManagedDir)\..\bin_nPlat\mapinet.dll" Private="false" />
