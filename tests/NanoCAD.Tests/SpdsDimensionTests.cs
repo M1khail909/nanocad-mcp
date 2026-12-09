@@ -6,6 +6,36 @@ internal static class SpdsDimensionTests
 {
     internal static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("SPDS opening properties use exact native value types and Model Space", () =>
+        {
+            object Item(string parameter, object previous, object value) => new
+            {
+                operation = SpdsOpeningProperties.Operation, handles = new[] { "40FF" },
+                expected_spds_token = new string('C', 64), parameter, expected_value = previous, value
+            };
+            ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
+            {
+                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
+                expected_revision = "1", units = "Millimeters", target_space = space, operations
+            }));
+            void Reject(string space, params object[] operations)
+            {
+                try { Parse(space, operations); }
+                catch (DomainException) { return; }
+                throw new Exception("The invalid opening property edit was accepted.");
+            }
+            if (((SpdsOpeningPropertyEdit)Parse("model", Item("mirror_y", false, true)).Operations.Single()).Value is not true ||
+                ((SpdsOpeningPropertyEdit)Parse("model", Item("representation", "Full", "Simple")).Operations.Single()).Value is not "Simple" ||
+                ((SpdsOpeningPropertyEdit)Parse("model", Item("panel_position", 25, -25)).Operations.Single()).Value is not -25d)
+                throw new Exception("The exact opening property values did not round-trip.");
+            Reject("model", Item("mirror_x", false, "true"));
+            Reject("model", Item("panel_position", 0, "25"));
+            Reject("model", Item("representation", "Full", "full"));
+            Reject("model", Item("mirror_x", false, true), Item("mirror_y", false, true));
+            Reject("paper", Item("mirror_y", false, true));
+            return Task.CompletedTask;
+        });
+
         await test("SPDS wall dimensions require one current dimensional edit in Model Space", () =>
         {
             var token = new string('A', 64);

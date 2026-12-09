@@ -255,6 +255,7 @@ internal static class ModifySchema
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.WallOperation));
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.StairOperation));
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.OpeningOperation));
+        operations.Add(SpdsSchema.OpeningPropertyOperation());
         operations.Add(SpdsSchema.FormatOperation());
         operations.Add(HatchPropertiesSchema.Edit());
         foreach (var fill in HatchFillSchema377.Operations()) operations.Add(fill!.DeepClone());

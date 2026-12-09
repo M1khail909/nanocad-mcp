@@ -26,7 +26,7 @@ internal static partial class CadSpdsDimensions
         double first_step_offset, double last_step_offset, StairEdges edge_widths, double height, double width) : ElementState(kind, @ref, template_id);
     private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before);
 
-    internal static bool Handles(ModifyArguments args) => args.Operations is [SpdsDimensionEdit];
+    internal static bool Handles(ModifyArguments args) => args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit];
 
     private static double[] Coordinates(Point point) => [point.X, point.Y, point.Z];
 
@@ -194,8 +194,8 @@ internal static partial class CadSpdsDimensions
         };
     }
 
-    private static McPtObject Bind(Db.Entity entity, Db.ObjectId model, DocumentState state, SpdsDimensionEdit edit) =>
-        CadSpdsNative.Bind<McPtObject>(entity, model, state, id => edit.OperationName switch
+    private static McPtObject Bind(Db.Entity entity, Db.ObjectId model, DocumentState state, EditSpec edit) =>
+        CadSpdsNative.Bind<McPtObject>(entity, model, state, id => edit.Operation switch
         {
             SpdsDimensions.WallOperation => id.GetObjectOfType<McPTWall>(),
             SpdsDimensions.StairOperation => id.GetObjectOfType<McPTStair>(),
@@ -231,10 +231,16 @@ internal static partial class CadSpdsDimensions
     private static Prepared Prepare(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel)
     {
         cancel();
-        var edit = (SpdsDimensionEdit)args.Operations[0];
-        var (entity, model) = CadSpdsNative.EditableEntity(tr, state, edit.Handle);
-        using var native = Bind(entity, model, state, edit);
+        var operation = args.Operations[0];
+        var (entity, model) = CadSpdsNative.EditableEntity(tr, state, operation.Handles[0]);
+        using var native = Bind(entity, model, state, operation);
         var before = Observe(entity, native, state, tr, args.BridgeId, cancel);
+        if (operation is SpdsOpeningPropertyEdit property)
+        {
+            PrepareOpeningProperty((OpeningState)before, property);
+            return new(entity.ObjectId, model, before);
+        }
+        var edit = (SpdsDimensionEdit)operation;
         double current = Value(before, edit.Parameter);
         if (SpdsAxisLabels.Token(before) != edit.ExpectedSpdsToken || current != edit.ExpectedValue)
             throw new DomainException("PRECONDITION_FAILED", "The selected SPDS dimension or its observed dependencies changed. Inspect it again.");
@@ -329,7 +335,11 @@ internal static partial class CadSpdsDimensions
     internal static Result Execute(ModifyArguments args, DocumentState state, WriteJob job, ReadContext context)
     {
         bool started = false;
-        var edit = (SpdsDimensionEdit)args.Operations[0];
+        var operation = args.Operations[0];
+        var dimension = operation as SpdsDimensionEdit;
+        var openingProperty = operation as SpdsOpeningPropertyEdit;
+        bool changed = openingProperty != null ? !Equals(openingProperty.Value, openingProperty.ExpectedValue) :
+            dimension!.Value != dimension.ExpectedValue;
         Result Fail(Exception error)
         {
             if (job.CommittedResult is { } committed) return committed;
@@ -337,7 +347,7 @@ internal static partial class CadSpdsDimensions
             string cause = domain?.code ?? (error is OperationCanceledException ? "CANCELLED" : "SPDS_DIMENSION_UPDATE_FAILED");
             return job.Error(started ? "WRITE_OUTCOME_UNKNOWN" : cause,
                 started ? "Inspect the current native object before any further edit." : error.Message,
-                started ? "unknown" : "not_started", context, new { cause, handle = edit.Handle, details = domain?.details }) with
+                started ? "unknown" : "not_started", context, new { cause, handle = operation.Handles[0], details = domain?.details }) with
                 { warnings = started ? [WriteRecovery.Warning] : [] };
         }
 
@@ -347,7 +357,6 @@ internal static partial class CadSpdsDimensions
             var transactions = state.Document.Database.TransactionManager;
             Prepared prepared;
             using (var tr = transactions.StartTransaction()) prepared = Prepare(args, state, tr, job.CheckCancellation);
-            bool changed = edit.Value != edit.ExpectedValue;
             if (changed)
             {
                 using var undo = new McUndoPoint(false);
@@ -356,11 +365,12 @@ internal static partial class CadSpdsDimensions
                 {
                     using var tr = transactions.StartTransaction();
                     var entity = (Db.Entity)tr.GetObject(prepared.Id, Db.OpenMode.ForRead);
-                    using var native = Bind(entity, prepared.Model, state, edit);
+                    using var native = Bind(entity, prepared.Model, state, operation);
                     job.CheckCancellation();
                     started = true;
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
-                    SetNative(native, edit);
+                    if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty);
+                    else SetNative(native, dimension!);
                     if (!native.DbEntity.Update())
                         throw new DomainException("SPDS_DIMENSION_UPDATE_FAILED", "The native SPDS object did not confirm regeneration.");
                     tr.Commit();
@@ -373,9 +383,20 @@ internal static partial class CadSpdsDimensions
             {
                 using var tr = transactions.StartTransaction();
                 var entity = (Db.Entity)tr.GetObject(prepared.Id, Db.OpenMode.ForRead);
-                using var native = Bind(entity, prepared.Model, state, edit);
+                using var native = Bind(entity, prepared.Model, state, operation);
                 var after = Observe(entity, native, state, tr, args.BridgeId, job.CheckCancellation);
                 var before = prepared.Before;
+                var modification = new ModifiedEntities(args.OperationId, "committed", false,
+                    changed ? [after.@ref] : [], [], [], [], "not_guaranteed");
+                if (openingProperty != null)
+                {
+                    var change = VerifyOpeningProperty((OpeningState)before, (OpeningState)after, openingProperty, changed);
+                    var propertyResult = Result.Ok(job.OriginalRequestId, modification with { spds_opening_property_change = change },
+                        context, WriteRecovery.Warning);
+                    job.RecordCommit(propertyResult);
+                    return propertyResult;
+                }
+                var edit = dimension!;
                 double actual = Value(after, edit.Parameter);
                 var expected = Expected(before, after, edit.Parameter, actual, changed, edit.AllowTemplateDetach);
                 var token = SpdsAxisLabels.Token(after);
@@ -391,8 +412,7 @@ internal static partial class CadSpdsDimensions
                             previous_template_id = TemplateId(before.template_id), template_id = TemplateId(after.template_id) });
                 }
 
-                var result = Result.Ok(job.OriginalRequestId, new ModifiedEntities(args.OperationId, "committed", false,
-                    changed ? [after.@ref] : [], [], [], [], "not_guaranteed")
+                var result = Result.Ok(job.OriginalRequestId, modification with
                 {
                     spds_dimension_change = new(after.@ref, after.kind, edit.Parameter, edit.ExpectedValue, actual, token,
                         TemplateId(before.template_id), TemplateId(after.template_id))

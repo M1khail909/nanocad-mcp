@@ -54,9 +54,14 @@ internal static partial class CadSpdsDimensions
     private static string? OpeningBlockReason(OpeningState opening, string parameter)
     {
         if (parameter == "sill_height" && opening.kind != "window") return "SPDS_WINDOW_REQUIRED";
+        if (parameter == "panel_position" && opening.kind != "window") return "SPDS_WINDOW_REQUIRED";
         if (opening.wall_handle != null && opening.wall == null) return "SPDS_OPENING_WALL_UNVERIFIED";
         if (opening.wall != null && (!opening.wall_layer_writable || opening.wall.is_arc ||
             opening.wall.openings.Any(item => !item.height.HasValue))) return "SPDS_OPENING_WALL_SCOPE";
+        if (parameter == "panel_position" && (opening.wall == null || opening.length <= 0))
+            return "SPDS_WINDOW_PANEL_WALL_REQUIRED";
+        if (parameter == "representation" && opening.representation is not ("Full" or "Simple"))
+            return "SPDS_OPENING_REPRESENTATION_SCOPE";
         return null;
     }
 
@@ -80,7 +85,9 @@ internal static partial class CadSpdsDimensions
 
     private static object ReadOpening(OpeningState opening, Db.Entity entity, Action cancel)
     {
-        var parameters = opening.kind == "window" ? new[] { "width", "height", "sill_height" } : new[] { "width", "height" };
+        string[] parameters = opening.kind == "window"
+            ? ["width", "height", "sill_height", "mirror_x", "mirror_y", "representation", "panel_position"]
+            : ["width", "height", "mirror_x", "mirror_y", "representation"];
         var bounds = CadTargetedRead407.ReadBounds(entity, cancel);
         return new
         {
@@ -96,6 +103,63 @@ internal static partial class CadSpdsDimensions
                 .ToDictionary(parameter => parameter, parameter => OpeningBlockReason(opening, parameter)),
             expected_spds_token = SpdsAxisLabels.Token(opening)
         };
+    }
+
+    private static object? OpeningProperty(OpeningState state, string parameter) => parameter switch
+    {
+        "mirror_x" => state.mirror_x,
+        "mirror_y" => state.mirror_y,
+        "representation" => state.representation,
+        "panel_position" => state.panel_position,
+        _ => throw new InvalidOperationException("Unsupported native opening property.")
+    };
+
+    private static void PrepareOpeningProperty(OpeningState before, SpdsOpeningPropertyEdit edit)
+    {
+        if (OpeningBlockReason(before, edit.Parameter) is { } blocked)
+            throw new DomainException(blocked, "The selected opening property cannot be edited within the verified native scope.");
+        if (SpdsAxisLabels.Token(before) != edit.ExpectedSpdsToken || !Equals(OpeningProperty(before, edit.Parameter), edit.ExpectedValue))
+            throw new DomainException("PRECONDITION_FAILED", "The selected SPDS opening or its observed dependencies changed. Inspect it again.");
+        if (edit.Parameter == "panel_position" && Math.Abs((double)edit.Value) > before.length / 2)
+            throw new DomainException("SPDS_WINDOW_PANEL_RANGE", "The requested frame offset exceeds half the depth of the opening.",
+                false, new { maximum_absolute_offset = before.length / 2 });
+    }
+
+    private static void SetOpeningProperty(McPTWallObjectBase native, SpdsOpeningPropertyEdit edit)
+    {
+        switch (edit.Parameter)
+        {
+            case "mirror_x": native.IsMirrorX = (bool)edit.Value; break;
+            case "mirror_y": native.IsMirrorY = (bool)edit.Value; break;
+            case "representation":
+                native.Representation = (string)edit.Value == "Full" ? WallObjectRepresentation.Full : WallObjectRepresentation.Simple;
+                break;
+            case "panel_position": ((McPTWindow)native).PanelDisposition = (double)edit.Value; break;
+            default: throw new InvalidOperationException("Unsupported native opening property.");
+        }
+    }
+
+    private static SpdsOpeningPropertyChange VerifyOpeningProperty(OpeningState before, OpeningState after,
+        SpdsOpeningPropertyEdit edit, bool changed)
+    {
+        var expected = !changed ? before : edit.Parameter switch
+        {
+            "mirror_x" => before with { mirror_x = (bool)edit.Value, mirror = after.mirror },
+            "mirror_y" => before with { mirror_y = (bool)edit.Value, mirror = after.mirror },
+            "representation" => before with { representation = (string)edit.Value },
+            "panel_position" => before with { panel_position = (double)edit.Value },
+            _ => throw new InvalidOperationException("Unsupported native opening property.")
+        };
+        string token = SpdsAxisLabels.Token(after);
+        if (token != SpdsAxisLabels.Token(expected))
+        {
+            var observed = Wire.Element(after);
+            var changedFields = Wire.Element(expected).EnumerateObject().Where(field =>
+                field.Value.GetRawText() != observed.GetProperty(field.Name).GetRawText()).Select(field => field.Name).ToArray();
+            throw new DomainException("SPDS_OPENING_PROPERTY_READBACK_MISMATCH",
+                "The requested native property and retained opening data could not be verified.", false, new { changed_fields = changedFields });
+        }
+        return new(after.@ref, after.kind, edit.Parameter, edit.ExpectedValue, OpeningProperty(after, edit.Parameter)!, token);
     }
 
     private static OpeningState ExpectedOpening(OpeningState before, string parameter, double actual)

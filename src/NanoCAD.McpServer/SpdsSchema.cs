@@ -184,6 +184,48 @@ internal static class SpdsSchema
 
     private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "sill_height") };
 
+    private static JsonObject OpeningPropertyParameters() =>
+        new() { ["enum"] = new JsonArray("mirror_x", "mirror_y", "representation", "panel_position") };
+
+    private static JsonObject OpeningPropertyValue() => new()
+    {
+        ["anyOf"] = new JsonArray(new JsonObject { ["type"] = "boolean" },
+            new JsonObject { ["enum"] = new JsonArray("Full", "Simple") },
+            new JsonObject { ["type"] = "number", ["minimum"] = -SpdsDimensions.Maximum, ["maximum"] = SpdsDimensions.Maximum })
+    };
+
+    internal static JsonObject OpeningPropertyOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 1;
+        handles["maxItems"] = 1;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["const"] = SpdsOpeningProperties.Operation }, ["handles"] = handles,
+            ["expected_spds_token"] = Token(), ["parameter"] = OpeningPropertyParameters(),
+            ["expected_value"] = OpeningPropertyValue(), ["value"] = OpeningPropertyValue()
+        });
+        operation["description"] = "Set one native SPDS door or window property. mirror_x and mirror_y are booleans. representation is Full or Simple. panel_position is a signed frame offset in millimeters for an attached window. Read current values and editable_parameters from inspect_objects with sections:[\"spds\"]. Preserve the catalog template and wall link. Preview with validate_only.";
+        operation["allOf"] = new JsonArray(
+            OpeningValueRule(new JsonArray("mirror_x", "mirror_y"), new JsonObject { ["type"] = "boolean" }),
+            OpeningValueRule(new JsonArray("representation"), new JsonObject { ["enum"] = new JsonArray("Full", "Simple") }),
+            OpeningValueRule(new JsonArray("panel_position"), Number()));
+        return operation;
+    }
+
+    private static JsonObject OpeningValueRule(JsonArray parameters, JsonObject value) => new()
+    {
+        ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = parameters } } },
+        ["then"] = new JsonObject { ["properties"] = new JsonObject { ["expected_value"] = value.DeepClone(), ["value"] = value } }
+    };
+
+    internal static JsonObject OpeningPropertyChange(JsonObject reference) => Object(new JsonObject
+    {
+        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") },
+        ["parameter"] = OpeningPropertyParameters(), ["previous_value"] = OpeningPropertyValue(), ["value"] = OpeningPropertyValue(),
+        ["expected_spds_token"] = Token()
+    });
+
     internal static JsonObject OpeningInventory(JsonObject reference) => Object(new JsonObject
     {
         ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") }, ["ref"] = reference.DeepClone(),
@@ -194,7 +236,8 @@ internal static class SpdsSchema
         ["representation"] = Text(), ["panel_position"] = Nullable(Number()),
         ["bounds_wcs"] = Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) })),
         ["wall_link"] = new JsonObject { ["enum"] = new JsonArray("verified", "unverified", "detached") },
-        ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(OpeningParameters()),
+        ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(
+            new JsonObject { ["anyOf"] = new JsonArray(OpeningParameters(), OpeningPropertyParameters()) }),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
         ["expected_spds_token"] = Token()
     });
