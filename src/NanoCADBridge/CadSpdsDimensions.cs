@@ -145,7 +145,7 @@ internal static partial class CadSpdsDimensions
     {
         WallState wall => ReadWall(wall),
         StairState stair => ReadStair(stair),
-        OpeningState opening => ReadOpening(opening),
+        OpeningState opening => ReadOpening(opening, entity, cancel),
         _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
     };
 
@@ -191,7 +191,12 @@ internal static partial class CadSpdsDimensions
     {
         WallState wall => parameter == "height" ? wall.height : wall.thickness,
         StairState stair => parameter == "height" ? stair.height : stair.width,
-        OpeningState opening => parameter == "height" ? opening.height : opening.sill_height,
+        OpeningState opening => parameter switch
+        {
+            "height" => opening.height,
+            "width" => opening.width,
+            _ => opening.sill_height
+        },
         _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
     };
 
@@ -253,6 +258,7 @@ internal static partial class CadSpdsDimensions
         {
             var opening = (McPTWallObjectBase)native;
             if (edit.Parameter == "height") opening.Height = edit.Value;
+            else if (edit.Parameter == "width") opening.Width = edit.Value;
             else opening.Bottom = edit.Value;
         }
     }

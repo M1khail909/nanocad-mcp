@@ -42,7 +42,7 @@ public static class SpdsDimensions
             StairOperation => "width",
             _ => "sill_height"
         };
-        if (parameter != "height" && parameter != secondaryParameter)
+        if (parameter != "height" && parameter != secondaryParameter && !(operation == OpeningOperation && parameter == "width"))
             throw InputError.Create(path + ".parameter", "Use a dimension listed in editable_parameters for this native object.");
         bool detach = false;
         if (input.TryGetProperty("allow_template_detach", out var allow))

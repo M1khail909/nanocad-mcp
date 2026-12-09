@@ -94,7 +94,7 @@ internal static class SpdsSchema
             ["operation"] = new JsonObject { ["const"] = operationName },
             ["handles"] = handles,
             ["expected_spds_token"] = Token(),
-            ["parameter"] = Parameters(secondary),
+            ["parameter"] = opening ? OpeningParameters() : Parameters(secondary),
             ["expected_value"] = new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = SpdsDimensions.Maximum },
             ["value"] = new JsonObject { ["type"] = "number", [stair || opening ? "minimum" : "exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
         });
@@ -107,13 +107,13 @@ internal static class SpdsSchema
         string scope = operationName switch
         {
             SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height) or width. Width requires a straight untapered run, and the edge proportions must be retained. Dependent stairs are outside this scope.",
-            SpdsDimensions.OpeningOperation => "Edit the height of a native SPDS door or window, or the sill height of a window. An attached opening must have a verified straight wall with adequate height. The catalog template, wall link and observed neighbouring data are verified after the edit.",
+            SpdsDimensions.OpeningOperation => "Edit the width along the wall or height of a native SPDS door or window. A window also supports sill_height. An attached opening requires a verified straight wall. The catalog template, other dimensions, wall link and observed neighbouring data are verified after the edit.",
             _ => "Edit native SPDS wall height or thickness. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors."
         };
         operation["description"] = scope + " Change one dimension in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
         if (stair || opening) operation["allOf"] = new JsonArray(new JsonObject
         {
-            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = stair ? "width" : "height" } } },
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = stair ? new JsonArray("width") : new JsonArray("width", "height") } } },
             ["then"] = new JsonObject { ["properties"] = new JsonObject { ["value"] = new JsonObject { ["exclusiveMinimum"] = 0 } } }
         });
         return operation;
@@ -164,13 +164,19 @@ internal static class SpdsSchema
         ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
     });
 
+    private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "sill_height") };
+
     internal static JsonObject OpeningInventory(JsonObject reference) => Object(new JsonObject
     {
         ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") }, ["ref"] = reference.DeepClone(),
         ["height"] = Number(), ["sill_height"] = Number(), ["length"] = Number(), ["width"] = Number(),
         ["origin"] = Array(Number()), ["insertion"] = Array(Number()), ["wall_handle"] = Nullable(Text()), ["wall_height"] = Nullable(Number()),
+        ["angle"] = Number(), ["scale"] = Array(Number()), ["mirror"] = new JsonObject { ["type"] = "boolean" },
+        ["mirror_x"] = new JsonObject { ["type"] = "boolean" }, ["mirror_y"] = new JsonObject { ["type"] = "boolean" },
+        ["representation"] = Text(), ["panel_position"] = Nullable(Number()),
+        ["bounds_wcs"] = Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) })),
         ["wall_link"] = new JsonObject { ["enum"] = new JsonArray("verified", "unverified", "detached") },
-        ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(Parameters("sill_height")),
+        ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(OpeningParameters()),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
         ["expected_spds_token"] = Token()
     });

@@ -67,7 +67,7 @@ internal static class SpdsDimensionTests
             return Task.CompletedTask;
         });
 
-        await test("SPDS openings distinguish sill elevation from strict positive opening height", () =>
+        await test("SPDS openings distinguish sill elevation from strictly positive width and height", () =>
         {
             ModifyArguments Parse(string parameter, double value) => ModifyValidation.Parse(Wire.Element(new
             {
@@ -78,9 +78,10 @@ internal static class SpdsDimensionTests
             }));
             var edit = (SpdsDimensionEdit)Parse("sill_height", 0).Operations.Single();
             if (edit.OperationName != SpdsDimensions.OpeningOperation || edit.Parameter != "sill_height" || edit.Value != 0 ||
-                ((SpdsDimensionEdit)Parse("height", 1100).Operations.Single()).Value != 1100)
+                ((SpdsDimensionEdit)Parse("height", 1100).Operations.Single()).Value != 1100 ||
+                ((SpdsDimensionEdit)Parse("width", 1250).Operations.Single()).Value != 1250)
                 throw new Exception("The opening dimensions did not round-trip.");
-            foreach (var incorrect in new[] { ("width", 1250d), ("height", 0d), ("sill_height", -1d) })
+            foreach (var incorrect in new[] { ("width", 0d), ("height", 0d), ("sill_height", -1d) })
             {
                 try { Parse(incorrect.Item1, incorrect.Item2); }
                 catch (DomainException) { continue; }

@@ -64,18 +64,31 @@ internal static partial class CadSpdsDimensions
     {
         double height = edit.Parameter == "height" ? edit.Value : opening.height;
         double sill = edit.Parameter == "sill_height" ? edit.Value : opening.sill_height;
-        if (opening.wall is { } wall && height + sill > wall.height)
+        if (opening.wall is not { } wall) return;
+        if (height + sill > wall.height)
             throw new DomainException("SPDS_OPENING_WALL_CLEARANCE", "The opening would exceed the observed wall height.",
                 false, new { wall_height = wall.height, opening_top = height + sill });
+        if (edit.Parameter == "width")
+        {
+            var baseline = wall.baseline;
+            var axis = new Teigha.Geometry.Vector3d(baseline[3] - baseline[0], baseline[4] - baseline[1], baseline[5] - baseline[2]);
+            if (edit.Value > axis.Length)
+                throw new DomainException("SPDS_OPENING_WALL_WIDTH", "The requested opening is wider than its straight host wall.",
+                    false, new { wall_length = axis.Length });
+        }
     }
 
-    private static object ReadOpening(OpeningState opening)
+    private static object ReadOpening(OpeningState opening, Db.Entity entity, Action cancel)
     {
-        var parameters = opening.kind == "window" ? new[] { "height", "sill_height" } : new[] { "height" };
+        var parameters = opening.kind == "window" ? new[] { "width", "height", "sill_height" } : new[] { "width", "height" };
+        var bounds = CadTargetedRead407.ReadBounds(entity, cancel);
         return new
         {
             opening.kind, opening.@ref, opening.height, opening.sill_height, opening.length, opening.width,
-            opening.origin, opening.insertion, opening.wall_handle, wall_height = opening.wall?.height,
+            opening.origin, opening.insertion, opening.angle, opening.scale, opening.mirror, opening.mirror_x, opening.mirror_y,
+            bounds_wcs = bounds is { } box && double.IsFinite(box.MinZ) && double.IsFinite(box.MaxZ) && box.MinZ <= box.MaxZ
+                ? new { min = new[] { box.MinX, box.MinY, box.MinZ }, max = new[] { box.MaxX, box.MaxY, box.MaxZ } } : null,
+            opening.representation, opening.panel_position, opening.wall_handle, wall_height = opening.wall?.height,
             wall_link = opening.wall != null ? "verified" : opening.wall_handle != null ? "unverified" : "detached",
             template_id = TemplateId(opening.template_id),
             editable_parameters = parameters.Where(parameter => OpeningBlockReason(opening, parameter) == null).ToArray(),
@@ -89,10 +102,23 @@ internal static partial class CadSpdsDimensions
     {
         double height = parameter == "height" ? actual : before.height;
         double sill = parameter == "sill_height" ? actual : before.sill_height;
+        double width = parameter == "width" ? actual : before.width;
         var wall = before.wall;
         if (wall != null)
             wall = wall with { openings = wall.openings.Select(opening => opening.handle == before.@ref.handle
-                ? opening with { height = height, bottom = sill } : opening).ToArray() };
-        return before with { height = height, sill_height = sill, wall = wall };
+                ? UpdatedOpening(opening) : opening).ToArray() };
+        return before with { height = height, sill_height = sill, width = width, wall = wall };
+
+        Opening UpdatedOpening(Opening opening)
+        {
+            var placement = opening.placement;
+            if (parameter == "width" && placement != null)
+            {
+                placement = (double[])placement.Clone();
+                // ObserveOpening stores origin and insertion (three coordinates each), followed by width.
+                placement[6] = width;
+            }
+            return opening with { height = height, bottom = sill, placement = placement };
+        }
     }
 }
