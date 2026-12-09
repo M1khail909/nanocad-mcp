@@ -6,7 +6,7 @@ namespace NanoCAD.McpServer;
 // Compact navigation only: canonical tool inputs remain in ToolCatalog.
 internal static class CommandTreeCatalog
 {
-    internal static readonly string[] SectionNames = ["documents", "2d", "direct3d", "parametric", "documentation", "point_clouds", "viewing"];
+    internal static readonly string[] SectionNames = ["documents", "2d", "direct3d", "parametric", "documentation", "spds", "point_clouds", "viewing"];
     private static readonly string[] DirectKinds = ["extrusion", "boolean", "transform_copy", "drilled_copy", "fillet_copy", "chamfer_copy", "shell_copy", "loft", "revolve", "sweep", "box", "sphere", "cylinder", "frustum", "torus", "wedge", "pyramid"];
     private static readonly string[] DirectEdits = ["separate_solid", "slice_solid", "transform_solid", "fillet_solid", "chamfer_solid", "shell_solid", "drill_solid", "offset_faces", "presspull_faces", "extrude_faces", "extrude_faces_along_path", "transform_faces", "taper_faces", "remove_faces", "imprint_solid", "boolean_solid", "offset_solid", "replace_solid"];
     private static readonly string[] CommonEdits = ["move", "copy", "rotate", "scale", "mirror", "erase", "set_properties", "explode_native"];
@@ -75,6 +75,11 @@ internal static class CommandTreeCatalog
                 Branch("modify_entities", Annotation);
                 Branch("modify_structure", name => Sheet(name) || Annotation(name));
                 break;
+            case "spds":
+                title = "Native SPDS objects"; purpose = "Inspect and edit supported SPDS axis markers, walls, stairs and sheet formats.";
+                Add("query_objects"); Add("inspect_objects"); Add("manage_document");
+                Branch("modify_entities", name => name.StartsWith("set_spds_", StringComparison.Ordinal));
+                break;
             case "point_clouds":
                 title = "PointCloud"; purpose = "Read cloud metadata, stored features, raw points, sections, statistics and actual indexed measurements. Cloud data remains unchanged.";
                 var inspect = Route("inspect_point_cloud"); inspect["modes"] = Modes("inspect_point_cloud"); routes.Add(inspect);
@@ -97,8 +102,12 @@ internal static class CommandTreeCatalog
             ["title"] = title,
             ["purpose"] = purpose,
             ["routes"] = routes,
-            ["help"] = section == "point_clouds" ? "get_guidance(topic=point_clouds) explains loaded sources, units, WCS/slab frames and cursor completion. Request exact tool inputs with topic=schema."
-                : "Use get_guidance(topic=operation, operation=the tool name without nanocad. prefix, variant=the needed branch) for focused operating limits and exact input fields. Tools without branches omit variant."
+            ["help"] = section switch
+            {
+                "point_clouds" => "get_guidance(topic=point_clouds) explains loaded sources, units, WCS/slab frames and cursor completion. Request exact tool inputs with topic=schema.",
+                "spds" => "Use inspect_objects with sections:[\"spds\"] for native types, current values, tokens and available parameters. Read focused modify_entities guidance for the exact SPDS operation before writing.",
+                _ => "Use get_guidance(topic=operation, operation=the tool name without nanocad. prefix, variant=the needed branch) for focused operating limits and exact input fields. Tools without branches omit variant."
+            }
         };
     }
 

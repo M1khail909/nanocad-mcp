@@ -254,6 +254,7 @@ internal static class ModifySchema
         operations.Add(SpdsSchema.LabelOperation());
         operations.Add(SpdsSchema.DimensionOperation(stair: false));
         operations.Add(SpdsSchema.DimensionOperation(stair: true));
+        operations.Add(SpdsSchema.FormatOperation());
         operations.Add(HatchPropertiesSchema.Edit());
         foreach (var fill in HatchFillSchema377.Operations()) operations.Add(fill!.DeepClone());
         foreach (var association in DimensionAssociationSchema385.Operations()) operations.Add(association!.DeepClone());

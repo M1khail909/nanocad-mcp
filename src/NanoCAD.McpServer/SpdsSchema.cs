@@ -155,4 +155,53 @@ internal static class SpdsSchema
         ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
         ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
     });
+
+    private static JsonObject FormatParameter() => new() { ["enum"] = new JsonArray("sheet", "centring_marks") };
+
+    private static JsonObject FormatValue() => new() { ["type"] = new JsonArray("integer", "boolean"), ["minimum"] = 0, ["maximum"] = int.MaxValue };
+
+    internal static JsonObject FormatOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 1;
+        handles["maxItems"] = 1;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["const"] = SpdsFormat.Operation }, ["handles"] = handles,
+            ["expected_format_token"] = Token(), ["parameter"] = FormatParameter(),
+            ["expected_value"] = FormatValue(), ["value"] = FormatValue()
+        });
+        operation["description"] = "Edit one native SPDS sheet number or centring mark display on its active Model or Paper space. Read inspect_objects with sections:[\"spds\"] and use the fresh token and value. Editing sheet numbers requires automatic numbering to be off and an ordinary numeric number. Paper requires the ordinary active sheet outside its model viewport. Use validate_only to check the selected format before mutation.";
+        operation["allOf"] = new JsonArray(new JsonObject
+        {
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = "sheet" } } },
+            ["then"] = FormatValueTypes("integer"), ["else"] = FormatValueTypes("boolean")
+        });
+        return operation;
+    }
+
+    private static JsonObject FormatValueTypes(string type) => new()
+    {
+        ["properties"] = new JsonObject
+        {
+            ["expected_value"] = new JsonObject { ["type"] = type }, ["value"] = new JsonObject { ["type"] = type }
+        }
+    };
+
+    internal static JsonObject FormatInventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["const"] = "format" }, ["ref"] = reference.DeepClone(), ["designation"] = Text(),
+        ["centring_marks"] = new JsonObject { ["type"] = "boolean" }, ["size"] = Text(), ["format_type"] = Text(),
+        ["width"] = Index(), ["height"] = Index(), ["horizontal"] = new JsonObject { ["type"] = "boolean" },
+        ["origin"] = Array(Number()), ["direction"] = Array(Number()), ["autonumber"] = new JsonObject { ["type"] = "boolean" },
+        ["sheet"] = new JsonObject { ["type"] = "integer" }, ["sheet_count"] = new JsonObject { ["type"] = "integer" },
+        ["sheet_text"] = Nullable(Text()),
+        ["editable_parameters"] = Array(FormatParameter()), ["expected_format_token"] = Token()
+    });
+
+    internal static JsonObject FormatChange(JsonObject reference) => Object(new JsonObject
+    {
+        ["ref"] = reference.DeepClone(), ["parameter"] = FormatParameter(), ["previous_value"] = FormatValue(),
+        ["value"] = FormatValue(), ["expected_format_token"] = Token()
+    });
 }

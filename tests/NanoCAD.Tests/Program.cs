@@ -761,6 +761,7 @@ await LibraryBlockReleaseGuardTests.Run(TestHostMetadata);
 await DynamicBlockPropertiesTests.Run(Test);
 await SpdsAxisLabelTests.Run(Test);
 await SpdsDimensionTests.Run(Test);
+await SpdsFormatTests.Run(Test);
 await DynamicBlockPropertiesOutputSchemaTests.Run(Test);
 await NativeMetadataValuesTests.Run(Test);
 await NativeOwnedDataAssociationTests.Run(Test);

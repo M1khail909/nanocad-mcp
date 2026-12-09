@@ -1,0 +1,169 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Multicad;
+using Multicad.DatabaseServices;
+using Multicad.Symbols;
+using NanoCAD.Contracts;
+using NanoCAD.Ipc;
+using Db = Teigha.DatabaseServices;
+
+namespace NanoCADBridge;
+
+internal static class CadSpdsFormats
+{
+    private sealed record Snapshot(string kind, EntityRef @ref, string native_id, string native_document, string owner,
+        string layer, string parent, string[] children, string[] reactors, string designation, bool centring_marks,
+        string size, string format_type, int width, int height, int multiplicity, double template, bool horizontal,
+        double[] origin, double[] direction, bool autonumber, bool first, bool start, int sheet, int sheet_count,
+        string? sheet_text, string? sheet_count_text, bool zones, int first_zone, int last_zone,
+        bool additional_fields, string? text_style, double dimension_scale, int print_area, string roughness);
+    private sealed record Binding(Db.ObjectId Id, Db.ObjectId Model, Db.ObjectId Owner, Snapshot Expected);
+
+    internal static bool Handles(ModifyArguments args) => args.Operations is [SpdsFormatEdit];
+
+    private static Snapshot Observe(Db.Entity entity, McFormat format, DocumentState state, string instance, Action cancel)
+    {
+        cancel();
+        var db = format.DbEntity;
+        var origin = format.Origin;
+        var direction = format.Direction;
+        var result = new Snapshot("format", new(instance, state.Id, entity.Handle.ToString()), format.ID.ToString(),
+            db.DocumentID.ToString(), entity.OwnerId.Handle.ToString(), entity.LayerId.Handle.ToString(), db.ParentId.ToString(),
+            db.ChildrenIds.Select(id => id.ToString()).OrderBy(id => id, StringComparer.Ordinal).ToArray(), CadSpdsNative.ReactorHandles(entity),
+            format.Name ?? "", format.CentringMarks, format.Format.ToString(), format.Type.ToString(), format.Width, format.Height,
+            format.Multiplicity, format.Template, format.Horizontal, [origin.X, origin.Y, origin.Z], [direction.X, direction.Y, direction.Z],
+            format.Autonum, format.First, format.Start, format.Sheet, format.SheetCount, format.SheetEx, format.SheetCountEx,
+            format.Zones, format.FirstZone, format.LastZone, format.AdditionalFields, format.TextStyle, format.DimScale, format.PrintAreaIndex,
+            format.Roughness.ToString());
+        if (!double.IsFinite(result.template) || !double.IsFinite(result.dimension_scale) ||
+            result.origin.Any(value => !double.IsFinite(value)) || result.direction.Any(value => !double.IsFinite(value)))
+            throw new DomainException("SPDS_GEOMETRY_UNAVAILABLE", "The native sheet format reported invalid geometry or scale.");
+        SerializedCapacity357.Check(result, Wire.PayloadBudget - 16384, cancel);
+        return result;
+    }
+
+    internal static object Read(Db.Entity entity, McFormat native, DocumentState state, string instance, Action cancel)
+    {
+        var format = Observe(entity, native, state, instance, cancel);
+        return new
+        {
+            format.kind, format.@ref, format.designation, format.centring_marks, format.size, format.format_type, format.width, format.height,
+            format.horizontal, format.origin, format.direction, format.autonumber, format.sheet, format.sheet_count, format.sheet_text,
+            editable_parameters = CanSetSheet(format) ? new[] { "sheet", "centring_marks" } : new[] { "centring_marks" },
+            expected_format_token = SpdsAxisLabels.Token(format)
+        };
+    }
+
+    private static bool CanSetSheet(Snapshot format) => !format.autonumber && format.sheet >= 0 &&
+        (string.IsNullOrEmpty(format.sheet_text) || format.sheet_text == format.sheet.ToString(CultureInfo.InvariantCulture));
+
+    internal static void Preflight(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel)
+    {
+        CadSpdsNative.RequireRuntime();
+        Prepare(args, state, tr, cancel);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Binding Prepare(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel)
+    {
+        cancel();
+        var edit = (SpdsFormatEdit)args.Operations[0];
+        var (entity, owner) = CadSpdsNative.EditableEntity(tr, state, edit.Handle, args.TargetSpace);
+        var table = (Db.BlockTable)tr.GetObject(state.Document.Database.BlockTableId, Db.OpenMode.ForRead);
+        var model = table[Db.BlockTableRecord.ModelSpace];
+        using var native = CadSpdsNative.Bind(entity, model, state, id => id.GetObjectOfType<McFormat>(), owner);
+        var before = Observe(entity, native, state, args.BridgeId, cancel);
+        object current = edit.Parameter == "sheet" ? before.sheet : before.centring_marks;
+        if (SpdsAxisLabels.Token(before) != edit.ExpectedFormatToken || !Equals(current, edit.ExpectedValue))
+            throw new DomainException("PRECONDITION_FAILED", "The selected native format or its property changed. Inspect it again.");
+        var expected = before;
+        if (edit.Parameter == "sheet")
+        {
+            int number = (int)edit.Value;
+            if (!CanSetSheet(before))
+                throw new DomainException("SPDS_FORMAT_SHEET_NUMBER_SCOPE", "Editing the sheet requires manual numbering and an ordinary numeric value.");
+            if (before.sheet_count > 0 && number > before.sheet_count)
+                throw new DomainException("SPDS_FORMAT_SHEET_COUNT", "The sheet number exceeds the current sheet count.");
+            if (number != before.sheet)
+                expected = before with { sheet = number, sheet_text = number == 0 ? "" : number.ToString(CultureInfo.InvariantCulture) };
+        }
+        else expected = before with { centring_marks = (bool)edit.Value };
+        return new(entity.ObjectId, model, owner, expected);
+    }
+
+    internal static Result Execute(ModifyArguments args, DocumentState state, WriteJob job, ReadContext context)
+    {
+        var edit = (SpdsFormatEdit)args.Operations[0];
+        bool changed = !Equals(edit.Value, edit.ExpectedValue), started = false;
+        Result Fail(Exception error)
+        {
+            if (job.CommittedResult is { } committed) return committed;
+            var domain = (error as DomainException)?.Error;
+            string cause = domain?.code ?? (error is OperationCanceledException ? "CANCELLED" : "SPDS_FORMAT_UPDATE_FAILED");
+            return job.Error(started ? "WRITE_OUTCOME_UNKNOWN" : cause,
+                started ? "Inspect the current native format before any further edit." : error.Message,
+                started ? "unknown" : "not_started", context, new { cause, handle = edit.Handle, details = domain?.details }) with
+                { warnings = started ? [WriteRecovery.Warning] : [] };
+        }
+
+        try
+        {
+            CadSpdsNative.RequireRuntime();
+            var transactions = state.Document.Database.TransactionManager;
+            Binding binding;
+            using (var tr = transactions.StartTransaction()) binding = Prepare(args, state, tr, job.CheckCancellation);
+            if (changed)
+            {
+                using var undo = new McUndoPoint(false);
+                undo.Start();
+                try
+                {
+                    using var tr = transactions.StartTransaction();
+                    var entity = (Db.Entity)tr.GetObject(binding.Id, Db.OpenMode.ForRead);
+                    using var native = CadSpdsNative.Bind(entity, binding.Model, state, id => id.GetObjectOfType<McFormat>(), binding.Owner);
+                    job.CheckCancellation();
+                    started = true;
+                    native.TryModify((uint)McDbObject.ObjChangesType.Geom);
+                    if (edit.Parameter == "sheet")
+                    {
+                        int number = (int)edit.Value;
+                        native.Sheet = number;
+                        if (number == 0) native.SheetEx = "";
+                    }
+                    else native.CentringMarks = (bool)edit.Value;
+                    if (!native.DbEntity.Update())
+                        throw new DomainException("SPDS_FORMAT_UPDATE_FAILED", "The native format did not confirm regeneration.");
+                    tr.Commit();
+                }
+                finally { undo.Stop(); }
+            }
+            job.CheckCancellation();
+            job.BeginCommit();
+            return NativePostCommandVerification422.Defer(job, () =>
+            {
+                using var tr = transactions.StartTransaction();
+                var entity = (Db.Entity)tr.GetObject(binding.Id, Db.OpenMode.ForRead);
+                using var native = CadSpdsNative.Bind(entity, binding.Model, state, id => id.GetObjectOfType<McFormat>(), binding.Owner);
+                var after = Observe(entity, native, state, args.BridgeId, job.CheckCancellation);
+                var token = SpdsAxisLabels.Token(after);
+                var expected = binding.Expected;
+                if (token != SpdsAxisLabels.Token(expected))
+                {
+                    var observed = Wire.Element(after);
+                    var fields = Wire.Element(expected).EnumerateObject().Where(field =>
+                        field.Value.GetRawText() != observed.GetProperty(field.Name).GetRawText()).Select(field => field.Name).ToArray();
+                    throw new DomainException("SPDS_FORMAT_READBACK_MISMATCH", "Native readback did not confirm the requested property and retained format data.",
+                        false, new { changed_fields = fields });
+                }
+                var result = Result.Ok(job.OriginalRequestId, new ModifiedEntities(args.OperationId, "committed", false,
+                    changed ? [after.@ref] : [], [], [], [], "not_guaranteed")
+                {
+                    spds_format_change = new(after.@ref, edit.Parameter, edit.ExpectedValue, edit.Value, token)
+                }, context, WriteRecovery.Warning);
+                job.RecordCommit(result);
+                return result;
+            }, Fail);
+        }
+        catch (Exception error) { return Fail(error); }
+    }
+}

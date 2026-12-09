@@ -29,7 +29,7 @@ internal sealed class CadWriter
             throw new DomainException(_documents.IsOpen(args.DocumentId) ? "DOCUMENT_NOT_ACTIVE" : "DOCUMENT_CLOSED", "Requested document is no longer the active open document.");
         if (state.Revision != args.ExpectedRevision) throw new DomainException("STALE_DOCUMENT", "Document changed since expected_revision.", true);
         if (doc.IsReadOnly) throw new DomainException("DOCUMENT_READ_ONLY", "The document is read-only.");
-        bool settingsOnly = args is ModifyArguments settings && settings.Operations.All(op => op is EraseSpec or PropertiesSpec or ModelSketchVisibilitySpec436 or ModelBodyNameEdit or SpdsAxisLabelEdit)
+        bool settingsOnly = args is ModifyArguments settings && settings.Operations.All(op => op is EraseSpec or PropertiesSpec or ModelSketchVisibilitySpec436 or ModelBodyNameEdit or SpdsAxisLabelEdit or SpdsFormatEdit)
             || args is StructureWriteArguments structureSettings && StructureWriteValidation.IsSettingsOnly(structureSettings.Operations);
         if (!settingsOnly && (int)doc.Database.Insunits != 4) throw new DomainException("UNSUPPORTED_UNITS", "Geometry and dimensional size writes require Millimeters; no implicit scaling is performed. Display/layer settings and erase do not convert coordinates.");
         using var tr = doc.Database.TransactionManager.StartTransaction();
@@ -45,6 +45,7 @@ internal sealed class CadWriter
             if (CadDynamicBlockProperties.Handles(modify)) CadDynamicBlockProperties.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (CadSpdsAxisLabels.Handles(modify)) CadSpdsAxisLabels.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (CadSpdsDimensions.Handles(modify)) CadSpdsDimensions.Preflight(modify, state, tr, cancel ?? (() => { }));
+            else if (CadSpdsFormats.Handles(modify)) CadSpdsFormats.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (CadProjectedDiameterTextPosition.Prepare(modify, state, tr, cancel ?? (() => { })) != null) return state;
             else if (ModelBodyEraseWriter429.Handles(modify, state, tr)) ModelBodyEraseWriter429.Preflight(modify, state, tr, cancel);
             else if (CadTextFormat442.Handles(modify)) CadTextFormat442.Preflight(modify, state, tr, cancel);
@@ -443,6 +444,7 @@ internal sealed class CadWriter
             if (args is ModifyArguments dynamicArgs && CadDynamicBlockProperties.Handles(dynamicArgs)) return CadDynamicBlockProperties.Execute(dynamicArgs, state, job, context, _log);
             if (args is ModifyArguments spdsAxisArgs && CadSpdsAxisLabels.Handles(spdsAxisArgs)) return CadSpdsAxisLabels.Execute(spdsAxisArgs, state, job, context);
             if (args is ModifyArguments spdsDimensions && CadSpdsDimensions.Handles(spdsDimensions)) return CadSpdsDimensions.Execute(spdsDimensions, state, job, context);
+            if (args is ModifyArguments spdsFormats && CadSpdsFormats.Handles(spdsFormats)) return CadSpdsFormats.Execute(spdsFormats, state, job, context);
             if (args is ModifyArguments imprintArgs && CadSolidImprintEditor393.Handles(imprintArgs)) return CadSolidImprintEditor393.Execute(imprintArgs, state, job, context, _log);
             if (args is ModifyArguments nativeExplodeArgs && CadNativeExplode386.Handles(nativeExplodeArgs)) return CadNativeExplode386.Execute(nativeExplodeArgs, state, job, context, _log);
             if (args is ModifyArguments placementArgs && ModelPlacementWriter.Handles(placementArgs)) return ModelPlacementWriter.Execute(placementArgs, state, job, context, _log);

@@ -26,23 +26,32 @@ internal static class CadSpdsNative
     private static object ReadNative(Db.Entity entity, Db.ObjectId model, DocumentState state, string instance, Action cancel)
     {
         cancel();
+        if (entity.OwnerId != model)
+        {
+            using var format = Bind(entity, model, state, id => id.GetObjectOfType<McFormat>(), entity.OwnerId);
+            return CadSpdsFormats.Read(entity, format, state, instance, cancel);
+        }
         using var native = Bind<McEntity>(entity, model, state, id =>
             (McEntity?)id.GetObjectOfType<McAxisEntity>() ?? (McEntity?)id.GetObjectOfType<McSpdsGridRect>() ??
             (McEntity?)id.GetObjectOfType<McSpdsGridPolar>() ?? (McEntity?)id.GetObjectOfType<McPTWall>() ??
-            id.GetObjectOfType<McPTStair>());
-        return native is McPtObject element
-            ? CadSpdsDimensions.Read(entity, element, state, instance, cancel)
-            : CadSpdsAxisLabels.Read(entity, native, state, instance, cancel);
+            (McEntity?)id.GetObjectOfType<McPTStair>() ?? id.GetObjectOfType<McFormat>());
+        return native switch
+        {
+            McPtObject element => CadSpdsDimensions.Read(entity, element, state, instance, cancel),
+            McFormat format => CadSpdsFormats.Read(entity, format, state, instance, cancel),
+            _ => CadSpdsAxisLabels.Read(entity, native, state, instance, cancel)
+        };
     }
 
-    internal static T Bind<T>(Db.Entity entity, Db.ObjectId model, DocumentState state, Func<McObjectId, T?> resolve)
+    internal static T Bind<T>(Db.Entity entity, Db.ObjectId model, DocumentState state, Func<McObjectId, T?> resolve, Db.ObjectId? sheet = null)
         where T : McEntity
     {
         using var active = McDocument.ActiveDocument;
         using var drawing = active?.TopDoc;
-        if (drawing == null || drawing.ModelSpaceId.ToOldIdPtr() != model.OldIdPtr || entity.OwnerId != model ||
+        var expectedOwner = sheet ?? model;
+        if (drawing == null || drawing.ModelSpaceId.ToOldIdPtr() != model.OldIdPtr || entity.OwnerId != expectedOwner ||
             entity.Database?.UnmanagedObject != state.Document.Database.UnmanagedObject)
-            throw new DomainException("OUT_OF_SCOPE", "Select a top-level native SPDS object in this drawing's Model Space.");
+            throw new DomainException("OUT_OF_SCOPE", "Select a top-level native SPDS object in the intended space of this drawing.");
         var id = McObjectId.FromOldIdPtr(entity.ObjectId.OldIdPtr);
         if (id.IsNull || id.ToOldIdPtr() != entity.ObjectId.OldIdPtr)
             throw new DomainException("SPDS_OBJECT_UNAVAILABLE", "The selected DWG handle has no verified live MultiCAD identity.");
@@ -53,27 +62,27 @@ internal static class CadSpdsNative
             using var ownerDrawing = owner?.TopDoc;
             bool objectMatches = native.ID == id && native.ID.ToOldIdPtr() == entity.ObjectId.OldIdPtr;
             bool ownerMatches = owner != null && native.DbEntity.DocumentID == owner.ID && owner.ID == id.IdHostDoc &&
-                owner.ID.ToOldIdPtr() == model.OldIdPtr;
+                owner.ID.ToOldIdPtr() == expectedOwner.OldIdPtr;
             bool drawingMatches = ownerDrawing?.ID == drawing.ID && id.IdHostTopDoc == drawing.ID;
             if (!objectMatches || !ownerMatches || !drawingMatches)
-                throw new DomainException("OBJECT_IDENTITY_MISMATCH", "The native object, Model Space owner or top drawing identity differs from the selected DWG entity.",
+                throw new DomainException("OBJECT_IDENTITY_MISMATCH", "The native object, space owner or top drawing identity differs from the selected DWG entity.",
                     false, new { object_matches = objectMatches, owner_matches = ownerMatches, drawing_matches = drawingMatches });
             return native;
         }
         catch { native.Dispose(); throw; }
     }
 
-    internal static (Db.Entity Entity, Db.ObjectId Model) EditableEntity(Db.Transaction transaction, DocumentState state, string handle)
+    internal static (Db.Entity Entity, Db.ObjectId Owner) EditableEntity(Db.Transaction transaction, DocumentState state, string handle, string space = "model")
     {
         var database = state.Document.Database;
-        var model = CadWriteSpace.Resolve(database, transaction, "model");
+        var owner = CadWriteSpace.Resolve(database, transaction, space);
         var id = CadStructureWriter.Find(database, handle);
-        if (transaction.GetObject(id, Db.OpenMode.ForRead) is not Db.Entity entity || entity.OwnerId != model)
-            throw new DomainException("OUT_OF_SCOPE", "Select a top-level SPDS object in active Model Space.");
+        if (transaction.GetObject(id, Db.OpenMode.ForRead) is not Db.Entity entity || entity.OwnerId != owner)
+            throw new DomainException("OUT_OF_SCOPE", "Select a top-level SPDS object in the intended space.");
         var layer = (Db.LayerTableRecord)transaction.GetObject(entity.LayerId, Db.OpenMode.ForRead);
         if (layer.IsLocked || layer.IsOff || layer.IsFrozen || layer.IsDependent)
             throw new DomainException("LAYER_UNAVAILABLE", "The selected SPDS object's layer must be visible, unlocked and local.");
-        return (entity, model);
+        return (entity, owner);
     }
 
     internal static string[] ReactorHandles(Db.Entity entity)
