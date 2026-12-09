@@ -16,14 +16,14 @@ internal static class CadSpdsNative
             throw new DomainException("SPDS_RUNTIME_UNAVAILABLE", "The active host has not loaded the native MultiCAD runtime.");
     }
 
-    internal static object Read(Db.Entity entity, Db.ObjectId model, DocumentState state, string instance, Action cancel)
+    internal static object Read(Db.Entity entity, Db.ObjectId model, DocumentState state, Db.Transaction transaction, string instance, Action cancel)
     {
         RequireRuntime();
-        return ReadNative(entity, model, state, instance, cancel);
+        return ReadNative(entity, model, state, transaction, instance, cancel);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static object ReadNative(Db.Entity entity, Db.ObjectId model, DocumentState state, string instance, Action cancel)
+    private static object ReadNative(Db.Entity entity, Db.ObjectId model, DocumentState state, Db.Transaction transaction, string instance, Action cancel)
     {
         cancel();
         if (entity.OwnerId != model)
@@ -34,14 +34,17 @@ internal static class CadSpdsNative
         using var native = Bind<McEntity>(entity, model, state, id =>
             (McEntity?)id.GetObjectOfType<McAxisEntity>() ?? (McEntity?)id.GetObjectOfType<McSpdsGridRect>() ??
             (McEntity?)id.GetObjectOfType<McSpdsGridPolar>() ?? (McEntity?)id.GetObjectOfType<McPTWall>() ??
-            (McEntity?)id.GetObjectOfType<McPTStair>() ?? id.GetObjectOfType<McFormat>());
+            (McEntity?)id.GetObjectOfType<McPTStair>() ?? (McEntity?)Opening(id) ?? id.GetObjectOfType<McFormat>());
         return native switch
         {
-            McPtObject element => CadSpdsDimensions.Read(entity, element, state, instance, cancel),
+            McPtObject element => CadSpdsDimensions.Read(entity, element, state, transaction, instance, cancel),
             McFormat format => CadSpdsFormats.Read(entity, format, state, instance, cancel),
             _ => CadSpdsAxisLabels.Read(entity, native, state, instance, cancel)
         };
     }
+
+    internal static McPTWallObjectBase? Opening(McObjectId id) =>
+        (McPTWallObjectBase?)id.GetObjectOfType<McPTDoor>() ?? id.GetObjectOfType<McPTWindow>();
 
     internal static T Bind<T>(Db.Entity entity, Db.ObjectId model, DocumentState state, Func<McObjectId, T?> resolve, Db.ObjectId? sheet = null)
         where T : McEntity

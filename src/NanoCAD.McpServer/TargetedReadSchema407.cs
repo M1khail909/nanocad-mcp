@@ -50,7 +50,7 @@ internal static class TargetedReadSchema407
             ["type"] = "array",
             ["uniqueItems"] = true,
             ["items"] = Enum("geometry", "editing", "appearance", "drawing_dependencies", "spds"),
-            ["description"] = "Omit for full detail. [] reads identities and owner only. geometry reads shape; editing reads shape plus available native editing metadata/tokens; appearance reads stored display properties. drawing_dependencies reads selected curve reactors, verified Hatch loop members and native dimension point roles, or an insertion and its current shared definition and direct references. Use sections:[\"spds\"] to read native SPDS axes, grid markers, wall dimensions and openings, stair dimensions and step layout, or sheet format properties. Independent annotations and model history require separate inspection. No geometry arrays/history/fields are read for identity-only or appearance-only requests."
+            ["description"] = "Omit for full detail. [] reads identities and owner only. geometry reads shape; editing reads shape plus available native editing metadata/tokens; appearance reads stored display properties. drawing_dependencies reads selected curve reactors, verified Hatch loop members and native dimension point roles, or an insertion and its current shared definition and direct references. Use sections:[\"spds\"] to read native SPDS axes, wall and opening dimensions, stair dimensions and step layout, or sheet format properties. Independent annotations and model history require separate inspection. No geometry arrays/history/fields are read for identity-only or appearance-only requests."
         }
     };
     // Root catalog integration can call this once after building ordinary input;
@@ -82,7 +82,7 @@ internal static class TargetedReadSchema407
             ["owner_ref"] = reference.DeepClone(),
             ["geometry"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
             ["drawing_dependencies"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
-            ["spds"] = new JsonObject { ["oneOf"] = new JsonArray(SpdsSchema.Inventory(reference), SpdsSchema.WallInventory(reference), SpdsSchema.StairInventory(reference), SpdsSchema.FormatInventory(reference)) },
+            ["spds"] = new JsonObject { ["oneOf"] = new JsonArray(SpdsSchema.Inventory(reference), SpdsSchema.WallInventory(reference), SpdsSchema.StairInventory(reference), SpdsSchema.OpeningInventory(reference), SpdsSchema.FormatInventory(reference)) },
             ["properties"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
             ["warnings"] = new JsonObject { ["type"] = "array", ["items"] = Text() }
         }, "ref", "type", "runtime_type", "layer", "space", "detail_support", "coordinate_system", "owner_ref");

@@ -186,7 +186,8 @@ public static partial class ModifyValidation
             {
                 case "set_dynamic_block_property": edits.Add(DynamicBlockPropertiesValidation.Parse(item, path)); break;
                 case SpdsAxisLabels.Operation: edits.Add(SpdsAxisLabels.Parse(item, path, ids)); break;
-                case SpdsDimensions.WallOperation or SpdsDimensions.StairOperation: edits.Add(SpdsDimensions.Parse(item, path, ids, kind)); break;
+                case SpdsDimensions.WallOperation or SpdsDimensions.StairOperation or SpdsDimensions.OpeningOperation:
+                    edits.Add(SpdsDimensions.Parse(item, path, ids, kind)); break;
                 case SpdsFormat.Operation: edits.Add(SpdsFormat.Parse(item, path, ids)); break;
                 case "set_point_position": edits.Add(ParsePointPosition408(item, path, ids)); break;
                 case "set_legacy_polyline": edits.Add(ParseLegacyPolyline408(item, path, ids)); break;

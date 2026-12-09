@@ -66,5 +66,27 @@ internal static class SpdsDimensionTests
             }
             return Task.CompletedTask;
         });
+
+        await test("SPDS openings distinguish sill elevation from strict positive opening height", () =>
+        {
+            ModifyArguments Parse(string parameter, double value) => ModifyValidation.Parse(Wire.Element(new
+            {
+                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
+                expected_revision = "1", units = "Millimeters", target_space = "model",
+                operations = new[] { new { operation = SpdsDimensions.OpeningOperation, handles = new[] { "40FF" },
+                    expected_spds_token = new string('C', 64), parameter, expected_value = 900, value } }
+            }));
+            var edit = (SpdsDimensionEdit)Parse("sill_height", 0).Operations.Single();
+            if (edit.OperationName != SpdsDimensions.OpeningOperation || edit.Parameter != "sill_height" || edit.Value != 0 ||
+                ((SpdsDimensionEdit)Parse("height", 1100).Operations.Single()).Value != 1100)
+                throw new Exception("The opening dimensions did not round-trip.");
+            foreach (var incorrect in new[] { ("width", 1250d), ("height", 0d), ("sill_height", -1d) })
+            {
+                try { Parse(incorrect.Item1, incorrect.Item2); }
+                catch (DomainException) { continue; }
+                throw new Exception("An invalid opening operation was accepted.");
+            }
+            return Task.CompletedTask;
+        });
     }
 }

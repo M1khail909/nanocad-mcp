@@ -76,7 +76,7 @@ internal static class CommandTreeCatalog
                 Branch("modify_structure", name => Sheet(name) || Annotation(name));
                 break;
             case "spds":
-                title = "Native SPDS objects"; purpose = "Inspect and edit supported SPDS axis markers, walls, stairs and sheet formats.";
+                title = "Native SPDS objects"; purpose = "Inspect and edit supported SPDS axis markers, walls, stairs, doors, windows and sheet formats.";
                 Add("query_objects"); Add("inspect_objects"); Add("manage_document");
                 Branch("modify_entities", name => name.StartsWith("set_spds_", StringComparison.Ordinal));
                 break;

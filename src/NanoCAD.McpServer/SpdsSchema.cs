@@ -81,31 +81,39 @@ internal static class SpdsSchema
         ["expected_axis_token"] = Token()
     });
 
-    internal static JsonObject DimensionOperation(bool stair)
+    internal static JsonObject DimensionOperation(string operationName)
     {
+        bool stair = operationName == SpdsDimensions.StairOperation;
+        bool opening = operationName == SpdsDimensions.OpeningOperation;
+        string secondary = stair ? "width" : opening ? "sill_height" : "thickness";
         var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
         handles["minItems"] = 1;
         handles["maxItems"] = 1;
         var operation = Object(new JsonObject
         {
-            ["operation"] = new JsonObject { ["const"] = stair ? SpdsDimensions.StairOperation : SpdsDimensions.WallOperation },
+            ["operation"] = new JsonObject { ["const"] = operationName },
             ["handles"] = handles,
             ["expected_spds_token"] = Token(),
-            ["parameter"] = Parameters(stair ? "width" : "thickness"),
+            ["parameter"] = Parameters(secondary),
             ["expected_value"] = new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = SpdsDimensions.Maximum },
-            ["value"] = new JsonObject { ["type"] = "number", [stair ? "minimum" : "exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
+            ["value"] = new JsonObject { ["type"] = "number", [stair || opening ? "minimum" : "exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
         });
-        operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject
+        if (!opening)
+            operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject
+            {
+                ["type"] = "boolean", ["default"] = false,
+                ["description"] = "Allow the native dimension setter to detach the existing catalog template as part of the edit. Set only when authorized."
+            };
+        string scope = operationName switch
         {
-            ["type"] = "boolean", ["default"] = false,
-            ["description"] = "Allow the native dimension setter to detach the existing catalog template as part of the edit. Set only when authorized."
+            SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height) or width. Width requires a straight untapered run, and the edge proportions must be retained. Dependent stairs are outside this scope.",
+            SpdsDimensions.OpeningOperation => "Edit the height of a native SPDS door or window, or the sill height of a window. An attached opening must have a verified straight wall with adequate height. The catalog template, wall link and observed neighbouring data are verified after the edit.",
+            _ => "Edit native SPDS wall height or thickness. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors."
         };
-        string scope = stair ? "Edit native SPDS stair rise (height) or width. Width requires a straight untapered run, and the edge proportions must be retained. Dependent stairs are outside this scope."
-            : "Edit native SPDS wall height or thickness. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors.";
         operation["description"] = scope + " Change one dimension in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
-        if (stair) operation["allOf"] = new JsonArray(new JsonObject
+        if (stair || opening) operation["allOf"] = new JsonArray(new JsonObject
         {
-            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = "width" } } },
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = stair ? "width" : "height" } } },
             ["then"] = new JsonObject { ["properties"] = new JsonObject { ["value"] = new JsonObject { ["exclusiveMinimum"] = 0 } } }
         });
         return operation;
@@ -150,10 +158,21 @@ internal static class SpdsSchema
 
     internal static JsonObject DimensionChange(JsonObject reference) => Object(new JsonObject
     {
-        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair") },
-        ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "width") },
+        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair", "door", "window") },
+        ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "width", "sill_height") },
         ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
         ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
+    });
+
+    internal static JsonObject OpeningInventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") }, ["ref"] = reference.DeepClone(),
+        ["height"] = Number(), ["sill_height"] = Number(), ["length"] = Number(), ["width"] = Number(),
+        ["origin"] = Array(Number()), ["insertion"] = Array(Number()), ["wall_handle"] = Nullable(Text()), ["wall_height"] = Nullable(Number()),
+        ["wall_link"] = new JsonObject { ["enum"] = new JsonArray("verified", "unverified", "detached") },
+        ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(Parameters("sill_height")),
+        ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
+        ["expected_spds_token"] = Token()
     });
 
     private static JsonObject FormatParameter() => new() { ["enum"] = new JsonArray("sheet", "centring_marks") };

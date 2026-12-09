@@ -10,7 +10,7 @@ using Point = Multicad.Geometry.Point3d;
 
 namespace NanoCADBridge;
 
-internal static class CadSpdsDimensions
+internal static partial class CadSpdsDimensions
 {
     private sealed record Opening(string handle, double? bottom, double? height, double[]? placement);
     private sealed record Material(string? name, double width, int priority, int color);
@@ -33,7 +33,7 @@ internal static class CadSpdsDimensions
     private static Opening ObserveOpening(McPTWall wall, McObjectId id)
     {
         string handle = id.Handle.ToString("X");
-        using var opening = id.GetObjectOfType<McPTWallObjectBase>();
+        using var opening = CadSpdsNative.Opening(id) ?? id.GetObjectOfType<McPTWallObjectBase>();
         if (opening == null || opening.ID != id || opening.WallID != wall.ID ||
             id.IdHostTopDoc != wall.ID.IdHostTopDoc || id.ToOldIdPtr() == IntPtr.Zero)
             return new(handle, null, null, null);
@@ -101,11 +101,12 @@ internal static class CadSpdsDimensions
         return snapshot;
     }
 
-    private static ElementState Observe(Db.Entity entity, McPtObject native, DocumentState state, string instance, Action cancel) => native switch
+    private static ElementState Observe(Db.Entity entity, McPtObject native, DocumentState state, Db.Transaction tr, string instance, Action cancel) => native switch
     {
         McPTWall wall => ObserveWall(entity, wall, state, instance, cancel),
         McPTStair stair => ObserveStair(entity, stair, state, instance, cancel),
-        _ => throw new DomainException("UNSUPPORTED_SPDS_OBJECT", "Select a supported native wall or stair.")
+        McPTWallObjectBase opening => ObserveOpeningState(entity, opening, state, tr, instance, cancel),
+        _ => throw new DomainException("UNSUPPORTED_SPDS_OBJECT", "Select a supported native wall, stair or opening.")
     };
 
     private static string? WallBlockReason(WallState wall, string parameter)
@@ -139,11 +140,14 @@ internal static class CadSpdsDimensions
 
     private static string? TemplateId(long id) => Detached(id) ? null : id.ToString(CultureInfo.InvariantCulture);
 
-    internal static object Read(Db.Entity entity, McPtObject native, DocumentState state, string instance, Action cancel)
+    internal static object Read(Db.Entity entity, McPtObject native, DocumentState state, Db.Transaction tr, string instance, Action cancel) =>
+        Observe(entity, native, state, tr, instance, cancel) switch
     {
-        var observed = Observe(entity, native, state, instance, cancel);
-        return observed is WallState wall ? ReadWall(wall) : ReadStair((StairState)observed);
-    }
+        WallState wall => ReadWall(wall),
+        StairState stair => ReadStair(stair),
+        OpeningState opening => ReadOpening(opening),
+        _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
+    };
 
     private static object ReadWall(WallState wall)
     {
@@ -176,13 +180,18 @@ internal static class CadSpdsDimensions
     }
 
     private static McPtObject Bind(Db.Entity entity, Db.ObjectId model, DocumentState state, SpdsDimensionEdit edit) =>
-        CadSpdsNative.Bind<McPtObject>(entity, model, state, id => edit.OperationName == SpdsDimensions.WallOperation
-            ? id.GetObjectOfType<McPTWall>() : id.GetObjectOfType<McPTStair>());
+        CadSpdsNative.Bind<McPtObject>(entity, model, state, id => edit.OperationName switch
+        {
+            SpdsDimensions.WallOperation => id.GetObjectOfType<McPTWall>(),
+            SpdsDimensions.StairOperation => id.GetObjectOfType<McPTStair>(),
+            _ => CadSpdsNative.Opening(id)
+        });
 
     private static double Value(ElementState state, string parameter) => state switch
     {
         WallState wall => parameter == "height" ? wall.height : wall.thickness,
         StairState stair => parameter == "height" ? stair.height : stair.width,
+        OpeningState opening => parameter == "height" ? opening.height : opening.sill_height,
         _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
     };
 
@@ -199,17 +208,24 @@ internal static class CadSpdsDimensions
         var edit = (SpdsDimensionEdit)args.Operations[0];
         var (entity, model) = CadSpdsNative.EditableEntity(tr, state, edit.Handle);
         using var native = Bind(entity, model, state, edit);
-        var before = Observe(entity, native, state, args.BridgeId, cancel);
+        var before = Observe(entity, native, state, tr, args.BridgeId, cancel);
         double current = Value(before, edit.Parameter);
         if (SpdsAxisLabels.Token(before) != edit.ExpectedSpdsToken || current != edit.ExpectedValue)
             throw new DomainException("PRECONDITION_FAILED", "The selected SPDS dimension or its observed dependencies changed. Inspect it again.");
-        string? blocked = before is WallState wall ? WallBlockReason(wall, edit.Parameter) : StairBlockReason((StairState)before, edit.Parameter);
+        string? blocked = before switch
+        {
+            WallState wall => WallBlockReason(wall, edit.Parameter),
+            StairState stair => StairBlockReason(stair, edit.Parameter),
+            OpeningState opening => OpeningBlockReason(opening, edit.Parameter),
+            _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
+        };
         if (blocked != null)
             throw new DomainException(blocked, "The selected dimension cannot be edited within the verified native scope.");
         if (before is WallState wallWithOpenings && edit.Parameter == "height" && edit.Value < MinimumHeight(wallWithOpenings))
             throw new DomainException("SPDS_WALL_OPENING_CLEARANCE", "Requested height would clip an opening in this wall.",
                 false, new { minimum_height = MinimumHeight(wallWithOpenings) });
-        if (edit.Value != edit.ExpectedValue && !Detached(before.template_id) && !edit.AllowTemplateDetach)
+        if (before is OpeningState selected) RequireClearance(selected, edit);
+        if (before is not OpeningState && edit.Value != edit.ExpectedValue && !Detached(before.template_id) && !edit.AllowTemplateDetach)
             throw new DomainException("SPDS_TEMPLATE_DETACH_REQUIRES_CONSENT", "The native dimension setter can detach the catalog template. Supply allow_template_detach=true only when that change is authorized.");
         return new(entity.ObjectId, model, before);
     }
@@ -228,17 +244,23 @@ internal static class CadSpdsDimensions
                 materials[0] = layer;
             }
         }
-        else
+        else if (native is McPTStair stair)
         {
-            var stair = (McPTStair)native;
             if (edit.Parameter == "height") stair.Height = edit.Value;
             else stair.Width = edit.Value;
+        }
+        else
+        {
+            var opening = (McPTWallObjectBase)native;
+            if (edit.Parameter == "height") opening.Height = edit.Value;
+            else opening.Bottom = edit.Value;
         }
     }
 
     private static ElementState Expected(ElementState before, ElementState after, string parameter, double actual, bool changed, bool allowDetach)
     {
         if (!changed) return before;
+        if (before is OpeningState opening) return ExpectedOpening(opening, parameter, actual);
         long template = Detached(after.template_id) && (allowDetach || Detached(before.template_id))
             ? after.template_id : before.template_id;
         if (before is WallState wall)
@@ -309,7 +331,7 @@ internal static class CadSpdsDimensions
                 using var tr = transactions.StartTransaction();
                 var entity = (Db.Entity)tr.GetObject(prepared.Id, Db.OpenMode.ForRead);
                 using var native = Bind(entity, prepared.Model, state, edit);
-                var after = Observe(entity, native, state, args.BridgeId, job.CheckCancellation);
+                var after = Observe(entity, native, state, tr, args.BridgeId, job.CheckCancellation);
                 var before = prepared.Before;
                 double actual = Value(after, edit.Parameter);
                 var expected = Expected(before, after, edit.Parameter, actual, changed, edit.AllowTemplateDetach);

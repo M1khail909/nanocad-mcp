@@ -12,6 +12,7 @@ public static class SpdsDimensions
 {
     public const string WallOperation = "set_spds_wall_dimensions";
     public const string StairOperation = "set_spds_stair_dimensions";
+    public const string OpeningOperation = "set_spds_opening_dimensions";
     public const double Maximum = 1e9;
 
     internal static SpdsDimensionEdit Parse(JsonElement input, string path, string[] handles, string operation)
@@ -35,16 +36,24 @@ public static class SpdsDimensions
         if (token is not { Length: 64 } || !token.All(Uri.IsHexDigit))
             throw InputError.Create(path + ".expected_spds_token", "Use the current SHA-256 token from the SPDS inspection.");
         string? parameter = ReadText("parameter");
-        if (parameter != "height" && parameter != (operation == WallOperation ? "thickness" : "width"))
+        string secondaryParameter = operation switch
+        {
+            WallOperation => "thickness",
+            StairOperation => "width",
+            _ => "sill_height"
+        };
+        if (parameter != "height" && parameter != secondaryParameter)
             throw InputError.Create(path + ".parameter", "Use a dimension listed in editable_parameters for this native object.");
         bool detach = false;
         if (input.TryGetProperty("allow_template_detach", out var allow))
         {
+            if (operation == OpeningOperation)
+                throw InputError.Create(path + ".allow_template_detach", "Opening edits retain the existing catalog template.");
             if (allow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw InputError.Create(path + ".allow_template_detach", "Expected a boolean.");
             detach = allow.GetBoolean();
         }
-        bool zeroHeightAllowed = operation == StairOperation && parameter == "height";
-        return new(operation, handles[0], token.ToUpperInvariant(), parameter, ReadNumber("expected_value", true), ReadNumber("value", zeroHeightAllowed), detach);
+        bool zeroAllowed = operation == StairOperation && parameter == "height" || parameter == "sill_height";
+        return new(operation, handles[0], token.ToUpperInvariant(), parameter, ReadNumber("expected_value", true), ReadNumber("value", zeroAllowed), detach);
     }
 }
