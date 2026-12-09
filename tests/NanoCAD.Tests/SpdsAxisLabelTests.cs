@@ -80,5 +80,27 @@ internal static class SpdsAxisLabelTests
                 throw new Exception("Manual numbering changed another direction or label.");
             return Task.CompletedTask;
         });
+
+        await test("SPDS axis property edits distinguish visibility from rectangular grid pitch", () =>
+        {
+            object Property(string field, string direction, int index, object before, object after) => new
+            {
+                operation = SpdsAxisProperties.Operation, handles = new[] { "579" }, expected_axis_token = token,
+                direction, axis_index = index, parameter = field, expected_value = before, value = after
+            };
+            const string spacing = "spacing_from_previous";
+            var edit = (SpdsAxisPropertyEdit)Parse("model", Property(spacing, "x", 1, 4800, 5400)).Operations.Single();
+            if (edit.ExpectedValue is not 4800d || edit.Value is not 5400d ||
+                ((SpdsAxisPropertyEdit)Parse("model", Property("back_markers_hidden", "standalone", 0, true, false)).Operations.Single()).Value
+                    is not false)
+                throw new Exception("Axis property values lost their native types.");
+            Reject(() => Parse("model", Property(spacing, "x", 0, 4800, 5400)));
+            Reject(() => Parse("model", Property(spacing, "angular", 1, 4800, 5400)));
+            Reject(() => Parse("model", Property(spacing, "y", 1, 4800, 0)));
+            Reject(() => Parse("model", Property("visible", "x", 1, "true", false)));
+            Reject(() => Parse("model", Labels("x", 0, 0), Property(spacing, "x", 1, 4800, 5400)), "INVALID_OPERATION_ORDER");
+            Reject(() => Parse("paper", Property("visible", "x", 1, true, false)), "OUT_OF_SCOPE");
+            return Task.CompletedTask;
+        });
     }
 }

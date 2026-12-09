@@ -128,6 +128,7 @@ internal static class OutputSchemas
             ("copies", Array(Object(("operation_index", Integer()), ("source", Ref("ref")), ("created", Ref("ref"))))), ("undo_history", Text()));
         data["properties"]!["dynamic_block_changes"] = Array(DynamicBlockPropertiesSchema.Change(Ref("ref")));
         data["properties"]!["spds_axis_label_change"] = SpdsSchema.Change(Ref("ref"));
+        data["properties"]!["spds_axis_property_change"] = SpdsSchema.AxisPropertyChange(Ref("ref"));
         data["properties"]!["spds_dimension_change"] = SpdsSchema.DimensionChange(Ref("ref"));
         data["properties"]!["spds_opening_property_change"] = SpdsSchema.OpeningPropertyChange(Ref("ref"));
         data["properties"]!["spds_format_change"] = SpdsSchema.FormatChange(Ref("ref"));

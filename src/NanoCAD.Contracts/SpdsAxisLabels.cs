@@ -8,7 +8,12 @@ public sealed record SpdsAxisLabelEdit(string Handle, string ExpectedAxisToken, 
 
 public sealed record SpdsAxisMarker(int index, string label, double[] center_ocs, double radius);
 public sealed record SpdsAxisItem(string direction, int index, string axis_type, double[] geometry,
-    bool visible, bool markers_hidden, SpdsAxisMarker[] markers, string? naming_mode = null);
+    bool visible, bool markers_hidden, SpdsAxisMarker[] markers, string? naming_mode = null)
+{
+    public bool back_markers_hidden { get; init; }
+    public double? spacing_from_previous { get; init; }
+    public string[] editable_parameters { get; init; } = [];
+}
 public sealed record SpdsAxisLabelChange(EntityRef @ref, string direction, int axis_index, int marker_index,
     string previous_label, string label, string expected_axis_token);
 

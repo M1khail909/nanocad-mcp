@@ -59,6 +59,9 @@ internal static class SpdsSchema
             ["geometry"] = Array(Number()),
             ["visible"] = new JsonObject { ["type"] = "boolean" },
             ["markers_hidden"] = new JsonObject { ["type"] = "boolean" },
+            ["back_markers_hidden"] = new JsonObject { ["type"] = "boolean" },
+            ["spacing_from_previous"] = Nullable(Number()),
+            ["editable_parameters"] = Array(AxisPropertyParameter()),
             ["naming_mode"] = new JsonObject { ["enum"] = new JsonArray("manual", "automatic_from_start", "automatic_from_end", null) },
             ["markers"] = Array(Object(new JsonObject
             {
@@ -78,6 +81,40 @@ internal static class SpdsSchema
         ["marker_index"] = Index(),
         ["previous_label"] = Text(),
         ["label"] = Text(),
+        ["expected_axis_token"] = Token()
+    });
+
+    private static JsonObject AxisPropertyParameter() =>
+        new() { ["enum"] = new JsonArray("visible", "markers_hidden", "back_markers_hidden", "spacing_from_previous") };
+
+    private static JsonObject AxisSpacing() =>
+        new() { ["type"] = "number", ["exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum };
+
+    private static JsonObject AxisPropertyValue() =>
+        new() { ["anyOf"] = new JsonArray(new JsonObject { ["type"] = "boolean" }, AxisSpacing()) };
+
+    internal static JsonObject AxisPropertyOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 1;
+        handles["maxItems"] = 1;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["const"] = SpdsAxisProperties.Operation }, ["handles"] = handles,
+            ["expected_axis_token"] = Token(), ["direction"] = Direction(), ["axis_index"] = Index(),
+            ["parameter"] = AxisPropertyParameter(), ["expected_value"] = AxisPropertyValue(), ["value"] = AxisPropertyValue()
+        });
+        operation["description"] = "Edit one observed SPDS axis in Model Space. visible, markers_hidden and back_markers_hidden use booleans. spacing_from_previous edits a positive perpendicular distance in millimeters for an eligible rectangular-grid axis after the first. The native grid moves subsequent axes, stretches the perpendicular axes and recalculates marker centers. Read editable_parameters and the current value from inspect_objects with sections:[\"spds\"]. Preview with validate_only.";
+        operation["allOf"] = new JsonArray(
+            ParameterValueRule(new JsonArray("visible", "markers_hidden", "back_markers_hidden"), new JsonObject { ["type"] = "boolean" }),
+            ParameterValueRule(new JsonArray("spacing_from_previous"), AxisSpacing()));
+        return operation;
+    }
+
+    internal static JsonObject AxisPropertyChange(JsonObject reference) => Object(new JsonObject
+    {
+        ["ref"] = reference.DeepClone(), ["direction"] = Direction(), ["axis_index"] = Index(),
+        ["parameter"] = AxisPropertyParameter(), ["previous_value"] = AxisPropertyValue(), ["value"] = AxisPropertyValue(),
         ["expected_axis_token"] = Token()
     });
 

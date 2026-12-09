@@ -29,7 +29,8 @@ internal sealed class CadWriter
             throw new DomainException(_documents.IsOpen(args.DocumentId) ? "DOCUMENT_NOT_ACTIVE" : "DOCUMENT_CLOSED", "Requested document is no longer the active open document.");
         if (state.Revision != args.ExpectedRevision) throw new DomainException("STALE_DOCUMENT", "Document changed since expected_revision.", true);
         if (doc.IsReadOnly) throw new DomainException("DOCUMENT_READ_ONLY", "The document is read-only.");
-        bool settingsOnly = args is ModifyArguments settings && settings.Operations.All(op => op is EraseSpec or PropertiesSpec or ModelSketchVisibilitySpec436 or ModelBodyNameEdit or SpdsAxisLabelEdit or SpdsFormatEdit)
+        bool settingsOnly = args is ModifyArguments settings && settings.Operations.All(op => op is EraseSpec or PropertiesSpec or ModelSketchVisibilitySpec436 or ModelBodyNameEdit or SpdsAxisLabelEdit or SpdsFormatEdit ||
+            op is SpdsAxisPropertyEdit { Parameter: not "spacing_from_previous" })
             || args is StructureWriteArguments structureSettings && StructureWriteValidation.IsSettingsOnly(structureSettings.Operations);
         if (!settingsOnly && (int)doc.Database.Insunits != 4) throw new DomainException("UNSUPPORTED_UNITS", "Geometry and dimensional size writes require Millimeters; no implicit scaling is performed. Display/layer settings and erase do not convert coordinates.");
         using var tr = doc.Database.TransactionManager.StartTransaction();
