@@ -61,7 +61,9 @@ internal static class SpdsDimensionTests
             if (!((SpdsDimensionEdit)Parse("model", Item(allowTemplateDetach: true)).Operations.Single()).AllowTemplateDetach)
                 throw new Exception("Explicit template detach permission was discarded.");
             Reject(() => Parse("model", Item(allowTemplateDetach: "true")));
-            Reject(() => Parse("model", Item("length")));
+            if (((SpdsDimensionEdit)Parse("model", Item("length", 6300)).Operations.Single()).Value != 6300)
+                throw new Exception("The requested wall length was discarded.");
+            Reject(() => Parse("model", Item("baseline")));
             Reject(() => Parse("model", Item(value: 0)));
             Reject(() => Parse("model", Item(value: SpdsDimensions.Maximum + 1)));
             Reject(() => Parse("model", Item(), Item("thickness", 300)), "INVALID_OPERATION_ORDER");
@@ -88,9 +90,13 @@ internal static class SpdsDimensionTests
             if (edit.OperationName != SpdsDimensions.StairOperation || edit.Parameter != "height" || edit.Value != 0 ||
                 ((SpdsDimensionEdit)Parse("width", 1250).Operations.Single()).Value != 1250 ||
                 ((SpdsDimensionEdit)Parse("step_depth", 320).Operations.Single()).Value != 320 ||
-                ((SpdsDimensionEdit)Parse("step_count", 12).Operations.Single()).Value != 12)
+                ((SpdsDimensionEdit)Parse("step_count", 12).Operations.Single()).Value != 12 ||
+                ((SpdsDimensionEdit)Parse("run", 3600).Operations.Single()).Value != 3600 ||
+                ((SpdsDimensionEdit)Parse("first_step_offset", 75).Operations.Single()).Value != 75 ||
+                ((SpdsDimensionEdit)Parse("last_step_offset", 0).Operations.Single()).Value != 0)
                 throw new Exception("The stair writer lost the requested dimension.");
-            foreach (var incorrect in new[] { ("thickness", 1250d), ("width", 0d), ("height", -1d), ("step_depth", 0d), ("step_count", 12.5d) })
+            foreach (var incorrect in new[] { ("thickness", 1250d), ("width", 0d), ("height", -1d), ("step_depth", 0d), ("step_count", 12.5d),
+                ("run", 0d), ("first_step_offset", -1d), ("last_step_offset", -1d) })
             {
                 try { Parse(incorrect.Item1, incorrect.Item2); }
                 catch (DomainException) { continue; }

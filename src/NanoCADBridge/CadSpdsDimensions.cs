@@ -18,7 +18,7 @@ internal static partial class CadSpdsDimensions
     private sealed record WallState(string kind, EntityRef @ref, string native_id, string document, string owner,
         string layer, string parent, string[] children, string[] reactors, long template_id, string? floor,
         string justification, string wall_type, string representation, bool reversed, bool is_arc,
-        double[] baseline, Material[] materials, Opening[] openings, double height, double thickness) : ElementState(kind, @ref, template_id);
+        double[] baseline, Material[] materials, Opening[] openings, double height, double thickness, double length) : ElementState(kind, @ref, template_id);
     private sealed record StairEdges(double start_left, double start_right, double end_left, double end_right);
     private sealed record StairState(string kind, EntityRef @ref, string native_id, string document, string owner,
         string layer, string parent, string[] children, string[] reactors, long template_id, string justification,
@@ -66,8 +66,8 @@ internal static partial class CadSpdsDimensions
             budget.Add(value);
             materials.Add(value);
         }
-        double height = wall.Height, thickness = wall.Width;
-        if (!double.IsFinite(height) || !double.IsFinite(thickness) || baseline.Any(value => !double.IsFinite(value)) ||
+        double height = wall.Height, thickness = wall.Width, length = wall.Length;
+        if (!double.IsFinite(height) || !double.IsFinite(thickness) || !double.IsFinite(length) || baseline.Any(value => !double.IsFinite(value)) ||
             materials.Any(row => !double.IsFinite(row.width)))
             throw new DomainException("SPDS_GEOMETRY_UNAVAILABLE", "The native wall reported nonfinite geometry or layer dimensions.");
         var snapshot = new WallState("wall", new(instance, state.Id, entity.Handle.ToString()), wall.ID.ToString(),
@@ -75,7 +75,7 @@ internal static partial class CadSpdsDimensions
             db.ChildrenIds.Select(id => id.ToString()).OrderBy(id => id, StringComparer.Ordinal).ToArray(),
             CadSpdsNative.ReactorHandles(entity), wall.TemplateID, wall.FloorDescription, wall.Justtify.ToString(),
             wall.WallType.ToString(), wall.Representation.ToString(), wall.ComponentsAreReversed, wall.IsArc, baseline,
-            materials.ToArray(), openings.OrderBy(row => row.handle, StringComparer.Ordinal).ToArray(), height, thickness);
+            materials.ToArray(), openings.OrderBy(row => row.handle, StringComparer.Ordinal).ToArray(), height, thickness, length);
         SerializedCapacity357.Check(snapshot, Wire.PayloadBudget - 16384, cancel);
         return snapshot;
     }
@@ -115,14 +115,51 @@ internal static partial class CadSpdsDimensions
         if (wall.openings.Any(item => !item.height.HasValue)) return "SPDS_WALL_OPENING_UNVERIFIED";
         if (parameter == "thickness" && (wall.is_arc || wall.openings.Length != 0 || wall.reactors.Length != 0 ||
             wall.materials is not [{ } layer] || !Near(layer.width, wall.thickness))) return "SPDS_WALL_THICKNESS_SCOPE";
+        if (parameter == "length" && (wall.is_arc || wall.children.Length != 0 || wall.openings.Length != 0 || wall.reactors.Length != 0 ||
+            wall.thickness <= 0 || !StraightRun(wall.baseline, wall.length))) return "SPDS_WALL_LENGTH_SCOPE";
         return null;
+    }
+
+    private static void RequireIsolatedWall(Db.Transaction tr, Db.ObjectId model, McPTWall native, WallState wall,
+        double newLength, Action cancel)
+    {
+        var points = wall.baseline;
+        var end = EndAt(points, newLength);
+        double margin = wall.thickness + Math.Abs(points[7]);
+        double minX = Math.Min(Math.Min(points[0], points[3]), end.X) - margin;
+        double maxX = Math.Max(Math.Max(points[0], points[3]), end.X) + margin;
+        double minY = Math.Min(Math.Min(points[1], points[4]), end.Y) - margin;
+        double maxY = Math.Max(Math.Max(points[1], points[4]), end.Y) + margin;
+        var owner = (Db.BlockTableRecord)tr.GetObject(model, Db.OpenMode.ForRead);
+        foreach (Db.ObjectId candidate in owner)
+        {
+            cancel();
+            if (candidate.IsErased || candidate.OldIdPtr == native.ID.ToOldIdPtr()) continue;
+            var id = McObjectId.FromOldIdPtr(candidate.OldIdPtr);
+            if (id.IsNull) continue;
+
+            // Some openings have a WallID even when the wall's SubObjects collection is empty.
+            using var opening = CadSpdsNative.Opening(id);
+            if (opening?.WallID == native.ID)
+                throw new DomainException("SPDS_WALL_LENGTH_ATTACHED_OPENING", "A native opening refers to this wall.");
+
+            using var neighbor = id.GetObjectOfType<McPTWall>();
+            if (neighbor == null) continue;
+            var entity = (Db.Entity)tr.GetObject(candidate, Db.OpenMode.ForRead);
+            var bounds = CadTargetedRead407.ReadBounds(entity, cancel);
+            if (bounds is not { } box || box.MinX <= maxX && box.MaxX >= minX && box.MinY <= maxY && box.MaxY >= minY)
+                throw new DomainException("SPDS_WALL_LENGTH_NEARBY_WALL", "The current or proposed wall footprint can affect a neighboring wall.",
+                    false, new { neighboring_handle = candidate.Handle.ToString() });
+        }
     }
 
     private static string? StairBlockReason(StairState stair, string parameter)
     {
         if (stair.children.Length != 0 || stair.reactors.Length != 0) return "SPDS_STAIR_DEPENDENCY_SCOPE";
-        if (parameter is "step_depth" or "step_count" && (stair.is_arc || !Near(stair.first_step_offset, 0) || !Near(stair.last_step_offset, 0) ||
-            StepCount(stair.run, stair.step_depth) != stair.step_count)) return "SPDS_STAIR_STEP_LAYOUT_SCOPE";
+        if (StairLayoutParameter(parameter) && (stair.is_arc || !StraightRun(stair.baseline, stair.run) ||
+            stair.first_step_offset < 0 || stair.last_step_offset < 0 ||
+            StepCount(stair.run - stair.first_step_offset - stair.last_step_offset, stair.step_depth) != stair.step_count ||
+            stair.step_count < 1)) return "SPDS_STAIR_STEP_LAYOUT_SCOPE";
         if (parameter == "width")
         {
             var edges = stair.edge_widths;
@@ -138,6 +175,31 @@ internal static partial class CadSpdsDimensions
         var count = run / depth;
         var integral = Math.Round(count);
         return Near(integral, count) ? integral : Math.Floor(count);
+    }
+
+    private static bool StairLayoutParameter(string parameter) =>
+        parameter is "step_depth" or "step_count" or "run" or "first_step_offset" or "last_step_offset";
+
+    private static double StairUsableRun(StairState stair, string parameter, double next) =>
+        (parameter == "run" ? next : stair.run) -
+        (parameter == "first_step_offset" ? next : stair.first_step_offset) -
+        (parameter == "last_step_offset" ? next : stair.last_step_offset);
+
+    private static bool StraightRun(double[] points, double observedLength) =>
+        observedLength > 0 && Near(observedLength, AxisVector(points).Length);
+
+    private static Multicad.Geometry.Vector3d AxisVector(double[] points) =>
+        new(points[3] - points[0], points[4] - points[1], points[5] - points[2]);
+
+    private static Point EndAt(double[] points, double length) =>
+        new Point(points[0], points[1], points[2]) + AxisVector(points).GetNormal() * length;
+
+    private static double[] VerifyEnd(double[] before, double[] after, double length)
+    {
+        var target = Coordinates(EndAt(before, length));
+        if (!target.Select((coordinate, index) => Near(coordinate, after[index + 3])).All(match => match))
+            throw new DomainException("SPDS_ENDPOINT_READBACK_MISMATCH", "The observed native endpoint did not retain the requested position on its baseline.");
+        return [.. before[..3], .. after[3..6], .. before[6..]];
     }
 
     private static double TreadForCount(double run, double count)
@@ -166,10 +228,10 @@ internal static partial class CadSpdsDimensions
 
     private static object ReadWall(WallState wall)
     {
-        var operations = new[] { "height", "thickness" };
+        var operations = new[] { "height", "thickness", "length" };
         return new
         {
-            wall.kind, wall.@ref, wall.height, wall.thickness, wall.floor, wall.is_arc, wall.baseline, template_id = TemplateId(wall.template_id),
+            wall.kind, wall.@ref, wall.height, wall.thickness, wall.length, wall.floor, wall.is_arc, wall.baseline, template_id = TemplateId(wall.template_id),
             wall.representation, wall.openings, wall.materials,
             editable_parameters = operations.Where(parameter => WallBlockReason(wall, parameter) == null).ToArray(),
             blocked_parameters = operations.Where(parameter => WallBlockReason(wall, parameter) != null)
@@ -181,7 +243,7 @@ internal static partial class CadSpdsDimensions
 
     private static object ReadStair(StairState stair)
     {
-        var operations = new[] { "height", "width", "step_depth", "step_count" };
+        var operations = new[] { "height", "width", "step_depth", "step_count", "run", "first_step_offset", "last_step_offset" };
         return new
         {
             stair.kind, stair.@ref, stair.height, stair.width, stair.is_arc, stair.baseline, stair.justification,
@@ -204,12 +266,15 @@ internal static partial class CadSpdsDimensions
 
     private static double Value(ElementState state, string parameter) => state switch
     {
-        WallState wall => parameter == "height" ? wall.height : wall.thickness,
+        WallState wall => parameter switch { "height" => wall.height, "length" => wall.length, _ => wall.thickness },
         StairState stair => parameter switch
         {
             "height" => stair.height,
             "step_depth" => stair.step_depth,
             "step_count" => stair.step_count,
+            "run" => stair.run,
+            "first_step_offset" => stair.first_step_offset,
+            "last_step_offset" => stair.last_step_offset,
             _ => stair.width
         },
         OpeningState opening => parameter switch
@@ -257,19 +322,27 @@ internal static partial class CadSpdsDimensions
             throw new DomainException("SPDS_WALL_OPENING_CLEARANCE", "Requested height would clip an opening in this wall.",
                 false, new { minimum_height = MinimumHeight(wallWithOpenings) });
         if (before is OpeningState selected) RequireClearance(selected, edit);
-        if (before is StairState stepLayout && edit.Parameter is "step_depth" or "step_count" &&
-            (edit.Parameter == "step_count" ? edit.Value : StepCount(stepLayout.run, edit.Value)) is not (>= 1 and <= Wire.PayloadBudget / 64))
-            throw new DomainException("SPDS_STAIR_STEP_COUNT_RANGE", "The proposed tread depth does not produce a bounded nonempty flight.");
+        if (before is WallState linearWall && edit.Parameter == "length" && edit.Value != edit.ExpectedValue)
+            RequireIsolatedWall(tr, model, (McPTWall)native, linearWall, edit.Value, cancel);
+        if (before is StairState stepLayout && StairLayoutParameter(edit.Parameter))
+        {
+            var usable = StairUsableRun(stepLayout, edit.Parameter, edit.Value);
+            var count = edit.Parameter == "step_count" ? edit.Value :
+                StepCount(usable, edit.Parameter == "step_depth" ? edit.Value : stepLayout.step_depth);
+            if (usable <= 0 || count is not (>= 1 and <= Wire.PayloadBudget / 64))
+                throw new DomainException("SPDS_STAIR_STEP_COUNT_RANGE", "The proposed run, offset or tread depth does not produce a bounded nonempty flight.");
+        }
         if (before is not OpeningState && edit.Value != edit.ExpectedValue && !Detached(before.template_id) && !edit.AllowTemplateDetach)
             throw new DomainException("SPDS_TEMPLATE_DETACH_REQUIRES_CONSENT", "The native dimension setter can detach the catalog template. Supply allow_template_detach=true only when that change is authorized.");
         return new(entity.ObjectId, model, before);
     }
 
-    private static void SetNative(McPtObject native, SpdsDimensionEdit edit)
+    private static void SetNative(McPtObject native, SpdsDimensionEdit edit, ElementState before)
     {
         if (native is McPTWall wall)
         {
             if (edit.Parameter == "height") wall.Height = edit.Value;
+            else if (edit.Parameter == "length") wall.EndPoint = EndAt(((WallState)before).baseline, edit.Value);
             else
             {
                 wall.Width = edit.Value;
@@ -283,7 +356,10 @@ internal static partial class CadSpdsDimensions
         {
             if (edit.Parameter == "height") stair.Height = edit.Value;
             else if (edit.Parameter == "step_depth") stair.StepWidth = edit.Value;
-            else if (edit.Parameter == "step_count") stair.StepWidth = TreadForCount(stair.Length, edit.Value);
+            else if (edit.Parameter == "step_count") stair.StepWidth = TreadForCount(StairUsableRun((StairState)before, edit.Parameter, edit.Value), edit.Value);
+            else if (edit.Parameter == "run") stair.EndPoint = EndAt(((StairState)before).baseline, edit.Value);
+            else if (edit.Parameter == "first_step_offset") stair.StartFootstepOffset = edit.Value;
+            else if (edit.Parameter == "last_step_offset") stair.EndFootstepOffset = edit.Value;
             else stair.Width = edit.Value;
         }
         else
@@ -302,23 +378,35 @@ internal static partial class CadSpdsDimensions
         long template = Detached(after.template_id) && (allowDetach || Detached(before.template_id))
             ? after.template_id : before.template_id;
         if (before is WallState wall)
-            return parameter == "height" ? wall with { height = actual, template_id = template } : wall with
+            return parameter switch
             {
-                thickness = actual, template_id = template, materials = [wall.materials[0] with { width = actual }]
+                "height" => wall with { height = actual, template_id = template },
+                "length" => wall with { length = actual, baseline = VerifyEnd(wall.baseline, ((WallState)after).baseline, actual), template_id = template },
+                _ => wall with { thickness = actual, template_id = template, materials = [wall.materials[0] with { width = actual }] }
             };
 
         var stair = (StairState)before;
         if (parameter == "height") return stair with { height = actual, template_id = template };
-        if (parameter == "step_depth") return stair with
+        if (StairLayoutParameter(parameter))
         {
-            step_depth = actual, step_count = (int)StepCount(stair.run, actual), template_id = template
-        };
-        if (parameter == "step_count")
-        {
-            var depth = ((StairState)after).step_depth;
-            if (!Near(depth, TreadForCount(stair.run, actual)))
+            var usable = StairUsableRun(stair, parameter, actual);
+            double depth = parameter switch
+            {
+                "step_depth" => actual,
+                "step_count" => ((StairState)after).step_depth,
+                _ => stair.step_depth
+            };
+            if (parameter == "step_count" && !Near(depth, TreadForCount(usable, actual)))
                 throw new DomainException("SPDS_STAIR_STEP_READBACK_MISMATCH", "The recalculated tread depth was not retained.");
-            return stair with { step_depth = depth, step_count = (int)actual, template_id = template };
+            return stair with
+            {
+                step_depth = depth, step_count = parameter == "step_count" ? (int)actual : (int)StepCount(usable, depth),
+                run = parameter == "run" ? actual : stair.run,
+                baseline = parameter == "run" ? VerifyEnd(stair.baseline, ((StairState)after).baseline, actual) : stair.baseline,
+                first_step_offset = parameter == "first_step_offset" ? actual : stair.first_step_offset,
+                last_step_offset = parameter == "last_step_offset" ? actual : stair.last_step_offset,
+                template_id = template
+            };
         }
 
         var observed = (StairState)after;
@@ -370,7 +458,7 @@ internal static partial class CadSpdsDimensions
                     started = true;
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
                     if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty);
-                    else SetNative(native, dimension!);
+                    else SetNative(native, dimension!, prepared.Before);
                     if (!native.DbEntity.Update())
                         throw new DomainException("SPDS_DIMENSION_UPDATE_FAILED", "The native SPDS object did not confirm regeneration.");
                     tr.Commit();
@@ -417,8 +505,8 @@ internal static partial class CadSpdsDimensions
                     spds_dimension_change = new(after.@ref, after.kind, edit.Parameter, edit.ExpectedValue, actual, token,
                         TemplateId(before.template_id), TemplateId(after.template_id))
                     {
-                        previous_step_count = edit.Parameter is "step_depth" or "step_count" ? ((StairState)before).step_count : null,
-                        step_count = edit.Parameter is "step_depth" or "step_count" ? ((StairState)after).step_count : null,
+                        previous_step_count = StairLayoutParameter(edit.Parameter) ? ((StairState)before).step_count : null,
+                        step_count = StairLayoutParameter(edit.Parameter) ? ((StairState)after).step_count : null,
                         previous_step_depth = edit.Parameter == "step_count" ? ((StairState)before).step_depth : null,
                         step_depth = edit.Parameter == "step_count" ? ((StairState)after).step_depth : null
                     }

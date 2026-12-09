@@ -53,7 +53,12 @@ public static class SpdsDimensions
             StairOperation => "width",
             _ => "sill_height"
         };
-        bool extra = operation == OpeningOperation && parameter == "width" || operation == StairOperation && parameter is "step_depth" or "step_count";
+        bool extra = operation switch
+        {
+            WallOperation => parameter == "length",
+            StairOperation => parameter is "step_depth" or "step_count" or "run" or "first_step_offset" or "last_step_offset",
+            _ => parameter == "width"
+        };
         if (parameter == null || (parameter != "height" && parameter != secondaryParameter && !extra))
             throw InputError.Create(path + ".parameter", "Use a dimension listed in editable_parameters for this native object.");
         bool detach = false;
@@ -65,7 +70,8 @@ public static class SpdsDimensions
                 throw InputError.Create(path + ".allow_template_detach", "Expected a boolean.");
             detach = allow.GetBoolean();
         }
-        bool zeroAllowed = operation == StairOperation && parameter == "height" || parameter == "sill_height";
+        bool zeroAllowed = operation == StairOperation && parameter is "height" or "first_step_offset" or "last_step_offset" ||
+            parameter == "sill_height";
         return new(operation, handles[0], token.ToUpperInvariant(), parameter, ReadNumber("expected_value", true), ReadNumber("value", zeroAllowed), detach);
     }
 }
