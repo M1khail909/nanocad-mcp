@@ -25,10 +25,12 @@ internal static class SpdsFormatTests
             }
             var marks = (SpdsFormatEdit)Parse(Item("centring_marks", false, true)).Operations.Single();
             var sheet = (SpdsFormatEdit)Parse(Item("sheet", 0, 7)).Operations.Single();
-            if (marks.Value is not true || sheet.Value is not 7 || sheet.ExpectedFormatToken != token)
+            var sheetCount = (SpdsFormatEdit)Parse(Item("sheet_count", 0, 12)).Operations.Single();
+            if (marks.Value is not true || sheet.Value is not 7 || sheet.ExpectedFormatToken != token || sheetCount.Value is not 12)
                 throw new Exception("Format properties lost their native types.");
             Reject(() => Parse(Item("centring_marks", "false", "true")));
             Reject(() => Parse(Item("sheet", 1, -2)));
+            Reject(() => Parse(Item("sheet_count", 1, 2.5)));
             Reject(() => Parse(Item("sheet", 0, 7), Item("centring_marks", false, true)), "INVALID_OPERATION_ORDER");
             return Task.CompletedTask;
         });

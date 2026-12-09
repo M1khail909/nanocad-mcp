@@ -32,9 +32,9 @@ public static class SpdsFormat
             throw InputError.Create(path + ".expected_format_token", "Use the current SHA-256 token from the format inspection.");
         return parameter switch
         {
-            "sheet" => new(handles[0], token.ToUpperInvariant(), parameter, Sheet("expected_value"), Sheet("value")),
+            "sheet" or "sheet_count" => new(handles[0], token.ToUpperInvariant(), parameter, Sheet("expected_value"), Sheet("value")),
             "centring_marks" => new(handles[0], token.ToUpperInvariant(), parameter, Flag("expected_value"), Flag("value")),
-            _ => throw InputError.Create(path + ".parameter", "Use sheet or centring_marks from the format inspection.")
+            _ => throw InputError.Create(path + ".parameter", "Use sheet, sheet_count or centring_marks from the format inspection.")
         };
     }
 }

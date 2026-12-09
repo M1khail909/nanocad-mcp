@@ -199,7 +199,7 @@ internal static class SpdsSchema
         ["expected_spds_token"] = Token()
     });
 
-    private static JsonObject FormatParameter() => new() { ["enum"] = new JsonArray("sheet", "centring_marks") };
+    private static JsonObject FormatParameter() => new() { ["enum"] = new JsonArray("sheet", "sheet_count", "centring_marks") };
 
     private static JsonObject FormatValue() => new() { ["type"] = new JsonArray("integer", "boolean"), ["minimum"] = 0, ["maximum"] = int.MaxValue };
 
@@ -214,10 +214,10 @@ internal static class SpdsSchema
             ["expected_format_token"] = Token(), ["parameter"] = FormatParameter(),
             ["expected_value"] = FormatValue(), ["value"] = FormatValue()
         });
-        operation["description"] = "Edit one native SPDS sheet number or centring mark display on its active Model or Paper space. Read inspect_objects with sections:[\"spds\"] and use the fresh token and value. Editing sheet numbers requires automatic numbering to be off and an ordinary numeric number. Paper requires the ordinary active sheet outside its model viewport. Use validate_only to check the selected format before mutation.";
+        operation["description"] = "Edit one native SPDS sheet number, the total shown on that format, or centring mark display on its active Model or Paper space. Numeric fields require manual numbering. A nonzero total cannot be below the current sheet number. Use the current SPDS format token and validate_only before writing. Paper requires the ordinary active sheet outside its model viewport.";
         operation["allOf"] = new JsonArray(new JsonObject
         {
-            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = "sheet" } } },
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("sheet", "sheet_count") } } },
             ["then"] = FormatValueTypes("integer"), ["else"] = FormatValueTypes("boolean")
         });
         return operation;
@@ -239,6 +239,10 @@ internal static class SpdsSchema
         ["origin"] = Array(Number()), ["direction"] = Array(Number()), ["autonumber"] = new JsonObject { ["type"] = "boolean" },
         ["sheet"] = new JsonObject { ["type"] = "integer" }, ["sheet_count"] = new JsonObject { ["type"] = "integer" },
         ["sheet_text"] = Nullable(Text()),
+        ["sheet_count_text"] = Nullable(Text()), ["dimension_scale"] = Number(), ["template"] = Number(),
+        ["zones"] = new JsonObject { ["type"] = "boolean" }, ["first_zone"] = new JsonObject { ["type"] = "integer" },
+        ["last_zone"] = new JsonObject { ["type"] = "integer" }, ["additional_fields"] = new JsonObject { ["type"] = "boolean" },
+        ["text_style"] = Nullable(Text()), ["print_area"] = new JsonObject { ["type"] = "integer" },
         ["editable_parameters"] = Array(FormatParameter()), ["expected_format_token"] = Token()
     });
 

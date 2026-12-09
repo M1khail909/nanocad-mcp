@@ -45,17 +45,28 @@ internal static class CadSpdsFormats
     internal static object Read(Db.Entity entity, McFormat native, DocumentState state, string instance, Action cancel)
     {
         var format = Observe(entity, native, state, instance, cancel);
+        var editable = new List<string>();
+        if (CanSetNumber(format, false)) editable.Add("sheet");
+        if (CanSetNumber(format, true)) editable.Add("sheet_count");
+        editable.Add("centring_marks");
         return new
         {
             format.kind, format.@ref, format.designation, format.centring_marks, format.size, format.format_type, format.width, format.height,
             format.horizontal, format.origin, format.direction, format.autonumber, format.sheet, format.sheet_count, format.sheet_text,
-            editable_parameters = CanSetSheet(format) ? new[] { "sheet", "centring_marks" } : new[] { "centring_marks" },
+            format.sheet_count_text, format.dimension_scale, format.zones, format.first_zone, format.last_zone,
+            format.template, format.additional_fields, format.text_style, format.print_area, editable_parameters = editable,
             expected_format_token = SpdsAxisLabels.Token(format)
         };
     }
 
-    private static bool CanSetSheet(Snapshot format) => !format.autonumber && format.sheet >= 0 &&
-        (string.IsNullOrEmpty(format.sheet_text) || format.sheet_text == format.sheet.ToString(CultureInfo.InvariantCulture));
+    private static bool CanSetNumber(Snapshot format, bool total)
+    {
+        var value = total ? format.sheet_count : format.sheet;
+        var text = total ? format.sheet_count_text : format.sheet_text;
+        return !format.autonumber && value >= 0 && (string.IsNullOrEmpty(text) || text == value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static string NumberText(int number) => number == 0 ? "" : number.ToString(CultureInfo.InvariantCulture);
 
     internal static void Preflight(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel)
     {
@@ -73,19 +84,23 @@ internal static class CadSpdsFormats
         var model = table[Db.BlockTableRecord.ModelSpace];
         using var native = CadSpdsNative.Bind(entity, model, state, id => id.GetObjectOfType<McFormat>(), owner);
         var before = Observe(entity, native, state, args.BridgeId, cancel);
-        object current = edit.Parameter == "sheet" ? before.sheet : before.centring_marks;
+        object current = edit.Parameter switch { "sheet" => before.sheet, "sheet_count" => before.sheet_count, _ => before.centring_marks };
         if (SpdsAxisLabels.Token(before) != edit.ExpectedFormatToken || !Equals(current, edit.ExpectedValue))
             throw new DomainException("PRECONDITION_FAILED", "The selected native format or its property changed. Inspect it again.");
         var expected = before;
-        if (edit.Parameter == "sheet")
+        if (edit.Parameter is "sheet" or "sheet_count")
         {
+            bool total = edit.Parameter == "sheet_count";
             int number = (int)edit.Value;
-            if (!CanSetSheet(before))
+            if (!CanSetNumber(before, total))
                 throw new DomainException("SPDS_FORMAT_SHEET_NUMBER_SCOPE", "Editing the sheet requires manual numbering and an ordinary numeric value.");
-            if (before.sheet_count > 0 && number > before.sheet_count)
+            int sheet = total ? before.sheet : number;
+            int sheetCount = total ? number : before.sheet_count;
+            if (sheetCount > 0 && sheet > sheetCount)
                 throw new DomainException("SPDS_FORMAT_SHEET_COUNT", "The sheet number exceeds the current sheet count.");
-            if (number != before.sheet)
-                expected = before with { sheet = number, sheet_text = number == 0 ? "" : number.ToString(CultureInfo.InvariantCulture) };
+            if (!Equals(current, number))
+                expected = total ? before with { sheet_count = number, sheet_count_text = NumberText(number) }
+                    : before with { sheet = number, sheet_text = NumberText(number) };
         }
         else expected = before with { centring_marks = (bool)edit.Value };
         return new(entity.ObjectId, model, owner, expected);
@@ -129,6 +144,12 @@ internal static class CadSpdsFormats
                         int number = (int)edit.Value;
                         native.Sheet = number;
                         if (number == 0) native.SheetEx = "";
+                    }
+                    else if (edit.Parameter == "sheet_count")
+                    {
+                        int count = (int)edit.Value;
+                        native.SheetCount = count;
+                        if (count == 0) native.SheetCountEx = "";
                     }
                     else native.CentringMarks = (bool)edit.Value;
                     if (!native.DbEntity.Update())
