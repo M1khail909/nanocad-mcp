@@ -208,13 +208,13 @@ internal static class SpdsSchema
         });
         operation["description"] = "Set one native SPDS door or window property. mirror_x and mirror_y are booleans. representation is Full or Simple. panel_position is a signed frame offset in millimeters for an attached window. Read current values and editable_parameters from inspect_objects with sections:[\"spds\"]. Preserve the catalog template and wall link. Preview with validate_only.";
         operation["allOf"] = new JsonArray(
-            OpeningValueRule(new JsonArray("mirror_x", "mirror_y"), new JsonObject { ["type"] = "boolean" }),
-            OpeningValueRule(new JsonArray("representation"), new JsonObject { ["enum"] = new JsonArray("Full", "Simple") }),
-            OpeningValueRule(new JsonArray("panel_position"), Number()));
+            ParameterValueRule(new JsonArray("mirror_x", "mirror_y"), new JsonObject { ["type"] = "boolean" }),
+            ParameterValueRule(new JsonArray("representation"), new JsonObject { ["enum"] = new JsonArray("Full", "Simple") }),
+            ParameterValueRule(new JsonArray("panel_position"), Number()));
         return operation;
     }
 
-    private static JsonObject OpeningValueRule(JsonArray parameters, JsonObject value) => new()
+    private static JsonObject ParameterValueRule(JsonArray parameters, JsonObject value) => new()
     {
         ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = parameters } } },
         ["then"] = new JsonObject { ["properties"] = new JsonObject { ["expected_value"] = value.DeepClone(), ["value"] = value } }
@@ -243,9 +243,16 @@ internal static class SpdsSchema
         ["expected_spds_token"] = Token()
     });
 
-    private static JsonObject FormatParameter() => new() { ["enum"] = new JsonArray("sheet", "sheet_count", "centring_marks") };
+    private static JsonObject FormatParameter() => new() { ["enum"] = new JsonArray("sheet", "sheet_count", "centring_marks",
+        "horizontal", "zones", "additional_fields", "dimension_scale", "first_zone", "size") };
 
-    private static JsonObject FormatValue() => new() { ["type"] = new JsonArray("integer", "boolean"), ["minimum"] = 0, ["maximum"] = int.MaxValue };
+    private static JsonObject FormatSize() => new() { ["enum"] = new JsonArray("A0", "A1", "A2", "A3", "A4") };
+
+    private static JsonObject FormatValue() => new()
+    {
+        ["anyOf"] = new JsonArray(new JsonObject { ["type"] = "boolean" },
+            new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = int.MaxValue }, FormatSize())
+    };
 
     internal static JsonObject FormatOperation()
     {
@@ -258,22 +265,15 @@ internal static class SpdsSchema
             ["expected_format_token"] = Token(), ["parameter"] = FormatParameter(),
             ["expected_value"] = FormatValue(), ["value"] = FormatValue()
         });
-        operation["description"] = "Edit one native SPDS sheet number, the total shown on that format, or centring mark display on its active Model or Paper space. Numeric fields require manual numbering. A nonzero total cannot be below the current sheet number. Use the current SPDS format token and validate_only before writing. Paper requires the ordinary active sheet outside its model viewport.";
-        operation["allOf"] = new JsonArray(new JsonObject
-        {
-            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("sheet", "sheet_count") } } },
-            ["then"] = FormatValueTypes("integer"), ["else"] = FormatValueTypes("boolean")
-        });
+        operation["description"] = "Edit one native SPDS format property in Model or on the active ordinary Paper sheet. Sheet numbers require manual numbering. Size and orientation apply to standard A0–A4 formats, with the original placement retained. first_zone also updates the derived last zone. Use the current token and the current value from inspect_objects, and preview with validate_only.";
+        operation["allOf"] = new JsonArray(
+            ParameterValueRule(new JsonArray("sheet", "sheet_count"), Index()),
+            ParameterValueRule(new JsonArray("first_zone"), new JsonObject { ["type"] = "integer", ["minimum"] = 1 }),
+            ParameterValueRule(new JsonArray("centring_marks", "horizontal", "zones", "additional_fields"), new JsonObject { ["type"] = "boolean" }),
+            ParameterValueRule(new JsonArray("dimension_scale"), new JsonObject { ["type"] = "number", ["exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }),
+            ParameterValueRule(new JsonArray("size"), FormatSize()));
         return operation;
     }
-
-    private static JsonObject FormatValueTypes(string type) => new()
-    {
-        ["properties"] = new JsonObject
-        {
-            ["expected_value"] = new JsonObject { ["type"] = type }, ["value"] = new JsonObject { ["type"] = type }
-        }
-    };
 
     internal static JsonObject FormatInventory(JsonObject reference) => Object(new JsonObject
     {

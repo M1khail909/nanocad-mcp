@@ -48,7 +48,11 @@ internal static class CadSpdsFormats
         var editable = new List<string>();
         if (CanSetNumber(format, false)) editable.Add("sheet");
         if (CanSetNumber(format, true)) editable.Add("sheet_count");
-        editable.Add("centring_marks");
+        editable.AddRange(["centring_marks", "zones", "additional_fields"]);
+        if (format.dimension_scale > 0 && format.dimension_scale <= SpdsDimensions.Maximum) editable.Add("dimension_scale");
+        if (format.multiplicity == 1 && StandardDimensions(format.size) is { } standard && MatchesFormatDimensions(format, standard))
+            editable.AddRange(["horizontal", "size"]);
+        if (format.first_zone > 0 && format.last_zone >= format.first_zone) editable.Add("first_zone");
         return new
         {
             format.kind, format.@ref, format.designation, format.centring_marks, format.size, format.format_type, format.width, format.height,
@@ -68,6 +72,16 @@ internal static class CadSpdsFormats
 
     private static string NumberText(int number) => number == 0 ? "" : number.ToString(CultureInfo.InvariantCulture);
 
+    private static (int Short, int Long)? StandardDimensions(string size) => size switch
+    {
+        "A0" => (841, 1189), "A1" => (594, 841), "A2" => (420, 594), "A3" => (297, 420), "A4" => (210, 297),
+        _ => null
+    };
+
+    private static bool MatchesFormatDimensions(Snapshot format, (int Short, int Long) dimensions) =>
+        format.width == (format.horizontal ? dimensions.Long : dimensions.Short) &&
+        format.height == (format.horizontal ? dimensions.Short : dimensions.Long);
+
     internal static void Preflight(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel)
     {
         CadSpdsNative.RequireRuntime();
@@ -84,7 +98,19 @@ internal static class CadSpdsFormats
         var model = table[Db.BlockTableRecord.ModelSpace];
         using var native = CadSpdsNative.Bind(entity, model, state, id => id.GetObjectOfType<McFormat>(), owner);
         var before = Observe(entity, native, state, args.BridgeId, cancel);
-        object current = edit.Parameter switch { "sheet" => before.sheet, "sheet_count" => before.sheet_count, _ => before.centring_marks };
+        object current = edit.Parameter switch
+        {
+            "sheet" => before.sheet,
+            "sheet_count" => before.sheet_count,
+            "centring_marks" => before.centring_marks,
+            "horizontal" => before.horizontal,
+            "zones" => before.zones,
+            "additional_fields" => before.additional_fields,
+            "dimension_scale" => before.dimension_scale,
+            "first_zone" => before.first_zone,
+            "size" => before.size,
+            _ => throw new InvalidOperationException("Unsupported native format property.")
+        };
         if (SpdsAxisLabels.Token(before) != edit.ExpectedFormatToken || !Equals(current, edit.ExpectedValue))
             throw new DomainException("PRECONDITION_FAILED", "The selected native format or its property changed. Inspect it again.");
         var expected = before;
@@ -102,8 +128,60 @@ internal static class CadSpdsFormats
                 expected = total ? before with { sheet_count = number, sheet_count_text = NumberText(number) }
                     : before with { sheet = number, sheet_text = NumberText(number) };
         }
-        else expected = before with { centring_marks = (bool)edit.Value };
+        else if (edit.Parameter is "horizontal" or "size")
+        {
+            if (before.multiplicity != 1 || StandardDimensions(before.size) is not { } standard || !MatchesFormatDimensions(before, standard))
+                throw new DomainException("SPDS_FORMAT_STANDARD_SIZE_SCOPE", "This edit requires an observed, single standard A0–A4 sheet.");
+            if (!Equals(current, edit.Value))
+            {
+                string size = edit.Parameter == "size" ? (string)edit.Value : before.size;
+                bool horizontal = edit.Parameter == "horizontal" ? (bool)edit.Value : before.horizontal;
+                var (shortSide, longSide) = StandardDimensions(size)!.Value;
+                expected = before with { horizontal = horizontal, size = size, designation = edit.Parameter == "size" ? size : before.designation,
+                    width = horizontal ? longSide : shortSide, height = horizontal ? shortSide : longSide };
+            }
+        }
+        else if (edit.Parameter == "first_zone")
+        {
+            long lastZone = (long)before.last_zone - before.first_zone + (int)edit.Value;
+            if (before.first_zone <= 0 || before.last_zone < before.first_zone || lastZone > int.MaxValue)
+                throw new DomainException("SPDS_FORMAT_ZONE_SCOPE", "The first zone requires an observed, representable zone range.");
+            expected = before with { first_zone = (int)edit.Value, last_zone = (int)lastZone };
+        }
+        else expected = edit.Parameter switch
+        {
+            "centring_marks" => before with { centring_marks = (bool)edit.Value },
+            "zones" => before with { zones = (bool)edit.Value },
+            "additional_fields" => before with { additional_fields = (bool)edit.Value },
+            "dimension_scale" => before with { dimension_scale = (double)edit.Value },
+            _ => throw new InvalidOperationException("Unsupported native format property.")
+        };
         return new(entity.ObjectId, model, owner, expected);
+    }
+
+    private static void SetNative(McFormat native, SpdsFormatEdit edit)
+    {
+        switch (edit.Parameter)
+        {
+            case "sheet":
+                int sheet = (int)edit.Value;
+                native.Sheet = sheet;
+                if (sheet == 0) native.SheetEx = "";
+                break;
+            case "sheet_count":
+                int count = (int)edit.Value;
+                native.SheetCount = count;
+                if (count == 0) native.SheetCountEx = "";
+                break;
+            case "centring_marks": native.CentringMarks = (bool)edit.Value; break;
+            case "horizontal": native.Horizontal = (bool)edit.Value; break;
+            case "zones": native.Zones = (bool)edit.Value; break;
+            case "additional_fields": native.AdditionalFields = (bool)edit.Value; break;
+            case "dimension_scale": native.DimScale = (double)edit.Value; break;
+            case "first_zone": native.FirstZone = (int)edit.Value; break;
+            case "size": native.Format = Enum.Parse<McFormat.FormatSize>((string)edit.Value); break;
+            default: throw new InvalidOperationException("Unsupported native format property.");
+        }
     }
 
     internal static Result Execute(ModifyArguments args, DocumentState state, WriteJob job, ReadContext context)
@@ -139,19 +217,7 @@ internal static class CadSpdsFormats
                     job.CheckCancellation();
                     started = true;
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
-                    if (edit.Parameter == "sheet")
-                    {
-                        int number = (int)edit.Value;
-                        native.Sheet = number;
-                        if (number == 0) native.SheetEx = "";
-                    }
-                    else if (edit.Parameter == "sheet_count")
-                    {
-                        int count = (int)edit.Value;
-                        native.SheetCount = count;
-                        if (count == 0) native.SheetCountEx = "";
-                    }
-                    else native.CentringMarks = (bool)edit.Value;
+                    SetNative(native, edit);
                     if (!native.DbEntity.Update())
                         throw new DomainException("SPDS_FORMAT_UPDATE_FAILED", "The native format did not confirm regeneration.");
                     tr.Commit();
@@ -168,6 +234,8 @@ internal static class CadSpdsFormats
                 var after = Observe(entity, native, state, args.BridgeId, job.CheckCancellation);
                 var token = SpdsAxisLabels.Token(after);
                 var expected = binding.Expected;
+                if (changed && edit.Parameter is "size" or "horizontal" or "zones" && after.last_zone >= expected.first_zone)
+                    expected = expected with { last_zone = after.last_zone };
                 if (token != SpdsAxisLabels.Token(expected))
                 {
                     var observed = Wire.Element(after);
