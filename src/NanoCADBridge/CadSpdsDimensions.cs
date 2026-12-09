@@ -121,6 +121,8 @@ internal static partial class CadSpdsDimensions
     private static string? StairBlockReason(StairState stair, string parameter)
     {
         if (stair.children.Length != 0 || stair.reactors.Length != 0) return "SPDS_STAIR_DEPENDENCY_SCOPE";
+        if (parameter is "step_depth" or "step_count" && (stair.is_arc || !Near(stair.first_step_offset, 0) || !Near(stair.last_step_offset, 0) ||
+            StepCount(stair.run, stair.step_depth) != stair.step_count)) return "SPDS_STAIR_STEP_LAYOUT_SCOPE";
         if (parameter == "width")
         {
             var edges = stair.edge_widths;
@@ -129,6 +131,19 @@ internal static partial class CadSpdsDimensions
                 !Near(edges.start_left + edges.start_right, stair.width)) return "SPDS_STAIR_WIDTH_SCOPE";
         }
         return null;
+    }
+
+    private static double StepCount(double run, double depth)
+    {
+        var count = run / depth;
+        var integral = Math.Round(count);
+        return Near(integral, count) ? integral : Math.Floor(count);
+    }
+
+    private static double TreadForCount(double run, double count)
+    {
+        var depth = run / count;
+        return run / depth < count ? Math.BitDecrement(depth) : depth;
     }
 
     private static double MinimumHeight(WallState wall) => wall.openings.Select(item => item.bottom.GetValueOrDefault() +
@@ -166,7 +181,7 @@ internal static partial class CadSpdsDimensions
 
     private static object ReadStair(StairState stair)
     {
-        var operations = new[] { "height", "width" };
+        var operations = new[] { "height", "width", "step_depth", "step_count" };
         return new
         {
             stair.kind, stair.@ref, stair.height, stair.width, stair.is_arc, stair.baseline, stair.justification,
@@ -190,7 +205,13 @@ internal static partial class CadSpdsDimensions
     private static double Value(ElementState state, string parameter) => state switch
     {
         WallState wall => parameter == "height" ? wall.height : wall.thickness,
-        StairState stair => parameter == "height" ? stair.height : stair.width,
+        StairState stair => parameter switch
+        {
+            "height" => stair.height,
+            "step_depth" => stair.step_depth,
+            "step_count" => stair.step_count,
+            _ => stair.width
+        },
         OpeningState opening => parameter switch
         {
             "height" => opening.height,
@@ -230,6 +251,9 @@ internal static partial class CadSpdsDimensions
             throw new DomainException("SPDS_WALL_OPENING_CLEARANCE", "Requested height would clip an opening in this wall.",
                 false, new { minimum_height = MinimumHeight(wallWithOpenings) });
         if (before is OpeningState selected) RequireClearance(selected, edit);
+        if (before is StairState stepLayout && edit.Parameter is "step_depth" or "step_count" &&
+            (edit.Parameter == "step_count" ? edit.Value : StepCount(stepLayout.run, edit.Value)) is not (>= 1 and <= Wire.PayloadBudget / 64))
+            throw new DomainException("SPDS_STAIR_STEP_COUNT_RANGE", "The proposed tread depth does not produce a bounded nonempty flight.");
         if (before is not OpeningState && edit.Value != edit.ExpectedValue && !Detached(before.template_id) && !edit.AllowTemplateDetach)
             throw new DomainException("SPDS_TEMPLATE_DETACH_REQUIRES_CONSENT", "The native dimension setter can detach the catalog template. Supply allow_template_detach=true only when that change is authorized.");
         return new(entity.ObjectId, model, before);
@@ -252,6 +276,8 @@ internal static partial class CadSpdsDimensions
         else if (native is McPTStair stair)
         {
             if (edit.Parameter == "height") stair.Height = edit.Value;
+            else if (edit.Parameter == "step_depth") stair.StepWidth = edit.Value;
+            else if (edit.Parameter == "step_count") stair.StepWidth = TreadForCount(stair.Length, edit.Value);
             else stair.Width = edit.Value;
         }
         else
@@ -277,6 +303,17 @@ internal static partial class CadSpdsDimensions
 
         var stair = (StairState)before;
         if (parameter == "height") return stair with { height = actual, template_id = template };
+        if (parameter == "step_depth") return stair with
+        {
+            step_depth = actual, step_count = (int)StepCount(stair.run, actual), template_id = template
+        };
+        if (parameter == "step_count")
+        {
+            var depth = ((StairState)after).step_depth;
+            if (!Near(depth, TreadForCount(stair.run, actual)))
+                throw new DomainException("SPDS_STAIR_STEP_READBACK_MISMATCH", "The recalculated tread depth was not retained.");
+            return stair with { step_depth = depth, step_count = (int)actual, template_id = template };
+        }
 
         var observed = (StairState)after;
         double ratio = actual / stair.width;
@@ -359,6 +396,12 @@ internal static partial class CadSpdsDimensions
                 {
                     spds_dimension_change = new(after.@ref, after.kind, edit.Parameter, edit.ExpectedValue, actual, token,
                         TemplateId(before.template_id), TemplateId(after.template_id))
+                    {
+                        previous_step_count = edit.Parameter is "step_depth" or "step_count" ? ((StairState)before).step_count : null,
+                        step_count = edit.Parameter is "step_depth" or "step_count" ? ((StairState)after).step_count : null,
+                        previous_step_depth = edit.Parameter == "step_count" ? ((StairState)before).step_depth : null,
+                        step_depth = edit.Parameter == "step_count" ? ((StairState)after).step_depth : null
+                    }
                 }, context, WriteRecovery.Warning);
                 job.RecordCommit(result);
                 return result;

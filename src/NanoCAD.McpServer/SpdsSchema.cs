@@ -94,7 +94,7 @@ internal static class SpdsSchema
             ["operation"] = new JsonObject { ["const"] = operationName },
             ["handles"] = handles,
             ["expected_spds_token"] = Token(),
-            ["parameter"] = opening ? OpeningParameters() : Parameters(secondary),
+            ["parameter"] = opening ? OpeningParameters() : stair ? StairParameters() : Parameters(secondary),
             ["expected_value"] = new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = SpdsDimensions.Maximum },
             ["value"] = new JsonObject { ["type"] = "number", [stair || opening ? "minimum" : "exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
         });
@@ -106,15 +106,23 @@ internal static class SpdsSchema
             };
         string scope = operationName switch
         {
-            SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height) or width. Width requires a straight untapered run, and the edge proportions must be retained. Dependent stairs are outside this scope.",
+            SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height), width, step_depth or step_count. Width requires a straight untapered run. Changing depth recalculates the count; setting count uses uniform tread depth over the retained run. Both require a straight flight with zero end offsets. Dependent stairs are outside this scope.",
             SpdsDimensions.OpeningOperation => "Edit the width along the wall or height of a native SPDS door or window. A window also supports sill_height. An attached opening requires a verified straight wall. The catalog template, other dimensions, wall link and observed neighbouring data are verified after the edit.",
             _ => "Edit native SPDS wall height or thickness. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors."
         };
         operation["description"] = scope + " Change one dimension in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
         if (stair || opening) operation["allOf"] = new JsonArray(new JsonObject
         {
-            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = stair ? new JsonArray("width") : new JsonArray("width", "height") } } },
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = stair ? new JsonArray("width", "step_depth", "step_count") : new JsonArray("width", "height") } } },
             ["then"] = new JsonObject { ["properties"] = new JsonObject { ["value"] = new JsonObject { ["exclusiveMinimum"] = 0 } } }
+        });
+        if (stair) operation["allOf"]!.AsArray().Add(new JsonObject
+        {
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = "step_count" } } },
+            ["then"] = new JsonObject { ["properties"] = new JsonObject
+            {
+                ["expected_value"] = Index(), ["value"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
+            } }
         });
         return operation;
     }
@@ -151,18 +159,28 @@ internal static class SpdsSchema
         {
             ["start_left"] = Number(), ["start_right"] = Number(), ["end_left"] = Number(), ["end_right"] = Number()
         }),
-        ["editable_parameters"] = Array(Parameters("width")),
+        ["editable_parameters"] = Array(StairParameters()),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
         ["expected_spds_token"] = Token()
     });
 
-    internal static JsonObject DimensionChange(JsonObject reference) => Object(new JsonObject
+    internal static JsonObject DimensionChange(JsonObject reference)
     {
-        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair", "door", "window") },
-        ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "width", "sill_height") },
-        ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
-        ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
-    });
+        var result = Object(new JsonObject
+        {
+            ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair", "door", "window") },
+            ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "width", "sill_height", "step_depth", "step_count") },
+            ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
+            ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
+        });
+        result["properties"]!["previous_step_count"] = Index();
+        result["properties"]!["step_count"] = Index();
+        result["properties"]!["previous_step_depth"] = Number();
+        result["properties"]!["step_depth"] = Number();
+        return result;
+    }
+
+    private static JsonObject StairParameters() => new() { ["enum"] = new JsonArray("height", "width", "step_depth", "step_count") };
 
     private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "sill_height") };
 
