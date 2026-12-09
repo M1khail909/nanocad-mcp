@@ -24,7 +24,7 @@ internal static partial class CadSpdsDimensions
         string layer, string parent, string[] children, string[] reactors, long template_id, string justification,
         bool is_arc, double[] baseline, double run, int step_count, double step_depth,
         double first_step_offset, double last_step_offset, StairEdges edge_widths, double height, double width) : ElementState(kind, @ref, template_id);
-    private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before);
+    private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before, OpeningStationObservation? Station = null);
 
     internal static bool Handles(ModifyArguments args) => args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit];
 
@@ -302,8 +302,11 @@ internal static partial class CadSpdsDimensions
         var before = Observe(entity, native, state, tr, args.BridgeId, cancel);
         if (operation is SpdsOpeningPropertyEdit property)
         {
-            PrepareOpeningProperty((OpeningState)before, property);
-            return new(entity.ObjectId, model, before);
+            var opening = (OpeningState)before;
+            PrepareOpeningProperty(opening, property);
+            var station = property.Parameter == "station_from_wall_start" ?
+                ObserveStation(tr, model, entity, (McPTWallObjectBase)native, opening, (double)property.Value, cancel) : null;
+            return new(entity.ObjectId, model, before, station);
         }
         var edit = (SpdsDimensionEdit)operation;
         double current = Value(before, edit.Parameter);
@@ -457,7 +460,7 @@ internal static partial class CadSpdsDimensions
                     job.CheckCancellation();
                     started = true;
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
-                    if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty);
+                    if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty, prepared.Station);
                     else SetNative(native, dimension!, prepared.Before);
                     if (!native.DbEntity.Update())
                         throw new DomainException("SPDS_DIMENSION_UPDATE_FAILED", "The native SPDS object did not confirm regeneration.");
@@ -478,6 +481,8 @@ internal static partial class CadSpdsDimensions
                     changed ? [after.@ref] : [], [], [], [], "not_guaranteed");
                 if (openingProperty != null)
                 {
+                    if (prepared.Station is { } station)
+                        VerifyStation(tr, prepared.Model, entity, (McPTWallObjectBase)native, (OpeningState)after, station, job.CheckCancellation);
                     var change = VerifyOpeningProperty((OpeningState)before, (OpeningState)after, openingProperty, changed);
                     var propertyResult = Result.Ok(job.OriginalRequestId, modification with { spds_opening_property_change = change },
                         context, WriteRecovery.Warning);

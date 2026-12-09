@@ -223,7 +223,7 @@ internal static class SpdsSchema
     private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "sill_height") };
 
     private static JsonObject OpeningPropertyParameters() =>
-        new() { ["enum"] = new JsonArray("mirror_x", "mirror_y", "representation", "panel_position") };
+        new() { ["enum"] = new JsonArray("mirror_x", "mirror_y", "representation", "panel_position", "station_from_wall_start") };
 
     private static JsonObject OpeningPropertyValue() => new()
     {
@@ -243,11 +243,12 @@ internal static class SpdsSchema
             ["expected_spds_token"] = Token(), ["parameter"] = OpeningPropertyParameters(),
             ["expected_value"] = OpeningPropertyValue(), ["value"] = OpeningPropertyValue()
         });
-        operation["description"] = "Set one native SPDS door or window property. mirror_x and mirror_y are booleans. representation is Full or Simple. panel_position is a signed frame offset in millimeters for an attached window. Read current values and editable_parameters from inspect_objects with sections:[\"spds\"]. Preserve the catalog template and wall link. Preview with validate_only.";
+        operation["description"] = "Set one native SPDS door or window property. mirror_x and mirror_y are booleans. representation is Full or Simple. panel_position is a signed frame offset in millimeters for an attached window. station_from_wall_start moves an attached opening along a verified straight wall, in millimeters from the wall's native start point. Preview checks the wall footprint and overlap with other openings. Read current values and editable_parameters from inspect_objects with sections:[\"spds\"].";
         operation["allOf"] = new JsonArray(
             ParameterValueRule(new JsonArray("mirror_x", "mirror_y"), new JsonObject { ["type"] = "boolean" }),
             ParameterValueRule(new JsonArray("representation"), new JsonObject { ["enum"] = new JsonArray("Full", "Simple") }),
-            ParameterValueRule(new JsonArray("panel_position"), Number()));
+            ParameterValueRule(new JsonArray("panel_position"), Number()),
+            ParameterValueRule(new JsonArray("station_from_wall_start"), new JsonObject { ["type"] = "number", ["minimum"] = 0 }));
         return operation;
     }
 
@@ -272,6 +273,7 @@ internal static class SpdsSchema
         ["angle"] = Number(), ["scale"] = Array(Number()), ["mirror"] = new JsonObject { ["type"] = "boolean" },
         ["mirror_x"] = new JsonObject { ["type"] = "boolean" }, ["mirror_y"] = new JsonObject { ["type"] = "boolean" },
         ["representation"] = Text(), ["panel_position"] = Nullable(Number()),
+        ["station_from_wall_start"] = Nullable(Number()),
         ["bounds_wcs"] = Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) })),
         ["wall_link"] = new JsonObject { ["enum"] = new JsonArray("verified", "unverified", "detached") },
         ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(

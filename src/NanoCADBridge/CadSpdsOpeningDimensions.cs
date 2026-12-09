@@ -62,6 +62,8 @@ internal static partial class CadSpdsDimensions
             return "SPDS_WINDOW_PANEL_WALL_REQUIRED";
         if (parameter == "representation" && opening.representation is not ("Full" or "Simple"))
             return "SPDS_OPENING_REPRESENTATION_SCOPE";
+        if (parameter == "station_from_wall_start" && (OpeningStation(opening) is not >= 0 || opening.width <= 0))
+            return "SPDS_OPENING_STATION_WALL_REQUIRED";
         return null;
     }
 
@@ -86,8 +88,8 @@ internal static partial class CadSpdsDimensions
     private static object ReadOpening(OpeningState opening, Db.Entity entity, Action cancel)
     {
         string[] parameters = opening.kind == "window"
-            ? ["width", "height", "sill_height", "mirror_x", "mirror_y", "representation", "panel_position"]
-            : ["width", "height", "mirror_x", "mirror_y", "representation"];
+            ? ["width", "height", "sill_height", "mirror_x", "mirror_y", "representation", "panel_position", "station_from_wall_start"]
+            : ["width", "height", "mirror_x", "mirror_y", "representation", "station_from_wall_start"];
         var bounds = CadTargetedRead407.ReadBounds(entity, cancel);
         return new
         {
@@ -96,6 +98,7 @@ internal static partial class CadSpdsDimensions
             bounds_wcs = bounds is { } box && double.IsFinite(box.MinZ) && double.IsFinite(box.MaxZ) && box.MinZ <= box.MaxZ
                 ? new { min = new[] { box.MinX, box.MinY, box.MinZ }, max = new[] { box.MaxX, box.MaxY, box.MaxZ } } : null,
             opening.representation, opening.panel_position, opening.wall_handle, wall_height = opening.wall?.height,
+            station_from_wall_start = OpeningStation(opening),
             wall_link = opening.wall != null ? "verified" : opening.wall_handle != null ? "unverified" : "detached",
             template_id = TemplateId(opening.template_id),
             editable_parameters = parameters.Where(parameter => OpeningBlockReason(opening, parameter) == null).ToArray(),
@@ -111,6 +114,7 @@ internal static partial class CadSpdsDimensions
         "mirror_y" => state.mirror_y,
         "representation" => state.representation,
         "panel_position" => state.panel_position,
+        "station_from_wall_start" => OpeningStation(state),
         _ => throw new InvalidOperationException("Unsupported native opening property.")
     };
 
@@ -125,7 +129,7 @@ internal static partial class CadSpdsDimensions
                 false, new { maximum_absolute_offset = before.length / 2 });
     }
 
-    private static void SetOpeningProperty(McPTWallObjectBase native, SpdsOpeningPropertyEdit edit)
+    private static void SetOpeningProperty(McPTWallObjectBase native, SpdsOpeningPropertyEdit edit, OpeningStationObservation? station)
     {
         switch (edit.Parameter)
         {
@@ -135,6 +139,7 @@ internal static partial class CadSpdsDimensions
                 native.Representation = (string)edit.Value == "Full" ? WallObjectRepresentation.Full : WallObjectRepresentation.Simple;
                 break;
             case "panel_position": ((McPTWindow)native).PanelDisposition = (double)edit.Value; break;
+            case "station_from_wall_start": native.InsertPoint += station!.Shift; break;
             default: throw new InvalidOperationException("Unsupported native opening property.");
         }
     }
@@ -148,6 +153,7 @@ internal static partial class CadSpdsDimensions
             "mirror_y" => before with { mirror_y = (bool)edit.Value, mirror = after.mirror },
             "representation" => before with { representation = (string)edit.Value },
             "panel_position" => before with { panel_position = (double)edit.Value },
+            "station_from_wall_start" => ExpectedStation(before, after),
             _ => throw new InvalidOperationException("Unsupported native opening property.")
         };
         string token = SpdsAxisLabels.Token(after);

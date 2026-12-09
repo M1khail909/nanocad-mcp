@@ -36,8 +36,9 @@ public static class SpdsOpeningProperties
                 string mode when mode is "Full" or "Simple" => mode,
                 _ => throw InputError.Create(path + "." + name, "Expected Full or Simple.")
             },
-            "panel_position" => input.TryGetProperty(name, out var number) && number.ValueKind == JsonValueKind.Number &&
-                number.TryGetDouble(out double offset) && double.IsFinite(offset) && Math.Abs(offset) <= SpdsDimensions.Maximum
+            "panel_position" or "station_from_wall_start" => input.TryGetProperty(name, out var number) && number.ValueKind == JsonValueKind.Number &&
+                number.TryGetDouble(out double offset) && double.IsFinite(offset) && Math.Abs(offset) <= SpdsDimensions.Maximum &&
+                (parameter != "station_from_wall_start" || offset >= 0)
                 ? offset : throw InputError.Create(path + "." + name, "Expected a bounded finite offset in millimeters."),
             _ => throw InputError.Create(path + ".parameter", "Use a property listed in editable_parameters for this native object.")
         };

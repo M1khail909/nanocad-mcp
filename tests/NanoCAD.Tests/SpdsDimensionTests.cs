@@ -26,10 +26,12 @@ internal static class SpdsDimensionTests
             }
             if (((SpdsOpeningPropertyEdit)Parse("model", Item("mirror_y", false, true)).Operations.Single()).Value is not true ||
                 ((SpdsOpeningPropertyEdit)Parse("model", Item("representation", "Full", "Simple")).Operations.Single()).Value is not "Simple" ||
-                ((SpdsOpeningPropertyEdit)Parse("model", Item("panel_position", 25, -25)).Operations.Single()).Value is not -25d)
+                ((SpdsOpeningPropertyEdit)Parse("model", Item("panel_position", 25, -25)).Operations.Single()).Value is not -25d ||
+                ((SpdsOpeningPropertyEdit)Parse("model", Item("station_from_wall_start", 0, 900)).Operations.Single()).Value is not 900d)
                 throw new Exception("The exact opening property values did not round-trip.");
             Reject("model", Item("mirror_x", false, "true"));
             Reject("model", Item("panel_position", 0, "25"));
+            Reject("model", Item("station_from_wall_start", 0, -1));
             Reject("model", Item("representation", "Full", "full"));
             Reject("model", Item("mirror_x", false, true), Item("mirror_y", false, true));
             Reject("paper", Item("mirror_y", false, true));
