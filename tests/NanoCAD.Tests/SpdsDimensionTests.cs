@@ -66,6 +66,17 @@ internal static class SpdsDimensionTests
             if (((SpdsDimensionEdit)Parse("model", Item("length", 6300)).Operations.Single()).Value != 6300)
                 throw new Exception("The requested wall length was discarded.");
             Reject(() => Parse("model", Item("baseline")));
+            Reject(() => Parse("model", Item("layer_thickness", 130)));
+            object Layer(object index, string parameter = "layer_thickness") => new
+            {
+                operation = SpdsDimensions.WallOperation, handles = new[] { "636" }, expected_spds_token = token,
+                parameter, expected_value = 100, value = 130, layer_index = index
+            };
+            if (((SpdsDimensionEdit)Parse("model", Layer(1)).Operations.Single()).LayerIndex != 1)
+                throw new Exception("The layer index was lost.");
+            Reject(() => Parse("model", Layer(-1)));
+            Reject(() => Parse("model", Layer("1")));
+            Reject(() => Parse("model", Layer(1, "thickness")));
             Reject(() => Parse("model", Item(value: 0)));
             Reject(() => Parse("model", Item(value: SpdsDimensions.Maximum + 1)));
             Reject(() => Parse("model", Item(), Item("thickness", 300)), "INVALID_OPERATION_ORDER");

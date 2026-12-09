@@ -12,7 +12,7 @@ internal static class SpdsSchema
     private static JsonObject Direction() => new() { ["type"] = "string", ["enum"] = new JsonArray("standalone", "x", "y", "radial", "angular") };
     private static JsonObject Array(JsonObject items) => new() { ["type"] = "array", ["items"] = items };
     private static JsonObject Nullable(JsonObject value) => new() { ["anyOf"] = new JsonArray(value, new JsonObject { ["type"] = "null" }) };
-    private static JsonObject WallParameters() => new() { ["enum"] = new JsonArray("height", "thickness", "length") };
+    private static JsonObject WallParameters() => new() { ["enum"] = new JsonArray("height", "thickness", "length", "layer_thickness") };
     private static JsonObject WallPropertyParameters() => new() { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type") };
     private static JsonObject WallJustification() => new() { ["enum"] = new JsonArray("Left", "Center", "Right", "FromBaseLine") };
     private static JsonObject WallRepresentation() => new() { ["enum"] = new JsonArray("Full", "Contour", "Simple") };
@@ -153,7 +153,7 @@ internal static class SpdsSchema
         {
             SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height), width, run, end step offsets, step_depth, step_count or an individual side width from edge_widths. Total width requires a straight untapered run. Individual side widths support straight tapered runs; the native total becomes the larger end width. Run retains the start point and direction. Run and offsets can recalculate the step count. Setting count uses uniform tread depth over the usable run. Dependent stairs are outside this scope.",
             SpdsDimensions.OpeningOperation => "Edit the width along the wall or height of a native SPDS door or window. A window also supports sill_height. An attached opening requires a verified straight wall. The catalog template, other dimensions, wall link and observed neighbouring data are verified after the edit.",
-            _ => "Edit native SPDS wall height, thickness or length. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors. Length retains the start point and direction and requires an isolated straight wall. Preview checks neighboring walls and reverse opening references."
+            _ => "Edit native SPDS wall height, thickness or length, or layer_thickness from materials using its zero-based layer_index. Total thickness requires a straight, single-material wall without attached openings or persistent reactors. Length and layer thickness require an isolated straight wall. Layer thickness preserves the other material layers and updates total thickness. Preview checks neighboring walls and reverse opening references."
         };
         operation["description"] = scope + " Change one dimension in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
         if (stair || opening) operation["allOf"] = new JsonArray(new JsonObject
@@ -169,6 +169,16 @@ internal static class SpdsSchema
                 ["expected_value"] = Index(), ["value"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
             } }
         });
+        if (!stair && !opening)
+        {
+            operation["properties"]!["layer_index"] = Index();
+            operation["allOf"] = new JsonArray(new JsonObject
+            {
+                ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = "layer_thickness" } } },
+                ["then"] = new JsonObject { ["required"] = new JsonArray("layer_index") },
+                ["else"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("layer_index") } }
+            });
+        }
         return operation;
     }
 
@@ -242,7 +252,7 @@ internal static class SpdsSchema
         var result = Object(new JsonObject
         {
             ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair", "door", "window") },
-            ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "length", "width", "sill_height",
+            ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "length", "layer_thickness", "width", "sill_height",
                 "step_depth", "step_count", "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right") },
             ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
             ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
@@ -251,6 +261,9 @@ internal static class SpdsSchema
         result["properties"]!["step_count"] = Index();
         result["properties"]!["previous_step_depth"] = Number();
         result["properties"]!["step_depth"] = Number();
+        result["properties"]!["layer_index"] = Index();
+        result["properties"]!["previous_thickness"] = Number();
+        result["properties"]!["thickness"] = Number();
         return result;
     }
 

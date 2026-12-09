@@ -118,15 +118,18 @@ internal static partial class CadSpdsDimensions
             wall.materials is not [{ } layer] || !Near(layer.width, wall.thickness))) return "SPDS_WALL_THICKNESS_SCOPE";
         if (parameter == "length" && (wall.is_arc || wall.children.Length != 0 || wall.openings.Length != 0 || wall.reactors.Length != 0 ||
             wall.thickness <= 0 || !StraightRun(wall.baseline, wall.length))) return "SPDS_WALL_LENGTH_SCOPE";
+        if (parameter == "layer_thickness" && (WallBlockReason(wall, "length") != null || wall.materials.Length == 0 ||
+            wall.materials.Any(layer => layer.width <= 0) || !Near(wall.materials.Sum(layer => layer.width), wall.thickness)))
+            return "SPDS_WALL_MATERIAL_LAYER_SCOPE";
         return null;
     }
 
     private static void RequireIsolatedWall(Db.Transaction tr, Db.ObjectId model, McPTWall native, WallState wall,
-        double newLength, Action cancel)
+        double newLength, Action cancel, double extraMargin = 0)
     {
         var points = wall.baseline;
         var end = EndAt(points, newLength);
-        double margin = wall.thickness + Math.Abs(points[7]);
+        double margin = wall.thickness + Math.Abs(points[7]) + extraMargin;
         double minX = Math.Min(Math.Min(points[0], points[3]), end.X) - margin;
         double maxX = Math.Max(Math.Max(points[0], points[3]), end.X) + margin;
         double minY = Math.Min(Math.Min(points[1], points[4]), end.Y) - margin;
@@ -246,7 +249,7 @@ internal static partial class CadSpdsDimensions
 
     private static object ReadWall(WallState wall, Db.Entity entity, Action cancel)
     {
-        string[] dimensions = ["height", "thickness", "length"];
+        string[] dimensions = ["height", "thickness", "length", "layer_thickness"];
         var eligibility = dimensions.Select(parameter => (Key: parameter, Reason: WallBlockReason(wall, parameter)))
             .Concat(WallProperties.Select(parameter => (Key: parameter, Reason: WallPropertyBlock(wall, parameter)))).ToArray();
         return new
@@ -286,31 +289,41 @@ internal static partial class CadSpdsDimensions
             _ => CadSpdsNative.Opening(id)
         });
 
-    private static double Value(ElementState state, string parameter) => state switch
+    private static double Value(ElementState state, SpdsDimensionEdit edit)
     {
-        WallState wall => parameter switch { "height" => wall.height, "length" => wall.length, _ => wall.thickness },
-        StairState stair => parameter switch
+        string parameter = edit.Parameter;
+        return state switch
         {
-            "height" => stair.height,
-            "step_depth" => stair.step_depth,
-            "step_count" => stair.step_count,
-            "run" => stair.run,
-            "first_step_offset" => stair.first_step_offset,
-            "last_step_offset" => stair.last_step_offset,
-            "start_left" => stair.edge_widths.start_left,
-            "start_right" => stair.edge_widths.start_right,
-            "end_left" => stair.edge_widths.end_left,
-            "end_right" => stair.edge_widths.end_right,
-            _ => stair.width
-        },
-        OpeningState opening => parameter switch
-        {
-            "height" => opening.height,
-            "width" => opening.width,
-            _ => opening.sill_height
-        },
-        _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
-    };
+            WallState wall => parameter switch
+            {
+                "height" => wall.height, "length" => wall.length,
+                "layer_thickness" => edit.LayerIndex is int index && index < wall.materials.Length ? wall.materials[index].width :
+                    throw new DomainException("SPDS_WALL_MATERIAL_LAYER_NOT_FOUND", "The observed wall material layer is unavailable."),
+                _ => wall.thickness
+            },
+            StairState stair => parameter switch
+            {
+                "height" => stair.height,
+                "step_depth" => stair.step_depth,
+                "step_count" => stair.step_count,
+                "run" => stair.run,
+                "first_step_offset" => stair.first_step_offset,
+                "last_step_offset" => stair.last_step_offset,
+                "start_left" => stair.edge_widths.start_left,
+                "start_right" => stair.edge_widths.start_right,
+                "end_left" => stair.edge_widths.end_left,
+                "end_right" => stair.edge_widths.end_right,
+                _ => stair.width
+            },
+            OpeningState opening => parameter switch
+            {
+                "height" => opening.height,
+                "width" => opening.width,
+                _ => opening.sill_height
+            },
+            _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
+        };
+    }
 
     internal static void Preflight(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel)
     {
@@ -345,7 +358,7 @@ internal static partial class CadSpdsDimensions
             return new(entity.ObjectId, model, before, station);
         }
         var edit = (SpdsDimensionEdit)operation;
-        double current = Value(before, edit.Parameter);
+        double current = Value(before, edit);
         if (SpdsAxisLabels.Token(before) != edit.ExpectedSpdsToken || current != edit.ExpectedValue)
             throw new DomainException("PRECONDITION_FAILED", "The selected SPDS dimension or its observed dependencies changed. Inspect it again.");
         string? blocked = before switch
@@ -363,6 +376,8 @@ internal static partial class CadSpdsDimensions
         if (before is OpeningState selected) RequireClearance(selected, edit);
         if (before is WallState linearWall && edit.Parameter == "length" && edit.Value != edit.ExpectedValue)
             RequireIsolatedWall(tr, model, (McPTWall)native, linearWall, edit.Value, cancel);
+        if (before is WallState layeredWall && edit.Parameter == "layer_thickness" && edit.Value != edit.ExpectedValue)
+            RequireIsolatedWall(tr, model, (McPTWall)native, layeredWall, layeredWall.length, cancel, Math.Abs(edit.Value - current));
         if (before is StairState stepLayout && StairLayoutParameter(edit.Parameter))
         {
             var usable = StairUsableRun(stepLayout, edit.Parameter, edit.Value);
@@ -384,6 +399,14 @@ internal static partial class CadSpdsDimensions
         {
             if (edit.Parameter == "height") wall.Height = edit.Value;
             else if (edit.Parameter == "length") wall.EndPoint = EndAt(((WallState)before).baseline, edit.Value);
+            else if (edit.Parameter == "layer_thickness")
+            {
+                var materials = wall.Materials;
+                int index = edit.LayerIndex!.Value;
+                var layer = (MaterialLayer)materials[index].Clone();
+                layer.Width = edit.Value;
+                materials[index] = layer;
+            }
             else
             {
                 wall.Width = edit.Value;
@@ -416,19 +439,32 @@ internal static partial class CadSpdsDimensions
         }
     }
 
-    private static ElementState Expected(ElementState before, ElementState after, string parameter, double actual, bool changed, bool allowDetach)
+    private static ElementState Expected(ElementState before, ElementState after, SpdsDimensionEdit edit, double actual, bool changed)
     {
+        string parameter = edit.Parameter;
         if (!changed) return before;
         if (before is OpeningState opening) return ExpectedOpening(opening, parameter, actual);
-        long template = Detached(after.template_id) && (allowDetach || Detached(before.template_id))
+        long template = Detached(after.template_id) && (edit.AllowTemplateDetach || Detached(before.template_id))
             ? after.template_id : before.template_id;
         if (before is WallState wall)
+        {
+            if (parameter == "layer_thickness")
+            {
+                var layers = (Material[])wall.materials.Clone();
+                int index = edit.LayerIndex!.Value;
+                layers[index] = layers[index] with { width = actual };
+                var total = ((WallState)after).thickness;
+                if (!Near(total, layers.Sum(layer => layer.width)))
+                    throw new DomainException("SPDS_WALL_LAYER_READBACK_MISMATCH", "Total wall thickness did not reflect the changed layer.");
+                return wall with { materials = layers, thickness = total, template_id = template };
+            }
             return parameter switch
             {
                 "height" => wall with { height = actual, template_id = template },
                 "length" => wall with { length = actual, baseline = VerifyEnd(wall.baseline, ((WallState)after).baseline, actual), template_id = template },
                 _ => wall with { thickness = actual, template_id = template, materials = [wall.materials[0] with { width = actual }] }
             };
+        }
 
         var stair = (StairState)before;
         if (parameter == "height") return stair with { height = actual, template_id = template };
@@ -551,8 +587,8 @@ internal static partial class CadSpdsDimensions
                     return propertyResult;
                 }
                 var edit = dimension!;
-                double actual = Value(after, edit.Parameter);
-                var expected = Expected(before, after, edit.Parameter, actual, changed, edit.AllowTemplateDetach);
+                double actual = Value(after, edit);
+                var expected = Expected(before, after, edit, actual, changed);
                 var token = SpdsAxisLabels.Token(after);
                 bool valueMatches = Near(actual, edit.Value);
                 bool retainedStateMatches = token == SpdsAxisLabels.Token(expected);
@@ -574,7 +610,10 @@ internal static partial class CadSpdsDimensions
                         previous_step_count = StairLayoutParameter(edit.Parameter) ? ((StairState)before).step_count : null,
                         step_count = StairLayoutParameter(edit.Parameter) ? ((StairState)after).step_count : null,
                         previous_step_depth = edit.Parameter == "step_count" ? ((StairState)before).step_depth : null,
-                        step_depth = edit.Parameter == "step_count" ? ((StairState)after).step_depth : null
+                        step_depth = edit.Parameter == "step_count" ? ((StairState)after).step_depth : null,
+                        layer_index = edit.LayerIndex,
+                        previous_thickness = edit.LayerIndex.HasValue ? ((WallState)before).thickness : null,
+                        thickness = edit.LayerIndex.HasValue ? ((WallState)after).thickness : null
                     }
                 }, context, WriteRecovery.Warning);
                 job.RecordCommit(result);
