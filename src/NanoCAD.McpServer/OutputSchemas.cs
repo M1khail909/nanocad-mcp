@@ -131,6 +131,7 @@ internal static class OutputSchemas
         data["properties"]!["spds_axis_property_change"] = SpdsSchema.AxisPropertyChange(Ref("ref"));
         data["properties"]!["spds_dimension_change"] = SpdsSchema.DimensionChange(Ref("ref"));
         data["properties"]!["spds_opening_property_change"] = SpdsSchema.OpeningPropertyChange(Ref("ref"));
+        data["properties"]!["spds_wall_property_change"] = SpdsSchema.WallPropertyChange(Ref("ref"));
         data["properties"]!["spds_format_change"] = SpdsSchema.FormatChange(Ref("ref"));
         data["properties"]!["solid_separation_results"] = Array(Object(("operation_index", Integer()), ("source", Ref("ref")), ("parts", Array(Ref("ref")))));
         data["properties"]!["repetition_results"] = Array(CopyTransforms2dSchema407.Result(Ref("ref")));

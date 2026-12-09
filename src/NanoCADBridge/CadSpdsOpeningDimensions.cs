@@ -90,13 +90,11 @@ internal static partial class CadSpdsDimensions
         string[] parameters = opening.kind == "window"
             ? ["width", "height", "sill_height", "mirror_x", "mirror_y", "representation", "panel_position", "station_from_wall_start"]
             : ["width", "height", "mirror_x", "mirror_y", "representation", "station_from_wall_start"];
-        var bounds = CadTargetedRead407.ReadBounds(entity, cancel);
         return new
         {
             opening.kind, opening.@ref, opening.height, opening.sill_height, opening.length, opening.width,
             opening.origin, opening.insertion, opening.angle, opening.scale, opening.mirror, opening.mirror_x, opening.mirror_y,
-            bounds_wcs = bounds is { } box && double.IsFinite(box.MinZ) && double.IsFinite(box.MaxZ) && box.MinZ <= box.MaxZ
-                ? new { min = new[] { box.MinX, box.MinY, box.MinZ }, max = new[] { box.MaxX, box.MaxY, box.MaxZ } } : null,
+            bounds_wcs = ReadSpdsBounds(entity, cancel),
             opening.representation, opening.panel_position, opening.wall_handle, wall_height = opening.wall?.height,
             station_from_wall_start = OpeningStation(opening),
             wall_link = opening.wall != null ? "verified" : opening.wall_handle != null ? "unverified" : "detached",
@@ -107,6 +105,11 @@ internal static partial class CadSpdsDimensions
             expected_spds_token = SpdsAxisLabels.Token(opening)
         };
     }
+
+    private static object? ReadSpdsBounds(Db.Entity entity, Action cancel) =>
+        CadTargetedRead407.ReadBounds(entity, cancel) is { } box &&
+            double.IsFinite(box.MinZ) && double.IsFinite(box.MaxZ) && box.MinZ <= box.MaxZ
+            ? new { min = new[] { box.MinX, box.MinY, box.MinZ }, max = new[] { box.MaxX, box.MaxY, box.MaxZ } } : null;
 
     private static object? OpeningProperty(OpeningState state, string parameter) => parameter switch
     {

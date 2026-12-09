@@ -13,6 +13,15 @@ internal static class SpdsSchema
     private static JsonObject Array(JsonObject items) => new() { ["type"] = "array", ["items"] = items };
     private static JsonObject Nullable(JsonObject value) => new() { ["anyOf"] = new JsonArray(value, new JsonObject { ["type"] = "null" }) };
     private static JsonObject WallParameters() => new() { ["enum"] = new JsonArray("height", "thickness", "length") };
+    private static JsonObject WallPropertyParameters() => new() { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type") };
+    private static JsonObject WallJustification() => new() { ["enum"] = new JsonArray("Left", "Center", "Right", "FromBaseLine") };
+    private static JsonObject WallRepresentation() => new() { ["enum"] = new JsonArray("Full", "Contour", "Simple") };
+    private static JsonObject WallType() => new() { ["enum"] = new JsonArray("Main", "Internal") };
+    private static JsonObject WallAxisOffset() =>
+        new() { ["type"] = "number", ["minimum"] = -SpdsDimensions.Maximum, ["maximum"] = SpdsDimensions.Maximum };
+    private static JsonObject WallPropertyValue() =>
+        new() { ["anyOf"] = new JsonArray(WallJustification(), WallRepresentation(), WallType(), WallAxisOffset()) };
+    private static JsonObject BoundsWcs() => Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) }));
     private static JsonObject Object(JsonObject properties) => new()
     {
         ["type"] = "object",
@@ -142,7 +151,7 @@ internal static class SpdsSchema
             };
         string scope = operationName switch
         {
-            SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height), width, run, end step offsets, step_depth or step_count. Width requires a straight untapered run. Run retains the start point and direction. Run and offsets can recalculate the step count. Setting count uses uniform tread depth over the usable run. Layout changes require a straight flight with a verified step layout. Dependent stairs are outside this scope.",
+            SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height), width, run, end step offsets, step_depth, step_count or an individual side width from edge_widths. Total width requires a straight untapered run. Individual side widths support straight tapered runs; the native total becomes the larger end width. Run retains the start point and direction. Run and offsets can recalculate the step count. Setting count uses uniform tread depth over the usable run. Dependent stairs are outside this scope.",
             SpdsDimensions.OpeningOperation => "Edit the width along the wall or height of a native SPDS door or window. A window also supports sill_height. An attached opening requires a verified straight wall. The catalog template, other dimensions, wall link and observed neighbouring data are verified after the edit.",
             _ => "Edit native SPDS wall height, thickness or length. Height must clear verified openings. Thickness requires a straight, single-material wall without attached openings or persistent reactors. Length retains the start point and direction and requires an isolated straight wall. Preview checks neighboring walls and reverse opening references."
         };
@@ -169,7 +178,8 @@ internal static class SpdsSchema
         ["ref"] = reference.DeepClone(),
         ["height"] = Number(), ["thickness"] = Number(), ["length"] = Number(), ["floor"] = Nullable(Text()), ["template_id"] = Nullable(Text()),
         ["is_arc"] = new JsonObject { ["type"] = "boolean" },
-        ["baseline"] = Array(Number()), ["representation"] = Text(),
+        ["baseline"] = Array(Number()), ["representation"] = Text(), ["wall_type"] = Text(), ["justification"] = Text(),
+        ["baseline_offset"] = Number(), ["components_are_reversed"] = new JsonObject { ["type"] = "boolean" }, ["bounds_wcs"] = BoundsWcs(),
         ["openings"] = Array(Object(new JsonObject
         {
             ["handle"] = Text(), ["bottom"] = Nullable(Number()), ["height"] = Nullable(Number()),
@@ -179,9 +189,35 @@ internal static class SpdsSchema
         {
             ["name"] = Nullable(Text()), ["width"] = Number(), ["priority"] = Number(), ["color"] = Number()
         })),
-        ["editable_parameters"] = Array(WallParameters()),
+        ["editable_parameters"] = Array(new JsonObject { ["anyOf"] = new JsonArray(WallParameters(), WallPropertyParameters()) }),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
         ["minimum_height"] = Nullable(Number()), ["expected_spds_token"] = Token()
+    });
+
+    internal static JsonObject WallPropertyOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 1;
+        handles["maxItems"] = 1;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["const"] = SpdsWallProperties.Operation }, ["handles"] = handles,
+            ["expected_spds_token"] = Token(), ["parameter"] = WallPropertyParameters(),
+            ["expected_value"] = WallPropertyValue(), ["value"] = WallPropertyValue()
+        });
+        operation["description"] = "Edit one native property of an isolated straight SPDS wall. Justification and the signed baseline offset change the reference line while preserving the wall footprint. Offset requires FromBaseLine mode. Wall category changes between Main and Internal. Read the current property and token from inspect_objects with sections:[\"spds\"]. Preview with validate_only.";
+        operation["allOf"] = new JsonArray(
+            ParameterValueRule(new JsonArray("justification"), WallJustification()),
+            ParameterValueRule(new JsonArray("baseline_offset"), WallAxisOffset()),
+            ParameterValueRule(new JsonArray("representation"), WallRepresentation()),
+            ParameterValueRule(new JsonArray("wall_type"), WallType()));
+        return operation;
+    }
+
+    internal static JsonObject WallPropertyChange(JsonObject reference) => Object(new JsonObject
+    {
+        ["ref"] = reference.DeepClone(), ["parameter"] = WallPropertyParameters(), ["previous_value"] = WallPropertyValue(),
+        ["value"] = WallPropertyValue(), ["expected_spds_token"] = Token()
     });
 
     internal static JsonObject StairInventory(JsonObject reference) => Object(new JsonObject
@@ -191,6 +227,7 @@ internal static class SpdsSchema
         ["is_arc"] = new JsonObject { ["type"] = "boolean" }, ["baseline"] = Array(Number()), ["justification"] = Text(),
         ["run"] = Number(), ["step_count"] = Index(), ["step_depth"] = Number(),
         ["first_step_offset"] = Number(), ["last_step_offset"] = Number(),
+        ["bounds_wcs"] = BoundsWcs(),
         ["edge_widths"] = Object(new JsonObject
         {
             ["start_left"] = Number(), ["start_right"] = Number(), ["end_left"] = Number(), ["end_right"] = Number()
@@ -206,7 +243,7 @@ internal static class SpdsSchema
         {
             ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair", "door", "window") },
             ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "length", "width", "sill_height",
-                "step_depth", "step_count", "run", "first_step_offset", "last_step_offset") },
+                "step_depth", "step_count", "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right") },
             ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
             ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
         });
@@ -218,7 +255,7 @@ internal static class SpdsSchema
     }
 
     private static JsonObject StairParameters() => new() { ["enum"] = new JsonArray("height", "width", "step_depth", "step_count",
-        "run", "first_step_offset", "last_step_offset") };
+        "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right") };
 
     private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "sill_height") };
 
@@ -274,7 +311,7 @@ internal static class SpdsSchema
         ["mirror_x"] = new JsonObject { ["type"] = "boolean" }, ["mirror_y"] = new JsonObject { ["type"] = "boolean" },
         ["representation"] = Text(), ["panel_position"] = Nullable(Number()),
         ["station_from_wall_start"] = Nullable(Number()),
-        ["bounds_wcs"] = Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) })),
+        ["bounds_wcs"] = BoundsWcs(),
         ["wall_link"] = new JsonObject { ["enum"] = new JsonArray("verified", "unverified", "detached") },
         ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(
             new JsonObject { ["anyOf"] = new JsonArray(OpeningParameters(), OpeningPropertyParameters()) }),

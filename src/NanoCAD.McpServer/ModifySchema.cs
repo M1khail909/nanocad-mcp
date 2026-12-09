@@ -254,6 +254,7 @@ internal static class ModifySchema
         operations.Add(SpdsSchema.LabelOperation());
         operations.Add(SpdsSchema.AxisPropertyOperation());
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.WallOperation));
+        operations.Add(SpdsSchema.WallPropertyOperation());
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.StairOperation));
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.OpeningOperation));
         operations.Add(SpdsSchema.OpeningPropertyOperation());

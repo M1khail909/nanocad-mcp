@@ -79,6 +79,35 @@ internal static class SpdsDimensionTests
             return Task.CompletedTask;
         });
 
+        await test("SPDS wall property edits accept native alignment values and signed offsets", () =>
+        {
+            object Item(string parameter, object before, object after) => new
+            {
+                operation = SpdsWallProperties.Operation, handles = new[] { "636" }, expected_spds_token = new string('A', 64),
+                parameter, expected_value = before, value = after
+            };
+            ModifyArguments Parse(string space, object operation) => ModifyValidation.Parse(Wire.Element(new
+            {
+                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
+                expected_revision = "1", units = "Millimeters", target_space = space, operations = new[] { operation }
+            }));
+            void Reject(string space, object operation)
+            {
+                try { Parse(space, operation); }
+                catch (DomainException) { return; }
+                throw new Exception("Unverified wall alignment or category was accepted.");
+            }
+            if (((SpdsWallPropertyEdit)Parse("model", Item("baseline_offset", 90, -60)).Operations.Single()).Value is not -60d ||
+                ((SpdsWallPropertyEdit)Parse("model", Item("justification", "Center", "FromBaseLine")).Operations.Single()).Value
+                    is not "FromBaseLine")
+                throw new Exception("The requested wall property did not round-trip.");
+            Reject("model", Item("wall_type", "Main", "Partition"));
+            Reject("model", Item("wall_type", "Main", "DblPartition"));
+            Reject("model", Item("baseline_offset", 0, "90"));
+            Reject("paper", Item("representation", "Full", "Contour"));
+            return Task.CompletedTask;
+        });
+
         await test("SPDS stair dimensions accept width and tread depth, with zero permitted only for rise", () =>
         {
             ModifyArguments Parse(string parameter, double value) => ModifyValidation.Parse(Wire.Element(new
@@ -95,7 +124,8 @@ internal static class SpdsDimensionTests
                 ((SpdsDimensionEdit)Parse("step_count", 12).Operations.Single()).Value != 12 ||
                 ((SpdsDimensionEdit)Parse("run", 3600).Operations.Single()).Value != 3600 ||
                 ((SpdsDimensionEdit)Parse("first_step_offset", 75).Operations.Single()).Value != 75 ||
-                ((SpdsDimensionEdit)Parse("last_step_offset", 0).Operations.Single()).Value != 0)
+                ((SpdsDimensionEdit)Parse("last_step_offset", 0).Operations.Single()).Value != 0 ||
+                ((SpdsDimensionEdit)Parse("start_left", 50).Operations.Single()).Value != 50)
                 throw new Exception("The stair writer lost the requested dimension.");
             foreach (var incorrect in new[] { ("thickness", 1250d), ("width", 0d), ("height", -1d), ("step_depth", 0d), ("step_count", 12.5d),
                 ("run", 0d), ("first_step_offset", -1d), ("last_step_offset", -1d) })

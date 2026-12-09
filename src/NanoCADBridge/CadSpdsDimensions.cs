@@ -24,9 +24,10 @@ internal static partial class CadSpdsDimensions
         string layer, string parent, string[] children, string[] reactors, long template_id, string justification,
         bool is_arc, double[] baseline, double run, int step_count, double step_depth,
         double first_step_offset, double last_step_offset, StairEdges edge_widths, double height, double width) : ElementState(kind, @ref, template_id);
-    private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before, OpeningStationObservation? Station = null);
+    private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before, OpeningStationObservation? Station = null,
+        QueryEnvelope? WallFootprint = null);
 
-    internal static bool Handles(ModifyArguments args) => args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit];
+    internal static bool Handles(ModifyArguments args) => args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit or SpdsWallPropertyEdit];
 
     private static double[] Coordinates(Point point) => [point.X, point.Y, point.Z];
 
@@ -167,8 +168,25 @@ internal static partial class CadSpdsDimensions
                 !Near(edges.start_left, edges.end_left) || !Near(edges.start_right, edges.end_right) ||
                 !Near(edges.start_left + edges.start_right, stair.width)) return "SPDS_STAIR_WIDTH_SCOPE";
         }
+        if (StairEdgeParameter(parameter) && (stair.is_arc || !StraightRun(stair.baseline, stair.run) ||
+            !Near(stair.width, MaximumWidth(stair.edge_widths)) || !HasStairEdges(stair.edge_widths)))
+            return "SPDS_STAIR_WIDTH_SCOPE";
         return null;
     }
+
+    private static bool StairEdgeParameter(string parameter) => parameter is "start_left" or "start_right" or "end_left" or "end_right";
+
+    private static bool HasStairEdges(StairEdges edges) => edges.start_left >= 0 && edges.start_right >= 0 &&
+        edges.end_left >= 0 && edges.end_right >= 0 && edges.start_left + edges.start_right > 0 && edges.end_left + edges.end_right > 0;
+
+    private static double MaximumWidth(StairEdges edges) => Math.Max(edges.start_left + edges.start_right, edges.end_left + edges.end_right);
+
+    private static StairEdges UpdatedEdge(StairEdges edges, string parameter, double next) => parameter switch
+    {
+        "start_left" => edges with { start_left = next }, "start_right" => edges with { start_right = next },
+        "end_left" => edges with { end_left = next }, "end_right" => edges with { end_right = next },
+        _ => throw new InvalidOperationException("Unsupported native stair side width.")
+    };
 
     private static double StepCount(double run, double depth)
     {
@@ -220,34 +238,38 @@ internal static partial class CadSpdsDimensions
     internal static object Read(Db.Entity entity, McPtObject native, DocumentState state, Db.Transaction tr, string instance, Action cancel) =>
         Observe(entity, native, state, tr, instance, cancel) switch
     {
-        WallState wall => ReadWall(wall),
-        StairState stair => ReadStair(stair),
+        WallState wall => ReadWall(wall, entity, cancel),
+        StairState stair => ReadStair(stair, entity, cancel),
         OpeningState opening => ReadOpening(opening, entity, cancel),
         _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
     };
 
-    private static object ReadWall(WallState wall)
+    private static object ReadWall(WallState wall, Db.Entity entity, Action cancel)
     {
-        var operations = new[] { "height", "thickness", "length" };
+        string[] dimensions = ["height", "thickness", "length"];
+        var eligibility = dimensions.Select(parameter => (Key: parameter, Reason: WallBlockReason(wall, parameter)))
+            .Concat(WallProperties.Select(parameter => (Key: parameter, Reason: WallPropertyBlock(wall, parameter)))).ToArray();
         return new
         {
             wall.kind, wall.@ref, wall.height, wall.thickness, wall.length, wall.floor, wall.is_arc, wall.baseline, template_id = TemplateId(wall.template_id),
-            wall.representation, wall.openings, wall.materials,
-            editable_parameters = operations.Where(parameter => WallBlockReason(wall, parameter) == null).ToArray(),
-            blocked_parameters = operations.Where(parameter => WallBlockReason(wall, parameter) != null)
-                .ToDictionary(parameter => parameter, parameter => WallBlockReason(wall, parameter)),
+            wall.representation, wall.wall_type, wall.justification, baseline_offset = wall.baseline[7], components_are_reversed = wall.reversed,
+            wall.openings, wall.materials, bounds_wcs = ReadSpdsBounds(entity, cancel),
+            editable_parameters = eligibility.Where(item => item.Reason == null).Select(item => item.Key).ToArray(),
+            blocked_parameters = eligibility.Where(item => item.Reason != null).ToDictionary(item => item.Key, item => item.Reason),
             minimum_height = wall.openings.All(item => item.height.HasValue) ? MinimumHeight(wall) : (double?)null,
             expected_spds_token = SpdsAxisLabels.Token(wall)
         };
     }
 
-    private static object ReadStair(StairState stair)
+    private static object ReadStair(StairState stair, Db.Entity entity, Action cancel)
     {
-        var operations = new[] { "height", "width", "step_depth", "step_count", "run", "first_step_offset", "last_step_offset" };
+        var operations = new[] { "height", "width", "step_depth", "step_count", "run", "first_step_offset", "last_step_offset",
+            "start_left", "start_right", "end_left", "end_right" };
         return new
         {
             stair.kind, stair.@ref, stair.height, stair.width, stair.is_arc, stair.baseline, stair.justification,
             stair.run, stair.step_count, stair.step_depth, stair.first_step_offset, stair.last_step_offset, stair.edge_widths,
+            bounds_wcs = ReadSpdsBounds(entity, cancel),
             template_id = TemplateId(stair.template_id),
             editable_parameters = operations.Where(parameter => StairBlockReason(stair, parameter) == null).ToArray(),
             blocked_parameters = operations.Where(parameter => StairBlockReason(stair, parameter) != null)
@@ -259,7 +281,7 @@ internal static partial class CadSpdsDimensions
     private static McPtObject Bind(Db.Entity entity, Db.ObjectId model, DocumentState state, EditSpec edit) =>
         CadSpdsNative.Bind<McPtObject>(entity, model, state, id => edit.Operation switch
         {
-            SpdsDimensions.WallOperation => id.GetObjectOfType<McPTWall>(),
+            SpdsDimensions.WallOperation or SpdsWallProperties.Operation => id.GetObjectOfType<McPTWall>(),
             SpdsDimensions.StairOperation => id.GetObjectOfType<McPTStair>(),
             _ => CadSpdsNative.Opening(id)
         });
@@ -275,6 +297,10 @@ internal static partial class CadSpdsDimensions
             "run" => stair.run,
             "first_step_offset" => stair.first_step_offset,
             "last_step_offset" => stair.last_step_offset,
+            "start_left" => stair.edge_widths.start_left,
+            "start_right" => stair.edge_widths.start_right,
+            "end_left" => stair.edge_widths.end_left,
+            "end_right" => stair.edge_widths.end_right,
             _ => stair.width
         },
         OpeningState opening => parameter switch
@@ -300,6 +326,16 @@ internal static partial class CadSpdsDimensions
         var (entity, model) = CadSpdsNative.EditableEntity(tr, state, operation.Handles[0]);
         using var native = Bind(entity, model, state, operation);
         var before = Observe(entity, native, state, tr, args.BridgeId, cancel);
+        if (operation is SpdsWallPropertyEdit wallProperty)
+        {
+            var wall = (WallState)before;
+            PrepareWallProperty(tr, model, (McPTWall)native, wall, wallProperty, cancel);
+            var bounds = CadTargetedRead407.ReadBounds(entity, cancel);
+            if (bounds is not { IsFiniteXY: true } footprint || !double.IsFinite(footprint.MinZ) || !double.IsFinite(footprint.MaxZ) ||
+                footprint.MinZ > footprint.MaxZ)
+                throw new DomainException("SPDS_WALL_FOOTPRINT_UNAVAILABLE", "The wall has no verified finite native footprint.");
+            return new(entity.ObjectId, model, before, WallFootprint: footprint);
+        }
         if (operation is SpdsOpeningPropertyEdit property)
         {
             var opening = (OpeningState)before;
@@ -335,6 +371,8 @@ internal static partial class CadSpdsDimensions
             if (usable <= 0 || count is not (>= 1 and <= Wire.PayloadBudget / 64))
                 throw new DomainException("SPDS_STAIR_STEP_COUNT_RANGE", "The proposed run, offset or tread depth does not produce a bounded nonempty flight.");
         }
+        if (before is StairState edged && StairEdgeParameter(edit.Parameter) && !HasStairEdges(UpdatedEdge(edged.edge_widths, edit.Parameter, edit.Value)))
+            throw new DomainException("SPDS_STAIR_EDGE_WIDTH_RANGE", "The stair must retain positive width at both ends.");
         if (before is not OpeningState && edit.Value != edit.ExpectedValue && !Detached(before.template_id) && !edit.AllowTemplateDetach)
             throw new DomainException("SPDS_TEMPLATE_DETACH_REQUIRES_CONSENT", "The native dimension setter can detach the catalog template. Supply allow_template_detach=true only when that change is authorized.");
         return new(entity.ObjectId, model, before);
@@ -363,6 +401,10 @@ internal static partial class CadSpdsDimensions
             else if (edit.Parameter == "run") stair.EndPoint = EndAt(((StairState)before).baseline, edit.Value);
             else if (edit.Parameter == "first_step_offset") stair.StartFootstepOffset = edit.Value;
             else if (edit.Parameter == "last_step_offset") stair.EndFootstepOffset = edit.Value;
+            else if (edit.Parameter == "start_left") stair.StartLeftWidth = edit.Value;
+            else if (edit.Parameter == "start_right") stair.StartRightWidth = edit.Value;
+            else if (edit.Parameter == "end_left") stair.EndLeftWidth = edit.Value;
+            else if (edit.Parameter == "end_right") stair.EndRightWidth = edit.Value;
             else stair.Width = edit.Value;
         }
         else
@@ -390,6 +432,11 @@ internal static partial class CadSpdsDimensions
 
         var stair = (StairState)before;
         if (parameter == "height") return stair with { height = actual, template_id = template };
+        if (StairEdgeParameter(parameter))
+        {
+            var updated = UpdatedEdge(stair.edge_widths, parameter, actual);
+            return stair with { edge_widths = updated, width = MaximumWidth(updated), template_id = template };
+        }
         if (StairLayoutParameter(parameter))
         {
             var usable = StairUsableRun(stair, parameter, actual);
@@ -429,8 +476,13 @@ internal static partial class CadSpdsDimensions
         var operation = args.Operations[0];
         var dimension = operation as SpdsDimensionEdit;
         var openingProperty = operation as SpdsOpeningPropertyEdit;
-        bool changed = openingProperty != null ? !Equals(openingProperty.Value, openingProperty.ExpectedValue) :
-            dimension!.Value != dimension.ExpectedValue;
+        var wallProperty = operation as SpdsWallPropertyEdit;
+        bool changed = operation switch
+        {
+            SpdsOpeningPropertyEdit opening => !Equals(opening.Value, opening.ExpectedValue),
+            SpdsWallPropertyEdit wall => !Equals(wall.Value, wall.ExpectedValue),
+            _ => dimension!.Value != dimension.ExpectedValue
+        };
         Result Fail(Exception error)
         {
             if (job.CommittedResult is { } committed) return committed;
@@ -461,6 +513,7 @@ internal static partial class CadSpdsDimensions
                     started = true;
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
                     if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty, prepared.Station);
+                    else if (wallProperty != null) SetWallProperty((McPTWall)native, wallProperty);
                     else SetNative(native, dimension!, prepared.Before);
                     if (!native.DbEntity.Update())
                         throw new DomainException("SPDS_DIMENSION_UPDATE_FAILED", "The native SPDS object did not confirm regeneration.");
@@ -479,6 +532,14 @@ internal static partial class CadSpdsDimensions
                 var before = prepared.Before;
                 var modification = new ModifiedEntities(args.OperationId, "committed", false,
                     changed ? [after.@ref] : [], [], [], [], "not_guaranteed");
+                if (wallProperty != null)
+                {
+                    var change = VerifyWallProperty((WallState)before, (WallState)after, wallProperty, changed,
+                        prepared.WallFootprint!.Value, CadTargetedRead407.ReadBounds(entity, job.CheckCancellation));
+                    var wallResult = Result.Ok(job.OriginalRequestId, modification with { spds_wall_property_change = change }, context, WriteRecovery.Warning);
+                    job.RecordCommit(wallResult);
+                    return wallResult;
+                }
                 if (openingProperty != null)
                 {
                     if (prepared.Station is { } station)
