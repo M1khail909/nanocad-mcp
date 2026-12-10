@@ -85,11 +85,12 @@ internal static partial class CadSpdsDimensions
         }
     }
 
-    private static object ReadOpening(OpeningState opening, Db.Entity entity, Action cancel)
+    private static object ReadOpening(OpeningState opening, McPTWallObjectBase native, Db.Entity entity, Action cancel)
     {
         string[] parameters = opening.kind == "window"
             ? ["width", "height", "sill_height", "mirror_x", "mirror_y", "representation", "panel_position", "station_from_wall_start"]
             : ["width", "height", "mirror_x", "mirror_y", "representation", "station_from_wall_start"];
+        var catalog = ReadCatalog(native, opening, cancel);
         return new
         {
             opening.kind, opening.@ref, opening.height, opening.sill_height, opening.length, opening.width,
@@ -99,6 +100,7 @@ internal static partial class CadSpdsDimensions
             station_from_wall_start = OpeningStation(opening),
             wall_link = opening.wall != null ? "verified" : opening.wall_handle != null ? "unverified" : "detached",
             template_id = TemplateId(opening.template_id),
+            catalog = catalog.Data, catalog_unavailable_reason = catalog.Error,
             editable_parameters = parameters.Where(parameter => OpeningBlockReason(opening, parameter) == null).ToArray(),
             blocked_parameters = parameters.Where(parameter => OpeningBlockReason(opening, parameter) != null)
                 .ToDictionary(parameter => parameter, parameter => OpeningBlockReason(opening, parameter)),

@@ -315,6 +315,56 @@ internal static class SpdsSchema
         ["expected_spds_token"] = Token()
     });
 
+    private static JsonArray CatalogKeys(IEnumerable<string> names) =>
+        new(names.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
+
+    private static JsonObject CatalogParameter() => new()
+    {
+        ["enum"] = CatalogKeys(SpdsOpeningCatalog.TextFields.Concat(SpdsOpeningCatalog.NumberFields).Concat(SpdsOpeningCatalog.BooleanFields))
+    };
+
+    private static JsonObject CatalogValue() => new() { ["type"] = new JsonArray("string", "boolean", "number") };
+
+    internal static JsonObject OpeningCatalogOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 1;
+        handles["maxItems"] = 1;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["const"] = SpdsOpeningCatalog.Operation }, ["handles"] = handles,
+            ["expected_catalog_token"] = Token(), ["parameter"] = CatalogParameter(),
+            ["expected_value"] = CatalogValue(), ["value"] = CatalogValue()
+        });
+        operation["description"] = "Edit one observed native SPDS door or window catalog field in Model Space. Read catalog.fields and catalog.expected_catalog_token from inspect_objects with sections:[\"spds\"]. Edit only a field marked editable. opening_angle is the native degrees string, for example \"60\". Frame thickness and height from floor are millimeters. Native callbacks can recompute dependent catalog fields. Preview with validate_only.";
+        operation["allOf"] = new JsonArray(
+            ParameterValueRule(CatalogKeys(SpdsOpeningCatalog.TextFields),
+                new JsonObject { ["type"] = "string", ["maxLength"] = SpdsOpeningCatalog.MaximumTextLength }),
+            ParameterValueRule(CatalogKeys(SpdsOpeningCatalog.NumberFields),
+                new JsonObject { ["type"] = "number", ["minimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }),
+            ParameterValueRule(CatalogKeys(SpdsOpeningCatalog.BooleanFields), new JsonObject { ["type"] = "boolean" }));
+        return operation;
+    }
+
+    internal static JsonObject OpeningCatalogChange(JsonObject reference) => Object(new JsonObject
+    {
+        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") },
+        ["parameter"] = CatalogParameter(), ["previous_value"] = CatalogValue(), ["value"] = CatalogValue(),
+        ["expected_catalog_token"] = Token(), ["changed_parameters"] = Array(Text())
+    });
+
+    private static JsonObject OpeningCatalogInventory() => Object(new JsonObject
+    {
+        ["expected_catalog_token"] = Token(),
+        ["fields"] = Array(Object(new JsonObject
+        {
+            ["parameter"] = Text(), ["native_key"] = Text(), ["label"] = Text(),
+            ["value_type"] = new JsonObject { ["enum"] = new JsonArray("string", "number", "boolean") },
+            ["value"] = CatalogValue(), ["editable"] = new JsonObject { ["type"] = "boolean" },
+            ["blocked_reason"] = Nullable(Text())
+        }))
+    });
+
     internal static JsonObject OpeningInventory(JsonObject reference) => Object(new JsonObject
     {
         ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") }, ["ref"] = reference.DeepClone(),
@@ -324,6 +374,7 @@ internal static class SpdsSchema
         ["mirror_x"] = new JsonObject { ["type"] = "boolean" }, ["mirror_y"] = new JsonObject { ["type"] = "boolean" },
         ["representation"] = Text(), ["panel_position"] = Nullable(Number()),
         ["station_from_wall_start"] = Nullable(Number()),
+        ["catalog"] = Nullable(OpeningCatalogInventory()), ["catalog_unavailable_reason"] = Nullable(Text()),
         ["bounds_wcs"] = BoundsWcs(),
         ["wall_link"] = new JsonObject { ["enum"] = new JsonArray("verified", "unverified", "detached") },
         ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(

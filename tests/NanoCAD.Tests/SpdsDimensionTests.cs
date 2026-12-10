@@ -6,6 +6,46 @@ internal static class SpdsDimensionTests
 {
     internal static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("SPDS opening catalog edits retain literal field types and reject unverified writes", () =>
+        {
+            var token = new string('A', 64);
+            object Item(string parameter, object before, object after, string? expectedToken = null) => new
+            {
+                operation = SpdsOpeningCatalog.Operation, handles = new[] { "40FD" },
+                expected_catalog_token = expectedToken ?? token, parameter, expected_value = before, value = after
+            };
+            ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
+            {
+                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
+                expected_revision = "1", units = "Millimeters", target_space = space, operations
+            }));
+            void Reject(string space, params object[] operations)
+            {
+                try { Parse(space, operations); }
+                catch (DomainException) { return; }
+                throw new Exception("The invalid opening catalog edit was accepted.");
+            }
+            if (((SpdsOpeningCatalogEdit)Parse("model", Item("position", "ОК1", "ОК2")).Operations.Single()).Value is not "ОК2" ||
+                ((SpdsOpeningCatalogEdit)Parse("model", Item("frame_thickness", 95, 105)).Operations.Single()).Value is not 105d ||
+                ((SpdsOpeningCatalogEdit)Parse("model", Item("show_swing_radius", false, true)).Operations.Single()).Value is not true)
+                throw new Exception("Typed opening catalog values did not round-trip.");
+            Reject("model", Item("area", 1.21, 2));
+            Reject("model", Item("opening_angle", "30", 60));
+            Reject("model", Item("opening_angle", "30", "181"));
+            Reject("model", Item("frame_thickness", 95, 0));
+            Reject("model", Item("number", "1", "7", "bad-token"));
+            Reject("model", Item("note", "", "строка\nстрока"));
+            Reject("model", Item("number", "1", "7"), Item("name", "", "Окно"));
+            Reject("paper", Item("number", "1", "7"));
+
+            var schema = ToolCatalog.Tools.Single(tool => tool.Name == "nanocad.modify_entities").InputSchema;
+            if (!schema.GetProperty("properties").GetProperty("operations").GetProperty("items").GetProperty("oneOf").EnumerateArray()
+                .Any(branch => branch.GetProperty("properties").GetProperty("operation").TryGetProperty("const", out var value) &&
+                    value.GetString() == SpdsOpeningCatalog.Operation))
+                throw new Exception("The native SPDS catalog variant is missing from MCP's published input.");
+            return Task.CompletedTask;
+        });
+
         await test("SPDS opening properties use exact native value types and Model Space", () =>
         {
             object Item(string parameter, object previous, object value) => new

@@ -25,9 +25,10 @@ internal static partial class CadSpdsDimensions
         bool is_arc, double[] baseline, double run, int step_count, double step_depth,
         double first_step_offset, double last_step_offset, StairEdges edge_widths, double height, double width) : ElementState(kind, @ref, template_id);
     private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before, OpeningStationObservation? Station = null,
-        QueryEnvelope? WallFootprint = null);
+        QueryEnvelope? WallFootprint = null, CatalogPreparation? Catalog = null);
 
-    internal static bool Handles(ModifyArguments args) => args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit or SpdsWallPropertyEdit];
+    internal static bool Handles(ModifyArguments args) =>
+        args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit];
 
     private static double[] Coordinates(Point point) => [point.X, point.Y, point.Z];
 
@@ -243,7 +244,7 @@ internal static partial class CadSpdsDimensions
     {
         WallState wall => ReadWall(wall, entity, cancel),
         StairState stair => ReadStair(stair, entity, cancel),
-        OpeningState opening => ReadOpening(opening, entity, cancel),
+            OpeningState opening => ReadOpening(opening, (McPTWallObjectBase)native, entity, cancel),
         _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
     };
 
@@ -339,6 +340,11 @@ internal static partial class CadSpdsDimensions
         var (entity, model) = CadSpdsNative.EditableEntity(tr, state, operation.Handles[0]);
         using var native = Bind(entity, model, state, operation);
         var before = Observe(entity, native, state, tr, args.BridgeId, cancel);
+        if (operation is SpdsOpeningCatalogEdit catalogEdit)
+        {
+            var catalog = PrepareCatalog((McPTWallObjectBase)native, (OpeningState)before, entity, catalogEdit, cancel);
+            return new(entity.ObjectId, model, before, Catalog: catalog);
+        }
         if (operation is SpdsWallPropertyEdit wallProperty)
         {
             var wall = (WallState)before;
@@ -512,10 +518,12 @@ internal static partial class CadSpdsDimensions
         var operation = args.Operations[0];
         var dimension = operation as SpdsDimensionEdit;
         var openingProperty = operation as SpdsOpeningPropertyEdit;
+        var catalogProperty = operation as SpdsOpeningCatalogEdit;
         var wallProperty = operation as SpdsWallPropertyEdit;
         bool changed = operation switch
         {
             SpdsOpeningPropertyEdit opening => !Equals(opening.Value, opening.ExpectedValue),
+            SpdsOpeningCatalogEdit catalog => !Equals(catalog.Value, catalog.ExpectedValue),
             SpdsWallPropertyEdit wall => !Equals(wall.Value, wall.ExpectedValue),
             _ => dimension!.Value != dimension.ExpectedValue
         };
@@ -548,7 +556,8 @@ internal static partial class CadSpdsDimensions
                     job.CheckCancellation();
                     started = true;
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
-                    if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty, prepared.Station);
+                    if (catalogProperty != null) SetCatalogProperty((McPTWallObjectBase)native, catalogProperty, prepared.Catalog!);
+                    else if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty, prepared.Station);
                     else if (wallProperty != null) SetWallProperty((McPTWall)native, wallProperty);
                     else SetNative(native, dimension!, prepared.Before);
                     if (!native.DbEntity.Update())
@@ -568,6 +577,15 @@ internal static partial class CadSpdsDimensions
                 var before = prepared.Before;
                 var modification = new ModifiedEntities(args.OperationId, "committed", false,
                     changed ? [after.@ref] : [], [], [], [], "not_guaranteed");
+                if (catalogProperty != null)
+                {
+                    var change = VerifyCatalog((McPTWallObjectBase)native, (OpeningState)after, entity, catalogProperty,
+                        prepared.Catalog!, changed, job.CheckCancellation);
+                    var catalogResult = Result.Ok(job.OriginalRequestId, modification with { spds_opening_catalog_change = change },
+                        context, WriteRecovery.Warning);
+                    job.RecordCommit(catalogResult);
+                    return catalogResult;
+                }
                 if (wallProperty != null)
                 {
                     var change = VerifyWallProperty((WallState)before, (WallState)after, wallProperty, changed,
