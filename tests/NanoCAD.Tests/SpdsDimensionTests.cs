@@ -27,12 +27,17 @@ internal static class SpdsDimensionTests
             }
             if (((SpdsOpeningCatalogEdit)Parse("model", Item("position", "ОК1", "ОК2")).Operations.Single()).Value is not "ОК2" ||
                 ((SpdsOpeningCatalogEdit)Parse("model", Item("frame_thickness", 95, 105)).Operations.Single()).Value is not 105d ||
+                ((SpdsOpeningCatalogEdit)Parse("model", Item("second_leaf_width", 370, 400)).Operations.Single()).Value is not 400d ||
+                ((SpdsOpeningCatalogEdit)Parse("model", Item("template_name", "Окно", "Окно с четвертью")).Operations.Single()).Value is not "Окно с четвертью" ||
                 ((SpdsOpeningCatalogEdit)Parse("model", Item("show_swing_radius", false, true)).Operations.Single()).Value is not true)
                 throw new Exception("Typed opening catalog values did not round-trip.");
             Reject("model", Item("area", 1.21, 2));
             Reject("model", Item("opening_angle", "30", 60));
             Reject("model", Item("opening_angle", "30", "181"));
             Reject("model", Item("frame_thickness", 95, 0));
+            Reject("model", Item("quarter_width", 120, 0));
+            Reject("model", Item("second_leaf_width", 370, 0));
+            Reject("model", Item("leaf_type", "Глухое", "Остеклённое"));
             Reject("model", Item("number", "1", "7", "bad-token"));
             Reject("model", Item("note", "", "строка\nстрока"));
             Reject("model", Item("number", "1", "7"), Item("name", "", "Окно"));
@@ -200,9 +205,10 @@ internal static class SpdsDimensionTests
             var edit = (SpdsDimensionEdit)Parse("sill_height", 0).Operations.Single();
             if (edit.OperationName != SpdsDimensions.OpeningOperation || edit.Parameter != "sill_height" || edit.Value != 0 ||
                 ((SpdsDimensionEdit)Parse("height", 1100).Operations.Single()).Value != 1100 ||
-                ((SpdsDimensionEdit)Parse("width", 1250).Operations.Single()).Value != 1250)
+                ((SpdsDimensionEdit)Parse("width", 1250).Operations.Single()).Value != 1250 ||
+                ((SpdsDimensionEdit)Parse("length", 130).Operations.Single()).Value != 130)
                 throw new Exception("The opening dimensions did not round-trip.");
-            foreach (var incorrect in new[] { ("width", 0d), ("height", 0d), ("sill_height", -1d) })
+            foreach (var incorrect in new[] { ("width", 0d), ("height", 0d), ("length", 0d), ("sill_height", -1d) })
             {
                 try { Parse(incorrect.Item1, incorrect.Item2); }
                 catch (DomainException) { continue; }

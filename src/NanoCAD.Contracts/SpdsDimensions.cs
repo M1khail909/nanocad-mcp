@@ -68,7 +68,7 @@ public static class SpdsDimensions
             WallOperation => parameter is "length" or "layer_thickness",
             StairOperation => parameter is "step_depth" or "step_count" or "run" or "first_step_offset" or "last_step_offset"
                 or "start_left" or "start_right" or "end_left" or "end_right",
-            _ => parameter == "width"
+            _ => parameter is "width" or "length"
         };
         if (parameter == null || (parameter != "height" && parameter != secondaryParameter && !extra))
             throw InputError.Create(path + ".parameter", "Use a dimension listed in editable_parameters for this native object.");

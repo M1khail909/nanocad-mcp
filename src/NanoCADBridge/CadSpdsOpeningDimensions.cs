@@ -36,7 +36,15 @@ internal static partial class CadSpdsDimensions
             }
         }
 
-        double? panel = native is McPTWindow window ? window.PanelDisposition : null;
+        double? panel = null;
+        if (native is McPTWindow window)
+        {
+            try { panel = window.PanelDisposition; }
+            catch (NullReferenceException) when (!Detached(window.TemplateID))
+            {
+                // Some catalog templates omit the frame-offset variable.
+            }
+        }
         var snapshot = new OpeningState(native is McPTDoor ? "door" : "window", new(instance, state.Id, entity.Handle.ToString()),
             native.TemplateID, native.ID.ToString(), db.DocumentID.ToString(), entity.OwnerId.Handle.ToString(), entity.LayerId.Handle.ToString(),
             db.ParentId.ToString(), db.ChildrenIds.Select(id => id.ToString()).OrderBy(id => id, StringComparer.Ordinal).ToArray(),
@@ -54,7 +62,10 @@ internal static partial class CadSpdsDimensions
     private static string? OpeningBlockReason(OpeningState opening, string parameter)
     {
         if (parameter == "sill_height" && opening.kind != "window") return "SPDS_WINDOW_REQUIRED";
+        if (parameter == "length" && (opening.wall_handle != null || opening.length <= 0))
+            return "SPDS_OPENING_LINKED_DEPTH";
         if (parameter == "panel_position" && opening.kind != "window") return "SPDS_WINDOW_REQUIRED";
+        if (parameter == "panel_position" && !opening.panel_position.HasValue) return "SPDS_WINDOW_PANEL_FIELD_UNAVAILABLE";
         if (opening.wall_handle != null && opening.wall == null) return "SPDS_OPENING_WALL_UNVERIFIED";
         if (opening.wall != null && (!opening.wall_layer_writable || opening.wall.is_arc ||
             opening.wall.openings.Any(item => !item.height.HasValue))) return "SPDS_OPENING_WALL_SCOPE";
@@ -88,8 +99,8 @@ internal static partial class CadSpdsDimensions
     private static object ReadOpening(OpeningState opening, McPTWallObjectBase native, Db.Entity entity, Action cancel)
     {
         string[] parameters = opening.kind == "window"
-            ? ["width", "height", "sill_height", "mirror_x", "mirror_y", "representation", "panel_position", "station_from_wall_start"]
-            : ["width", "height", "mirror_x", "mirror_y", "representation", "station_from_wall_start"];
+            ? ["width", "height", "length", "sill_height", "mirror_x", "mirror_y", "representation", "panel_position", "station_from_wall_start"]
+            : ["width", "height", "length", "mirror_x", "mirror_y", "representation", "station_from_wall_start"];
         var catalog = ReadCatalog(native, opening, cancel);
         return new
         {
@@ -178,11 +189,12 @@ internal static partial class CadSpdsDimensions
         double height = parameter == "height" ? actual : before.height;
         double sill = parameter == "sill_height" ? actual : before.sill_height;
         double width = parameter == "width" ? actual : before.width;
+        double depth = parameter == "length" ? actual : before.length;
         var wall = before.wall;
         if (wall != null)
             wall = wall with { openings = wall.openings.Select(opening => opening.handle == before.@ref.handle
                 ? UpdatedOpening(opening) : opening).ToArray() };
-        return before with { height = height, sill_height = sill, width = width, wall = wall };
+        return before with { height = height, sill_height = sill, width = width, length = depth, wall = wall };
 
         Opening UpdatedOpening(Opening opening)
         {

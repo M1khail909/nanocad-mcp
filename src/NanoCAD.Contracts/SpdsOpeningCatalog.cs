@@ -7,7 +7,7 @@ public sealed record SpdsOpeningCatalogEdit(string Handle, string ExpectedCatalo
     : EditSpec(SpdsOpeningCatalog.Operation, [Handle]);
 
 public sealed record SpdsOpeningCatalogField(string parameter, string native_key, string label, string value_type, object value,
-    bool editable, string? blocked_reason);
+    bool editable, string? blocked_reason, string[] choices);
 
 public sealed record SpdsOpeningCatalogChange(EntityRef @ref, string kind, string parameter, object previous_value,
     object value, string expected_catalog_token, string[] changed_parameters);
@@ -17,9 +17,11 @@ public static class SpdsOpeningCatalog
     public const string Operation = "set_spds_opening_catalog_property";
     public const int MaximumTextLength = 1024;
     public static IReadOnlyList<string> TextFields { get; } = Array.AsReadOnly(
-        new[] { "number", "position", "fill_type", "name", "note", "facade", "designation", "opening_angle" });
+        new[] { "number", "position", "fill_type", "name", "note", "facade", "designation", "opening_angle", "floor", "template_name",
+            "manufacturer", "finish", "handles", "lock", "closer", "hinges", "threshold", "fire_rating" });
     public static IReadOnlyList<string> NumberFields { get; } = Array.AsReadOnly(
-        new[] { "mass", "height_from_floor", "frame_thickness", "second_frame_thickness" });
+        new[] { "mass", "height_from_floor", "frame_thickness", "second_frame_thickness", "quarter_length", "quarter_width",
+            "first_leaf_width", "second_leaf_width" });
     public static IReadOnlyList<string> BooleanFields { get; } = Array.AsReadOnly(new[] { "show_swing_radius" });
 
     public static string? ValueType(string parameter) => TextFields.Contains(parameter, StringComparer.Ordinal) ? "string" :
@@ -52,7 +54,7 @@ public static class SpdsOpeningCatalog
                 return item.GetBoolean();
             if (valueType == "number" && item.ValueKind == JsonValueKind.Number &&
                 item.TryGetDouble(out double number) && double.IsFinite(number) && number >= 0 && number <= SpdsDimensions.Maximum &&
-                (name == "expected_value" || parameter is not ("frame_thickness" or "second_frame_thickness") || number > 0))
+                (name == "expected_value" || parameter is "mass" or "height_from_floor" || number > 0))
                 return number;
             if (valueType == "string" && item.ValueKind == JsonValueKind.String &&
                 item.GetString() is { Length: <= MaximumTextLength } value && !value.Any(char.IsControl) &&

@@ -152,13 +152,13 @@ internal static class SpdsSchema
         string scope = operationName switch
         {
             SpdsDimensions.StairOperation => "Edit native SPDS stair rise (height), width, run, end step offsets, step_depth, step_count or an individual side width from edge_widths. Total width requires a straight untapered run. Individual side widths support straight tapered runs; the native total becomes the larger end width. Run retains the start point and direction. Run and offsets can recalculate the step count. Setting count uses uniform tread depth over the usable run. Dependent stairs are outside this scope.",
-            SpdsDimensions.OpeningOperation => "Edit the width along the wall or height of a native SPDS door or window. A window also supports sill_height. An attached opening requires a verified straight wall. The catalog template, other dimensions, wall link and observed neighbouring data are verified after the edit.",
+            SpdsDimensions.OpeningOperation => "Edit the native door or window width, height or detached depth (length). A window also supports sill_height. An attached opening requires a verified straight wall and gets its depth from that wall. The catalog template, other dimensions, wall link and observed neighbouring data are verified after the edit.",
             _ => "Edit native SPDS wall height, thickness or length, or layer_thickness from materials using its zero-based layer_index. Total thickness requires a straight, single-material wall without attached openings or persistent reactors. Length and layer thickness require an isolated straight wall. Layer thickness preserves the other material layers and updates total thickness. Preview checks neighboring walls and reverse opening references."
         };
         operation["description"] = scope + " Change one dimension in millimeters in Model Space. Read inspect_objects with sections:[\"spds\"] and use an editable parameter, its current value, and the token. Preview with validate_only. If native work has started, inspect any unknown result before retrying.";
         if (stair || opening) operation["allOf"] = new JsonArray(new JsonObject
         {
-            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = stair ? new JsonArray("width", "run", "step_depth", "step_count") : new JsonArray("width", "height") } } },
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = stair ? new JsonArray("width", "run", "step_depth", "step_count") : new JsonArray("width", "height", "length") } } },
             ["then"] = new JsonObject { ["properties"] = new JsonObject { ["value"] = new JsonObject { ["exclusiveMinimum"] = 0 } } }
         });
         if (stair) operation["allOf"]!.AsArray().Add(new JsonObject
@@ -270,7 +270,7 @@ internal static class SpdsSchema
     private static JsonObject StairParameters() => new() { ["enum"] = new JsonArray("height", "width", "step_depth", "step_count",
         "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right") };
 
-    private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "sill_height") };
+    private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "length", "sill_height") };
 
     private static JsonObject OpeningPropertyParameters() =>
         new() { ["enum"] = new JsonArray("mirror_x", "mirror_y", "representation", "panel_position", "station_from_wall_start") };
@@ -336,7 +336,7 @@ internal static class SpdsSchema
             ["expected_catalog_token"] = Token(), ["parameter"] = CatalogParameter(),
             ["expected_value"] = CatalogValue(), ["value"] = CatalogValue()
         });
-        operation["description"] = "Edit one observed native SPDS door or window catalog field in Model Space. Read catalog.fields and catalog.expected_catalog_token from inspect_objects with sections:[\"spds\"]. Edit only a field marked editable. opening_angle is the native degrees string, for example \"60\". Frame thickness and height from floor are millimeters. Native callbacks can recompute dependent catalog fields. Preview with validate_only.";
+        operation["description"] = "Edit one observed native SPDS door or window catalog field in Model Space. Use catalog.fields and catalog.expected_catalog_token from inspect_objects with sections:[\"spds\"]. Edit only a field marked editable. For floor and template, use a listed choice. opening_angle is a native degrees string. Widths, quarter dimensions and elevations are millimeters. Editing either leaf width recalculates the other while preserving total opening width. Changing a detached opening's template can reset profile dimensions and change available fields. Preview with validate_only.";
         operation["allOf"] = new JsonArray(
             ParameterValueRule(CatalogKeys(SpdsOpeningCatalog.TextFields),
                 new JsonObject { ["type"] = "string", ["maxLength"] = SpdsOpeningCatalog.MaximumTextLength }),
@@ -356,12 +356,13 @@ internal static class SpdsSchema
     private static JsonObject OpeningCatalogInventory() => Object(new JsonObject
     {
         ["expected_catalog_token"] = Token(),
+        ["unavailable_fields"] = Array(Text()),
         ["fields"] = Array(Object(new JsonObject
         {
             ["parameter"] = Text(), ["native_key"] = Text(), ["label"] = Text(),
             ["value_type"] = new JsonObject { ["enum"] = new JsonArray("string", "number", "boolean") },
             ["value"] = CatalogValue(), ["editable"] = new JsonObject { ["type"] = "boolean" },
-            ["blocked_reason"] = Nullable(Text())
+            ["blocked_reason"] = Nullable(Text()), ["choices"] = Array(Text())
         }))
     });
 
