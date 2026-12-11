@@ -13,7 +13,8 @@ namespace NanoCADBridge;
 internal static partial class CadSpdsDimensions
 {
     private sealed record Opening(string handle, double? bottom, double? height, double[]? placement);
-    private sealed record WallHatch(string pattern, double scale, double angle, bool double_pattern);
+    private sealed record WallHatch(string pattern, double scale, double angle, bool double_pattern,
+        string native_type, SpdsWallHatchSpec? settings);
     private sealed record Material(string? name, double width, int priority, int color, WallHatch? hatch);
     private abstract record ElementState(string kind, EntityRef @ref, long template_id);
     private sealed record WallState(string kind, EntityRef @ref, string native_id, string document, string owner,

@@ -32,7 +32,7 @@ public static class SpdsWallProperties
     public const string Operation = "set_spds_wall_properties";
     public const int MaximumMaterialNameLength = 1024;
     public static bool ChangesLayerCount(string parameter) => parameter is "layer_insert" or "layer_remove";
-    public static bool UsesLayerIndex(string parameter) => parameter is "layer_material" or "layer_position" or "layer_priority" ||
+    public static bool UsesLayerIndex(string parameter) => parameter is "layer_material" or "layer_position" or "layer_priority" or "layer_hatch" ||
         ChangesLayerCount(parameter);
     public static bool IsLayerProperty(string parameter) => UsesLayerIndex(parameter) || parameter == "components_are_reversed";
 
@@ -74,6 +74,7 @@ public static class SpdsWallProperties
             if (!input.TryGetProperty(name, out var item))
                 throw InputError.Create(path + "." + name, "The current and proposed wall property values are required.");
             bool expected = name == "expected_value";
+            if (parameter == "layer_hatch") return SpdsWallHatchSpec.Parse(item, path + "." + name);
             if (ChangesLayerCount(parameter))
             {
                 if (expected && item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out int count) && count >= 1)

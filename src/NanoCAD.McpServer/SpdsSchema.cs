@@ -14,7 +14,7 @@ internal static class SpdsSchema
     private static JsonObject Nullable(JsonObject value) => new() { ["anyOf"] = new JsonArray(value, new JsonObject { ["type"] = "null" }) };
     private static JsonObject WallParameters() => new() { ["enum"] = new JsonArray("height", "thickness", "length", "layer_thickness") };
     private static JsonObject WallPropertyParameters() => new() { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type",
-        "layer_material", "layer_position", "layer_priority", "components_are_reversed", "layer_insert", "layer_remove") };
+        "layer_material", "layer_position", "layer_priority", "components_are_reversed", "layer_insert", "layer_remove", "layer_hatch") };
     private static JsonObject WallJustification() => new() { ["enum"] = new JsonArray("Left", "Center", "Right", "FromBaseLine") };
     private static JsonObject WallRepresentation() => new() { ["enum"] = new JsonArray("Full", "Contour", "Simple") };
     private static JsonObject WallType() => new() { ["enum"] = new JsonArray("Main", "Internal") };
@@ -31,8 +31,25 @@ internal static class SpdsSchema
             ["thickness"] = new JsonObject { ["type"] = "number", ["exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum }
         });
     }
+    private static JsonObject WallHatchSettings()
+    {
+        JsonObject Positive() => new() { ["type"] = "number", ["exclusiveMinimum"] = 0, ["maximum"] = SpdsDimensions.Maximum };
+        return new JsonObject
+        {
+            ["oneOf"] = new JsonArray(
+                Object(new JsonObject
+                {
+                    ["type"] = new JsonObject { ["enum"] = new JsonArray("predefined", "custom") },
+                    ["pattern"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = SpdsWallHatchSpec.MaximumPatternNameLength },
+                    ["scale"] = Positive(), ["angle"] = Number()
+                }),
+                Object(new JsonObject { ["type"] = new JsonObject { ["const"] = "lines" }, ["spacing"] = Positive(), ["angle"] = Number() }),
+                Object(new JsonObject { ["type"] = new JsonObject { ["enum"] = new JsonArray("solid", "none") } }))
+        };
+    }
+
     private static JsonObject WallPropertyValue() => new() { ["anyOf"] = new JsonArray(Nullable(WallMaterialName()), WallAxisOffset(),
-        new JsonObject { ["type"] = "integer" }, new JsonObject { ["type"] = "boolean" }) };
+        new JsonObject { ["type"] = "integer" }, new JsonObject { ["type"] = "boolean" }, WallHatchSettings()) };
     private static JsonObject BoundsWcs() => Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) }));
     private static JsonObject Object(JsonObject properties) => new()
     {
@@ -212,7 +229,8 @@ internal static class SpdsSchema
             ["name"] = Nullable(Text()), ["width"] = Number(), ["priority"] = Number(), ["color"] = Number(),
             ["hatch"] = Nullable(Object(new JsonObject
             {
-                ["pattern"] = Text(), ["scale"] = Number(), ["angle"] = Number(), ["double_pattern"] = new JsonObject { ["type"] = "boolean" }
+                ["pattern"] = Text(), ["scale"] = Number(), ["angle"] = Number(), ["double_pattern"] = new JsonObject { ["type"] = "boolean" },
+                ["native_type"] = Text(), ["settings"] = Nullable(WallHatchSettings())
             }))
         })),
         ["material_choices"] = Array(WallMaterialName()),
@@ -234,7 +252,7 @@ internal static class SpdsSchema
         });
         operation["properties"]!.AsObject()["layer_index"] = Index();
         operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject { ["type"] = "boolean", ["default"] = false };
-        operation["description"] = "Edit one property of an isolated straight SPDS wall. Inspect sections:[\"spds\"] for the current token and eligible fields. Offset requires FromBaseLine. layer_material replaces the selected layer's material and hatch while retaining width, color and priority. For layer_position, use the current layer_index as expected_value and the destination index as value. For layer_insert and layer_remove, expected_value is the current materials length. Insert before layer_index, or use index equal to the count to append, with value {material, thickness} in millimeters. Choose material from material_choices. Remove the layer at layer_index with value:null; at least one layer must remain. These two edits return the previous and current layer counts and thicknesses. Indices address the stored materials list even when components_are_reversed is true. A layer edit on a templated wall requires explicit allow_template_detach. Preview with validate_only.";
+        operation["description"] = "Edit one property of an isolated straight SPDS wall. Inspect sections:[\"spds\"] for the current token and eligible fields. Offset requires FromBaseLine. layer_material replaces the selected layer's material and hatch while retaining width, color and priority. For layer_hatch, copy materials[layer_index].hatch.settings as expected_value, or use {type:'none'} if hatch is null. Supply the desired settings as value; keep the other fields to change just scale or angle. Angles are in radians. Patterned hatches have scale; lines use spacing. The hatch is displayed in Full representation. For layer_position, use the current layer_index as expected_value and the destination index as value. For layer_insert and layer_remove, expected_value is the current materials length. Insert before layer_index, or use index equal to the count to append, with value {material, thickness} in millimeters. Choose material from material_choices. Remove the layer at layer_index with value:null; at least one layer must remain. These two edits return the previous and current layer counts and thicknesses. Indices address the stored materials list even when components_are_reversed is true. A layer edit on a templated wall requires explicit allow_template_detach. Preview with validate_only.";
         var proposedMaterial = WallMaterialName();
         proposedMaterial["minLength"] = 1;
         operation["allOf"] = new JsonArray(
@@ -245,13 +263,14 @@ internal static class SpdsSchema
             ParameterValueRule(new JsonArray("layer_material"), proposedMaterial, Nullable(WallMaterialName())),
             ParameterValueRule(new JsonArray("layer_position"), Index()),
             ParameterValueRule(new JsonArray("layer_priority"), Index(), new JsonObject { ["type"] = "integer" }),
+            ParameterValueRule(new JsonArray("layer_hatch"), WallHatchSettings()),
             ParameterValueRule(new JsonArray("components_are_reversed"), new JsonObject { ["type"] = "boolean" }),
             ParameterValueRule(new JsonArray("layer_insert"), WallLayerAddition(), new JsonObject { ["type"] = "integer", ["minimum"] = 1 }),
             ParameterValueRule(new JsonArray("layer_remove"), new JsonObject { ["type"] = "null" }, new JsonObject { ["type"] = "integer", ["minimum"] = 1 }),
             new JsonObject
             {
                 ["if"] = new JsonObject { ["properties"] = new JsonObject
-                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("layer_material", "layer_position", "layer_priority", "layer_insert", "layer_remove") } } },
+                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("layer_material", "layer_position", "layer_priority", "layer_insert", "layer_remove", "layer_hatch") } } },
                 ["then"] = new JsonObject { ["required"] = new JsonArray("layer_index") },
                 ["else"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("layer_index") } }
             },

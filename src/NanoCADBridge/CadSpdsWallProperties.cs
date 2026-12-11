@@ -1,5 +1,4 @@
 using Multicad.Architecture;
-using Multicad.Geometry;
 using NanoCAD.Contracts;
 using System.Runtime.InteropServices;
 using Db = Teigha.DatabaseServices;
@@ -9,9 +8,9 @@ namespace NanoCADBridge;
 internal static partial class CadSpdsDimensions
 {
     private static readonly string[] WallProperties = ["justification", "baseline_offset", "representation", "wall_type",
-        "layer_material", "layer_position", "layer_priority", "components_are_reversed", "layer_insert", "layer_remove"];
+        "layer_material", "layer_position", "layer_priority", "components_are_reversed", "layer_insert", "layer_remove", "layer_hatch"];
     private sealed record WallPropertyPreparation(QueryEnvelope ExpectedBounds, IMaterial? Material = null,
-        WallComposition? Composition = null);
+        WallComposition? Composition = null, WallHatch? ExpectedHatch = null);
 
     private static string? WallPropertyBlock(WallState wall, string parameter)
     {
@@ -40,6 +39,7 @@ internal static partial class CadSpdsDimensions
         "representation" => wall.representation, "wall_type" => wall.wall_type,
         "layer_material" => wall.materials[edit.LayerIndex!.Value].name,
         "layer_priority" => wall.materials[edit.LayerIndex!.Value].priority,
+        "layer_hatch" => WallHatchSettings(wall.materials[edit.LayerIndex!.Value].hatch),
         "layer_position" => edit.LayerIndex!.Value,
         "layer_insert" or "layer_remove" => wall.materials.Length,
         "components_are_reversed" => wall.reversed,
@@ -48,15 +48,6 @@ internal static partial class CadSpdsDimensions
 
     private static Material ObserveWallLayer(MaterialLayer layer) =>
         new(layer.Material?.Name, layer.Width, layer.Priority, layer.Color.ToArgb(), ReadWallHatch(layer.Hatch));
-
-    private static WallHatch? ReadWallHatch(EntityGeometry? geometry)
-    {
-        using var hatch = geometry?.HatchGeom;
-        if (hatch == null) return null;
-        double scale = hatch.PatternScale, angle = hatch.Angle;
-        return double.IsFinite(scale) && double.IsFinite(angle)
-            ? new(hatch.PatternName ?? "", scale, angle, hatch.PatternDouble) : null;
-    }
 
     private static string[] WallMaterialChoices(Action cancel)
     {
@@ -106,6 +97,20 @@ internal static partial class CadSpdsDimensions
         if (!SpdsWallProperties.ChangesLayerCount(edit.Parameter))
         {
             RequireIsolatedWall(tr, model, native, wall, wall.length, cancel);
+            if (edit.Value is SpdsWallHatchSpec hatch)
+            {
+                ValidateWallHatchPattern(entity.Database, hatch);
+                int hatchIndex = edit.LayerIndex!.Value;
+                var source = native.Materials[hatchIndex].Hatch;
+                using var existing = source?.HatchGeom;
+                if (existing != null && wall.materials[hatchIndex].hatch == null)
+                    throw new DomainException("SPDS_WALL_HATCH_TYPE_UNSUPPORTED", "The current native hatch cannot be read safely.");
+                using var geometry = UpdatedWallHatch(source, hatch);
+                var planned = ReadWallHatch(geometry);
+                if (WallHatchSettings(planned) != hatch)
+                    throw new DomainException("SPDS_WALL_HATCH_VALUE_UNAVAILABLE", "The native hatch did not produce the requested settings in validation.");
+                return new(footprint, ExpectedHatch: planned);
+            }
             return new(footprint, material);
         }
 
@@ -140,6 +145,16 @@ internal static partial class CadSpdsDimensions
             case "components_are_reversed": wall.ComponentsAreReversed = (bool)edit.Value!; break;
             case "layer_insert": wall.Materials.Insert(edit.LayerIndex!.Value, prepared.Composition!.Insertion!); break;
             case "layer_remove": wall.Materials.RemoveAt(edit.LayerIndex!.Value); break;
+            case "layer_hatch":
+            {
+                var layers = wall.Materials;
+                int index = edit.LayerIndex!.Value;
+                var layer = (MaterialLayer)layers[index].Clone();
+                using var geometry = UpdatedWallHatch(layer.Hatch, (SpdsWallHatchSpec)edit.Value!);
+                layer.Hatch = geometry;
+                layers[index] = layer;
+                break;
+            }
             case "layer_position":
             {
                 var layers = wall.Materials;
@@ -181,7 +196,8 @@ internal static partial class CadSpdsDimensions
                 "representation" => before with { representation = (string)edit.Value! },
                 "wall_type" => before with { wall_type = (string)edit.Value! },
                 "components_are_reversed" => before with { reversed = (bool)edit.Value! },
-                "layer_material" or "layer_position" or "layer_priority" => before with { materials = ExpectedWallLayers(before, edit, prepared.Material) },
+                "layer_material" or "layer_position" or "layer_priority" or "layer_hatch" =>
+                    before with { materials = ExpectedWallLayers(before, edit, prepared) },
                 "layer_insert" or "layer_remove" when prepared.Composition is { } layers =>
                     before with { materials = layers.Layers, thickness = Near(after.thickness, layers.Thickness) ? after.thickness : layers.Thickness },
                 _ => throw new InvalidOperationException("Unsupported native wall property.")
@@ -218,7 +234,7 @@ internal static partial class CadSpdsDimensions
         };
     }
 
-    private static Material[] ExpectedWallLayers(WallState before, SpdsWallPropertyEdit edit, IMaterial? material)
+    private static Material[] ExpectedWallLayers(WallState before, SpdsWallPropertyEdit edit, WallPropertyPreparation prepared)
     {
         int index = edit.LayerIndex!.Value;
         var layers = before.materials.ToList();
@@ -228,7 +244,9 @@ internal static partial class CadSpdsDimensions
             layers.RemoveAt(index);
             layers.Insert((int)edit.Value!, observed);
         }
-        else if (material != null)
+        else if (edit.Parameter == "layer_hatch")
+            layers[index] = observed with { hatch = prepared.ExpectedHatch };
+        else if (prepared.Material is { } material)
             layers[index] = observed with { name = material.Name, hatch = ReadWallHatch(material.Hatch) };
         else
             layers[index] = observed with { priority = (int)edit.Value! };

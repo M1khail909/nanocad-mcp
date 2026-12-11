@@ -198,6 +198,18 @@ internal static class SpdsDimensionTests
             Reject("model", Layer("layer_remove", 3, 1));
             removed.Remove("value");
             Reject("model", removed);
+            var oldHatch = new { type = "custom", pattern = "Кирпич", scale = 0.2, angle = 0 };
+            if (Parse("model", Layer("layer_hatch", oldHatch, new { type = "predefined", pattern = "ANSI31", scale = 0.65, angle = Math.PI / 6 }))
+                    .Operations.Single() is not SpdsWallPropertyEdit { LayerIndex: 1,
+                    ExpectedValue: SpdsWallHatchSpec { type: "custom", pattern: "Кирпич", scale: 0.2 },
+                    Value: SpdsWallHatchSpec { type: "predefined", pattern: "ANSI31", scale: 0.65, angle: not null } } ||
+                Parse("model", Layer("layer_hatch", oldHatch, new { type = "lines", spacing = 0.4, angle = 0 })).Operations.Single()
+                    is not SpdsWallPropertyEdit { Value: SpdsWallHatchSpec { type: "lines", spacing: 0.4 } })
+                throw new Exception("Wall hatch edits lost the type, pattern, scale, angle or line spacing.");
+            Reject("model", Layer("layer_hatch", oldHatch, new { type = "predefined", pattern = "ANSI31", scale = 0, angle = 0 }));
+            Reject("model", Layer("layer_hatch", oldHatch, new { type = "custom", pattern = @"C:\ANSI31", scale = 1, angle = 0 }));
+            Reject("model", Layer("layer_hatch", oldHatch, new { type = "lines", scale = 1, angle = 0 }));
+            Reject("model", Layer("layer_hatch", oldHatch, new { type = "solid", angle = 0 }));
             return Task.CompletedTask;
         });
 
