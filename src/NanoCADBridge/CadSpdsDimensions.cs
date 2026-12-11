@@ -26,7 +26,7 @@ internal static partial class CadSpdsDimensions
         bool is_arc, double[] baseline, double run, int step_count, double step_depth,
         double first_step_offset, double last_step_offset, StairEdges edge_widths, double height, double width) : ElementState(kind, @ref, template_id);
     private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before, OpeningStationObservation? Station = null,
-        QueryEnvelope? WallFootprint = null, CatalogPreparation? Catalog = null, IMaterial? WallLayerMaterial = null);
+        WallPropertyPreparation? WallProperty = null, CatalogPreparation? Catalog = null);
 
     internal static bool Handles(ModifyArguments args) =>
         args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit];
@@ -65,7 +65,7 @@ internal static partial class CadSpdsDimensions
         foreach (var layer in wall.Materials)
         {
             cancel();
-            var value = new Material(layer.Material?.Name, layer.Width, layer.Priority, layer.Color.ToArgb(), ReadWallHatch(layer.Hatch));
+            var value = ObserveWallLayer(layer);
             budget.Add(value);
             materials.Add(value);
         }
@@ -254,7 +254,7 @@ internal static partial class CadSpdsDimensions
         string[] dimensions = ["height", "thickness", "length", "layer_thickness"];
         var choices = WallPropertyBlock(wall, "layer_material") == null ? WallMaterialChoices(cancel) : [];
         var eligibility = dimensions.Select(parameter => (Key: parameter, Reason: WallBlockReason(wall, parameter)))
-            .Concat(WallProperties.Select(parameter => (Key: parameter, Reason: parameter == "layer_material" && choices.Length == 0
+            .Concat(WallProperties.Select(parameter => (Key: parameter, Reason: parameter is "layer_material" or "layer_insert" && choices.Length == 0
                 ? WallPropertyBlock(wall, parameter) ?? "SPDS_WALL_MATERIAL_CATALOG_UNAVAILABLE" : WallPropertyBlock(wall, parameter)))).ToArray();
         return new
         {
@@ -352,12 +352,8 @@ internal static partial class CadSpdsDimensions
         if (operation is SpdsWallPropertyEdit wallProperty)
         {
             var wall = (WallState)before;
-            var material = PrepareWallProperty(tr, model, (McPTWall)native, wall, wallProperty, cancel);
-            var bounds = CadTargetedRead407.ReadBounds(entity, cancel);
-            if (bounds is not { IsFiniteXY: true } footprint || !double.IsFinite(footprint.MinZ) || !double.IsFinite(footprint.MaxZ) ||
-                footprint.MinZ > footprint.MaxZ)
-                throw new DomainException("SPDS_WALL_FOOTPRINT_UNAVAILABLE", "The wall has no verified finite native footprint.");
-            return new(entity.ObjectId, model, before, WallFootprint: footprint, WallLayerMaterial: material);
+            var prepared = PrepareWallProperty(tr, model, entity, (McPTWall)native, wall, wallProperty, cancel);
+            return new(entity.ObjectId, model, before, WallProperty: prepared);
         }
         if (operation is SpdsOpeningPropertyEdit property)
         {
@@ -563,7 +559,7 @@ internal static partial class CadSpdsDimensions
                     native.TryModify((uint)McDbObject.ObjChangesType.Geom);
                     if (catalogProperty != null) SetCatalogProperty((McPTWallObjectBase)native, catalogProperty, prepared.Catalog!);
                     else if (openingProperty != null) SetOpeningProperty((McPTWallObjectBase)native, openingProperty, prepared.Station);
-                    else if (wallProperty != null) SetWallProperty((McPTWall)native, wallProperty, prepared.WallLayerMaterial);
+                    else if (wallProperty != null) SetWallProperty((McPTWall)native, wallProperty, prepared.WallProperty!);
                     else SetNative(native, dimension!, prepared.Before);
                     if (!native.DbEntity.Update())
                         throw new DomainException("SPDS_DIMENSION_UPDATE_FAILED", "The native SPDS object did not confirm regeneration.");
@@ -594,7 +590,7 @@ internal static partial class CadSpdsDimensions
                 if (wallProperty != null)
                 {
                     var change = VerifyWallProperty((WallState)before, (WallState)after, wallProperty, changed,
-                        prepared.WallFootprint!.Value, CadTargetedRead407.ReadBounds(entity, job.CheckCancellation), prepared.WallLayerMaterial);
+                        prepared.WallProperty!, CadTargetedRead407.ReadBounds(entity, job.CheckCancellation));
                     var wallResult = Result.Ok(job.OriginalRequestId, modification with { spds_wall_property_change = change }, context, WriteRecovery.Warning);
                     job.RecordCommit(wallResult);
                     return wallResult;

@@ -185,6 +185,19 @@ internal static class SpdsDimensionTests
             Reject("model", Layer("layer_priority", 10, 4.5));
             Reject("model", Layer("components_are_reversed", false, true));
             Reject("model", Layer("wall_type", "Main", "Internal"));
+            var inserted = Layer("layer_insert", 3, new { material = "Бетон", thickness = 62.5 });
+            var removed = Layer("layer_remove", 3, false);
+            removed["value"] = null;
+            if (Parse("model", inserted).Operations.Single() is not SpdsWallPropertyEdit
+                    { LayerIndex: 1, ExpectedValue: 3, Value: SpdsWallLayerAddition { Material: "Бетон", Thickness: 62.5 } } ||
+                Parse("model", removed).Operations.Single() is not SpdsWallPropertyEdit { LayerIndex: 1, ExpectedValue: 3, Value: null })
+                throw new Exception("Wall composition edits lost their index, layer count or material definition.");
+            Reject("model", Layer("layer_insert", 3, new { material = "Бетон", thickness = 0 }));
+            Reject("model", Layer("layer_insert", 3, new { material = "Бетон", thickness = 75, priority = 10 }));
+            Reject("model", Layer("layer_insert", 0, new { material = "Бетон", thickness = 75 }));
+            Reject("model", Layer("layer_remove", 3, 1));
+            removed.Remove("value");
+            Reject("model", removed);
             return Task.CompletedTask;
         });
 
