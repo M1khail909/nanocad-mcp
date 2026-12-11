@@ -13,7 +13,7 @@ internal static partial class CadSpdsDimensions
         double? panel_position, string? wall_handle, WallState? wall, bool wall_layer_writable) : ElementState(kind, @ref, template_id);
 
     private static OpeningState ObserveOpeningState(Db.Entity entity, McPTWallObjectBase native, DocumentState state,
-        Db.Transaction tr, string instance, Action cancel)
+        Db.Transaction tr, string instance, Action cancel, bool includeWall = true)
     {
         cancel();
         var db = native.DbEntity;
@@ -21,7 +21,7 @@ internal static partial class CadSpdsDimensions
         string? wallHandle = wallId.IsNull ? null : wallId.Handle.ToString("X");
         WallState? observedWall = null;
         bool wallWritable = false;
-        if (wallHandle != null && wallId.IdHostTopDoc == native.ID.IdHostTopDoc &&
+        if (includeWall && wallHandle != null && wallId.IdHostTopDoc == native.ID.IdHostTopDoc &&
             state.Document.Database.TryGetObjectId(new Db.Handle(wallId.Handle), out var physical) &&
             !physical.IsErased && physical.OldIdPtr == wallId.ToOldIdPtr() &&
             tr.GetObject(physical, Db.OpenMode.ForRead) is Db.Entity physicalWall && physicalWall.OwnerId == entity.OwnerId)

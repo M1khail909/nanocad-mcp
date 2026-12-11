@@ -27,7 +27,7 @@ internal static partial class CadSpdsDimensions
         bool is_arc, double[] baseline, double run, int step_count, double step_depth,
         double first_step_offset, double last_step_offset, StairEdges edge_widths, double height, double width) : ElementState(kind, @ref, template_id);
     private sealed record Prepared(Db.ObjectId Id, Db.ObjectId Model, ElementState Before, OpeningStationObservation? Station = null,
-        WallPropertyPreparation? WallProperty = null, CatalogPreparation? Catalog = null);
+        WallPropertyPreparation? WallProperty = null, CatalogPreparation? Catalog = null, WallLayerOpenings? LayerOpenings = null);
 
     internal static bool Handles(ModifyArguments args) =>
         args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit];
@@ -49,13 +49,15 @@ internal static partial class CadSpdsDimensions
         return new(handle, bottom, height, placement);
     }
 
-    private static WallState ObserveWall(Db.Entity entity, McPTWall wall, DocumentState state, string instance, Action cancel)
+    private static WallState ObserveWall(Db.Entity entity, McPTWall wall, DocumentState state, string instance, Action cancel,
+        Db.Transaction? scan = null)
     {
         var db = wall.DbEntity;
         double[] baseline = [.. Coordinates(wall.StartPoint), .. Coordinates(wall.EndPoint), wall.Bulge, wall.BaseLineOffset];
         var budget = new ModelInventoryBudget(cancel);
         var openings = new List<Opening>();
-        foreach (var id in wall.SubObjects)
+        var boundObjects = scan == null ? wall.SubObjects.AsEnumerable() : WallOpeningReferences(scan, entity.OwnerId, wall, cancel);
+        foreach (var id in boundObjects)
         {
             cancel();
             var value = ObserveOpening(wall, id);
@@ -107,7 +109,7 @@ internal static partial class CadSpdsDimensions
 
     private static ElementState Observe(Db.Entity entity, McPtObject native, DocumentState state, Db.Transaction tr, string instance, Action cancel) => native switch
     {
-        McPTWall wall => ObserveWall(entity, wall, state, instance, cancel),
+        McPTWall wall => ObserveWall(entity, wall, state, instance, cancel, tr),
         McPTStair stair => ObserveStair(entity, stair, state, instance, cancel),
         McPTWallObjectBase opening => ObserveOpeningState(entity, opening, state, tr, instance, cancel),
         _ => throw new DomainException("UNSUPPORTED_SPDS_OBJECT", "Select a supported native wall, stair or opening.")
@@ -121,14 +123,16 @@ internal static partial class CadSpdsDimensions
             wall.materials is not [{ } layer] || !Near(layer.width, wall.thickness))) return "SPDS_WALL_THICKNESS_SCOPE";
         if (parameter == "length" && (wall.is_arc || wall.children.Length != 0 || wall.openings.Length != 0 || wall.reactors.Length != 0 ||
             wall.thickness <= 0 || !StraightRun(wall.baseline, wall.length))) return "SPDS_WALL_LENGTH_SCOPE";
-        if (parameter == "layer_thickness" && (WallBlockReason(wall, "length") != null || wall.materials.Length == 0 ||
+        if (parameter == "layer_thickness" && (wall.is_arc || wall.children.Length != 0 || wall.reactors.Length != 0 ||
+            wall.thickness <= 0 || !StraightRun(wall.baseline, wall.length) || !Near(AxisVector(wall.baseline).Z, 0) ||
+            wall.justification is not ("Left" or "Center" or "Right" or "FromBaseLine") || wall.materials.Length == 0 ||
             wall.materials.Any(layer => layer.width <= 0) || !Near(wall.materials.Sum(layer => layer.width), wall.thickness)))
             return "SPDS_WALL_MATERIAL_LAYER_SCOPE";
         return null;
     }
 
     private static void RequireIsolatedWall(Db.Transaction tr, Db.ObjectId model, McPTWall native, WallState wall,
-        double newLength, Action cancel, double extraMargin = 0)
+        double newLength, Action cancel, double extraMargin = 0, bool retainOpenings = false)
     {
         var points = wall.baseline;
         var end = EndAt(points, newLength);
@@ -146,9 +150,12 @@ internal static partial class CadSpdsDimensions
             if (id.IsNull) continue;
 
             // Some openings have a WallID even when the wall's SubObjects collection is empty.
-            using var opening = CadSpdsNative.Opening(id);
-            if (opening?.WallID == native.ID)
-                throw new DomainException("SPDS_WALL_LENGTH_ATTACHED_OPENING", "A native opening refers to this wall.");
+            if (!retainOpenings)
+            {
+                using var opening = CadSpdsNative.Opening(id);
+                if (opening?.WallID == native.ID)
+                    throw new DomainException("SPDS_WALL_LENGTH_ATTACHED_OPENING", "A native opening refers to this wall.");
+            }
 
             using var neighbor = id.GetObjectOfType<McPTWall>();
             if (neighbor == null) continue;
@@ -354,7 +361,9 @@ internal static partial class CadSpdsDimensions
         {
             var wall = (WallState)before;
             var prepared = PrepareWallProperty(tr, model, entity, (McPTWall)native, wall, wallProperty, cancel);
-            return new(entity.ObjectId, model, before, WallProperty: prepared);
+            var openings = SpdsWallProperties.IsLayerProperty(wallProperty.Parameter) && !Equals(wallProperty.ExpectedValue, wallProperty.Value)
+                ? PrepareWallLayerOpenings(tr, entity, wall, state, prepared.Composition?.Thickness ?? wall.thickness, cancel) : null;
+            return new(entity.ObjectId, model, before, WallProperty: prepared, LayerOpenings: openings);
         }
         if (operation is SpdsOpeningPropertyEdit property)
         {
@@ -383,8 +392,14 @@ internal static partial class CadSpdsDimensions
         if (before is OpeningState selected) RequireClearance(selected, edit);
         if (before is WallState linearWall && edit.Parameter == "length" && edit.Value != edit.ExpectedValue)
             RequireIsolatedWall(tr, model, (McPTWall)native, linearWall, edit.Value, cancel);
+        WallLayerOpenings? layerOpenings = null;
         if (before is WallState layeredWall && edit.Parameter == "layer_thickness" && edit.Value != edit.ExpectedValue)
-            RequireIsolatedWall(tr, model, (McPTWall)native, layeredWall, layeredWall.length, cancel, Math.Abs(edit.Value - current));
+        {
+            double thickness = layeredWall.thickness + (edit.Value - current);
+            RequireIsolatedWall(tr, model, (McPTWall)native, layeredWall, layeredWall.length, cancel,
+                Math.Max(0, thickness - layeredWall.thickness), retainOpenings: true);
+            layerOpenings = PrepareWallLayerOpenings(tr, entity, layeredWall, state, thickness, cancel);
+        }
         if (before is StairState stepLayout && StairLayoutParameter(edit.Parameter))
         {
             var usable = StairUsableRun(stepLayout, edit.Parameter, edit.Value);
@@ -397,7 +412,7 @@ internal static partial class CadSpdsDimensions
             throw new DomainException("SPDS_STAIR_EDGE_WIDTH_RANGE", "The stair must retain positive width at both ends.");
         if (before is not OpeningState && edit.Value != edit.ExpectedValue && !Detached(before.template_id) && !edit.AllowTemplateDetach)
             throw new DomainException("SPDS_TEMPLATE_DETACH_REQUIRES_CONSENT", "The native dimension setter can detach the catalog template. Supply allow_template_detach=true only when that change is authorized.");
-        return new(entity.ObjectId, model, before);
+        return new(entity.ObjectId, model, before, LayerOpenings: layerOpenings);
     }
 
     private static void SetNative(McPtObject native, SpdsDimensionEdit edit, ElementState before)
@@ -564,6 +579,8 @@ internal static partial class CadSpdsDimensions
                     else SetNative(native, dimension!, prepared.Before);
                     if (!native.DbEntity.Update())
                         throw new DomainException("SPDS_DIMENSION_UPDATE_FAILED", "The native SPDS object did not confirm regeneration.");
+                    if (prepared.LayerOpenings is { } openings)
+                        VerifyWallLayerOpenings(tr, entity, state, args.BridgeId, openings, job.CheckCancellation);
                     tr.Commit();
                 }
                 finally { undo.Stop(); }
@@ -576,6 +593,12 @@ internal static partial class CadSpdsDimensions
                 var entity = (Db.Entity)tr.GetObject(prepared.Id, Db.OpenMode.ForRead);
                 using var native = Bind(entity, prepared.Model, state, operation);
                 var after = Observe(entity, native, state, tr, args.BridgeId, job.CheckCancellation);
+                if (prepared.LayerOpenings is { } openings)
+                {
+                    VerifyWallLayerOpenings(tr, entity, state, args.BridgeId, openings, job.CheckCancellation);
+                    // nanoCAD exposes the regenerated cut contours after the native command ends.
+                    RequireClearWallCuts(entity, openings, job.CheckCancellation);
+                }
                 var before = prepared.Before;
                 var modification = new ModifiedEntities(args.OperationId, "committed", false,
                     changed ? [after.@ref] : [], [], [], [], "not_guaranteed");

@@ -14,7 +14,7 @@ internal static partial class CadSpdsDimensions
 
     private static string? WallPropertyBlock(WallState wall, string parameter)
     {
-        var blocked = WallBlockReason(wall, "length");
+        var blocked = WallBlockReason(wall, SpdsWallProperties.IsLayerProperty(parameter) ? "layer_thickness" : "length");
         if (blocked != null) return blocked;
         if (!Near(AxisVector(wall.baseline).Z, 0) || wall.justification is not ("Left" or "Center" or "Right" or "FromBaseLine"))
             return "SPDS_WALL_AXIS_SCOPE";
@@ -24,7 +24,6 @@ internal static partial class CadSpdsDimensions
             return "SPDS_WALL_TYPE_SCOPE";
         if (SpdsWallProperties.IsLayerProperty(parameter))
         {
-            if (WallBlockReason(wall, "layer_thickness") is { } layerBlock) return layerBlock;
             if (parameter is "layer_position" or "components_are_reversed" && wall.materials.Length < 2)
                 return "SPDS_WALL_SINGLE_MATERIAL_LAYER";
             if (parameter == "layer_remove" && wall.materials.Length < 2)
@@ -96,7 +95,8 @@ internal static partial class CadSpdsDimensions
             edit.Parameter == "layer_material" ? ResolveWallMaterial((string)edit.Value!) : null;
         if (!SpdsWallProperties.ChangesLayerCount(edit.Parameter))
         {
-            RequireIsolatedWall(tr, model, native, wall, wall.length, cancel);
+            RequireIsolatedWall(tr, model, native, wall, wall.length, cancel,
+                retainOpenings: SpdsWallProperties.IsLayerProperty(edit.Parameter));
             if (edit.Value is SpdsWallHatchSpec hatch)
             {
                 ValidateWallHatchPattern(entity.Database, hatch);
@@ -121,7 +121,7 @@ internal static partial class CadSpdsDimensions
         if (!expectedBounds.IsFiniteXY || WallFootprintsMatch(expectedBounds, footprint))
             throw new DomainException("SPDS_WALL_LAYER_FOOTPRINT_SCOPE", "The proposed layer change must produce an observable finite wall boundary.");
         double enlargement = Math.Max(0, composition.Thickness - wall.thickness);
-        RequireIsolatedWall(tr, model, native, wall, wall.length, cancel, enlargement);
+        RequireIsolatedWall(tr, model, native, wall, wall.length, cancel, enlargement, retainOpenings: true);
         return new(expectedBounds, Composition: composition);
     }
 
