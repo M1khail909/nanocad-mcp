@@ -135,7 +135,7 @@ internal static class SpdsDimensionTests
             return Task.CompletedTask;
         });
 
-        await test("SPDS wall property edits accept native alignment values and signed offsets", () =>
+        await test("SPDS wall property edits validate alignment, composition and template consent", () =>
         {
             object Item(string parameter, object before, object after) => new
             {
@@ -161,6 +161,30 @@ internal static class SpdsDimensionTests
             Reject("model", Item("wall_type", "Main", "DblPartition"));
             Reject("model", Item("baseline_offset", 0, "90"));
             Reject("paper", Item("representation", "Full", "Contour"));
+
+            Dictionary<string, object?> Layer(string parameter, object? previous, object value) => new()
+            {
+                ["operation"] = SpdsWallProperties.Operation, ["handles"] = new[] { "636" },
+                ["expected_spds_token"] = new string('A', 64), ["parameter"] = parameter,
+                ["expected_value"] = previous, ["value"] = value, ["layer_index"] = 1
+            };
+            var material = Layer("layer_material", null, "Бетон");
+            material["allow_template_detach"] = true;
+            if (Parse("model", material).Operations.Single() is not SpdsWallPropertyEdit
+                    { LayerIndex: 1, ExpectedValue: null, Value: "Бетон", AllowTemplateDetach: true } ||
+                Parse("model", Layer("layer_position", 1, 0)).Operations.Single() is not SpdsWallPropertyEdit
+                    { LayerIndex: 1, ExpectedValue: 1, Value: 0 } ||
+                Parse("model", Layer("layer_priority", -1, 30)).Operations.Single() is not SpdsWallPropertyEdit
+                    { ExpectedValue: -1, Value: 30 } ||
+                Parse("model", Item("components_are_reversed", false, true)).Operations.Single() is not SpdsWallPropertyEdit
+                    { ExpectedValue: false, Value: true })
+                throw new Exception("The layer operations lost a typed value or their source index.");
+            Reject("model", Item("layer_material", "Кирпич", "Бетон"));
+            Reject("model", Layer("layer_material", "Кирпич", "\r\n"));
+            Reject("model", Layer("layer_position", 1, -1));
+            Reject("model", Layer("layer_priority", 10, 4.5));
+            Reject("model", Layer("components_are_reversed", false, true));
+            Reject("model", Layer("wall_type", "Main", "Internal"));
             return Task.CompletedTask;
         });
 

@@ -2,18 +2,35 @@ using System.Text.Json;
 
 namespace NanoCAD.Contracts;
 
-public sealed record SpdsWallPropertyEdit(string Handle, string ExpectedSpdsToken, string Parameter, object ExpectedValue, object Value)
-    : EditSpec(SpdsWallProperties.Operation, [Handle]);
+public sealed record SpdsWallPropertyEdit(string Handle, string ExpectedSpdsToken, string Parameter, object? ExpectedValue, object Value)
+    : EditSpec(SpdsWallProperties.Operation, [Handle])
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? LayerIndex { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AllowTemplateDetach { get; init; }
+}
 
-public sealed record SpdsWallPropertyChange(EntityRef @ref, string parameter, object previous_value, object value, string expected_spds_token);
+public sealed record SpdsWallPropertyChange(EntityRef @ref, string parameter,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)] object? previous_value,
+    object value, string expected_spds_token)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? layer_index { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool template_detached { get; init; }
+}
 
 public static class SpdsWallProperties
 {
     public const string Operation = "set_spds_wall_properties";
+    public const int MaximumMaterialNameLength = 1024;
+    public static bool UsesLayerIndex(string parameter) => parameter is "layer_material" or "layer_position" or "layer_priority";
+    public static bool IsLayerProperty(string parameter) => UsesLayerIndex(parameter) || parameter == "components_are_reversed";
 
     internal static SpdsWallPropertyEdit Parse(JsonElement input, string path, string[] handles)
     {
-        string[] fields = ["operation", "handles", "expected_spds_token", "parameter", "expected_value", "value"];
+        string[] fields = ["operation", "handles", "expected_spds_token", "parameter", "expected_value", "value", "layer_index", "allow_template_detach"];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in input.EnumerateObject())
             if (!seen.Add(field.Name) || !fields.Contains(field.Name, StringComparer.Ordinal))
@@ -25,21 +42,53 @@ public static class SpdsWallProperties
         if (Text("expected_spds_token") is not { Length: 64 } token || !token.All(Uri.IsHexDigit))
             throw InputError.Create(path + ".expected_spds_token", "Use the current SHA-256 token from the SPDS inspection.");
         string parameter = Text("parameter") ?? "";
-        object Read(string name)
+        bool indexed = UsesLayerIndex(parameter);
+        int? layerIndex = null;
+        if (input.TryGetProperty("layer_index", out var layer))
         {
-            if (parameter == "baseline_offset" && input.TryGetProperty(name, out var item) &&
+            if (!indexed || layer.ValueKind != JsonValueKind.Number || !layer.TryGetInt32(out int index) || index < 0)
+                throw InputError.Create(path + ".layer_index", "Use the zero-based index of the selected wall layer.");
+            layerIndex = index;
+        }
+        else if (indexed)
+            throw InputError.Create(path + ".layer_index", "A wall layer index is required for this property.");
+
+        bool detach = false;
+        if (input.TryGetProperty("allow_template_detach", out var allow))
+        {
+            if (!IsLayerProperty(parameter) || allow.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw InputError.Create(path + ".allow_template_detach", "Use a boolean when explicitly authorizing native detachment during a layer edit.");
+            detach = allow.GetBoolean();
+        }
+
+        object? Read(string name)
+        {
+            if (!input.TryGetProperty(name, out var item))
+                throw InputError.Create(path + "." + name, "The current and proposed wall property values are required.");
+            bool expected = name == "expected_value";
+            if (parameter == "baseline_offset" &&
                 item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out double offset) &&
                 double.IsFinite(offset) && Math.Abs(offset) <= SpdsDimensions.Maximum)
                 return offset;
+            if (indexed && item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out int integer) &&
+                (parameter == "layer_position" && integer >= 0 || parameter == "layer_priority" && (expected || integer >= 0)))
+                return integer;
+            if (parameter == "components_are_reversed" && item.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                return item.GetBoolean();
+            if (parameter == "layer_material" && expected && item.ValueKind == JsonValueKind.Null)
+                return null;
             string? text = Text(name);
             return parameter switch
             {
                 "justification" when text is "Left" or "Center" or "Right" or "FromBaseLine" => text,
                 "representation" when text is "Full" or "Contour" or "Simple" => text,
                 "wall_type" when text is "Main" or "Internal" => text,
+                "layer_material" when text is { Length: <= MaximumMaterialNameLength } && !text.Any(char.IsControl) &&
+                    (expected || !string.IsNullOrWhiteSpace(text)) => text,
                 _ => throw InputError.Create(path + "." + name, "Use a wall property value listed in the exact operation schema.")
             };
         }
-        return new(handles[0], token.ToUpperInvariant(), parameter, Read("expected_value"), Read("value"));
+        return new(handles[0], token.ToUpperInvariant(), parameter, Read("expected_value"), Read("value")!)
+        { LayerIndex = layerIndex, AllowTemplateDetach = detach };
     }
 }

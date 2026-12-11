@@ -13,14 +13,16 @@ internal static class SpdsSchema
     private static JsonObject Array(JsonObject items) => new() { ["type"] = "array", ["items"] = items };
     private static JsonObject Nullable(JsonObject value) => new() { ["anyOf"] = new JsonArray(value, new JsonObject { ["type"] = "null" }) };
     private static JsonObject WallParameters() => new() { ["enum"] = new JsonArray("height", "thickness", "length", "layer_thickness") };
-    private static JsonObject WallPropertyParameters() => new() { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type") };
+    private static JsonObject WallPropertyParameters() => new() { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type",
+        "layer_material", "layer_position", "layer_priority", "components_are_reversed") };
     private static JsonObject WallJustification() => new() { ["enum"] = new JsonArray("Left", "Center", "Right", "FromBaseLine") };
     private static JsonObject WallRepresentation() => new() { ["enum"] = new JsonArray("Full", "Contour", "Simple") };
     private static JsonObject WallType() => new() { ["enum"] = new JsonArray("Main", "Internal") };
     private static JsonObject WallAxisOffset() =>
         new() { ["type"] = "number", ["minimum"] = -SpdsDimensions.Maximum, ["maximum"] = SpdsDimensions.Maximum };
-    private static JsonObject WallPropertyValue() =>
-        new() { ["anyOf"] = new JsonArray(WallJustification(), WallRepresentation(), WallType(), WallAxisOffset()) };
+    private static JsonObject WallMaterialName() => new() { ["type"] = "string", ["maxLength"] = SpdsWallProperties.MaximumMaterialNameLength };
+    private static JsonObject WallPropertyValue() => new() { ["anyOf"] = new JsonArray(Nullable(WallMaterialName()), WallAxisOffset(),
+        new JsonObject { ["type"] = "integer" }, new JsonObject { ["type"] = "boolean" }) };
     private static JsonObject BoundsWcs() => Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) }));
     private static JsonObject Object(JsonObject properties) => new()
     {
@@ -197,8 +199,13 @@ internal static class SpdsSchema
         })),
         ["materials"] = Array(Object(new JsonObject
         {
-            ["name"] = Nullable(Text()), ["width"] = Number(), ["priority"] = Number(), ["color"] = Number()
+            ["name"] = Nullable(Text()), ["width"] = Number(), ["priority"] = Number(), ["color"] = Number(),
+            ["hatch"] = Nullable(Object(new JsonObject
+            {
+                ["pattern"] = Text(), ["scale"] = Number(), ["angle"] = Number(), ["double_pattern"] = new JsonObject { ["type"] = "boolean" }
+            }))
         })),
+        ["material_choices"] = Array(WallMaterialName()),
         ["editable_parameters"] = Array(new JsonObject { ["anyOf"] = new JsonArray(WallParameters(), WallPropertyParameters()) }),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
         ["minimum_height"] = Nullable(Number()), ["expected_spds_token"] = Token()
@@ -215,20 +222,47 @@ internal static class SpdsSchema
             ["expected_spds_token"] = Token(), ["parameter"] = WallPropertyParameters(),
             ["expected_value"] = WallPropertyValue(), ["value"] = WallPropertyValue()
         });
-        operation["description"] = "Edit one native property of an isolated straight SPDS wall. Justification and the signed baseline offset change the reference line while preserving the wall footprint. Offset requires FromBaseLine mode. Wall category changes between Main and Internal. Read the current property and token from inspect_objects with sections:[\"spds\"]. Preview with validate_only.";
+        operation["properties"]!.AsObject()["layer_index"] = Index();
+        operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject { ["type"] = "boolean", ["default"] = false };
+        operation["description"] = "Edit one property of an isolated straight SPDS wall. Inspect sections:[\"spds\"] for the current token and eligible fields. Offset requires FromBaseLine. For layer_material, use the current materials[layer_index].name and a name from material_choices. The new material supplies the hatch, while width, color and layer priority are retained. For layer_position, supply the current zero-based layer_index as expected_value and the destination index as value; intervening layers shift to make room. Indices always address the stored materials list. components_are_reversed flips the physical sides without renumbering that list. A layer edit on a templated wall requires explicit allow_template_detach. Preview with validate_only.";
+        var proposedMaterial = WallMaterialName();
+        proposedMaterial["minLength"] = 1;
         operation["allOf"] = new JsonArray(
             ParameterValueRule(new JsonArray("justification"), WallJustification()),
             ParameterValueRule(new JsonArray("baseline_offset"), WallAxisOffset()),
             ParameterValueRule(new JsonArray("representation"), WallRepresentation()),
-            ParameterValueRule(new JsonArray("wall_type"), WallType()));
+            ParameterValueRule(new JsonArray("wall_type"), WallType()),
+            ParameterValueRule(new JsonArray("layer_material"), proposedMaterial, Nullable(WallMaterialName())),
+            ParameterValueRule(new JsonArray("layer_position"), Index()),
+            ParameterValueRule(new JsonArray("layer_priority"), Index(), new JsonObject { ["type"] = "integer" }),
+            ParameterValueRule(new JsonArray("components_are_reversed"), new JsonObject { ["type"] = "boolean" }),
+            new JsonObject
+            {
+                ["if"] = new JsonObject { ["properties"] = new JsonObject
+                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("layer_material", "layer_position", "layer_priority") } } },
+                ["then"] = new JsonObject { ["required"] = new JsonArray("layer_index") },
+                ["else"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("layer_index") } }
+            },
+            new JsonObject
+            {
+                ["if"] = new JsonObject { ["properties"] = new JsonObject
+                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type") } } },
+                ["then"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("allow_template_detach") } }
+            });
         return operation;
     }
 
-    internal static JsonObject WallPropertyChange(JsonObject reference) => Object(new JsonObject
+    internal static JsonObject WallPropertyChange(JsonObject reference)
     {
-        ["ref"] = reference.DeepClone(), ["parameter"] = WallPropertyParameters(), ["previous_value"] = WallPropertyValue(),
-        ["value"] = WallPropertyValue(), ["expected_spds_token"] = Token()
-    });
+        var result = Object(new JsonObject
+        {
+            ["ref"] = reference.DeepClone(), ["parameter"] = WallPropertyParameters(), ["previous_value"] = WallPropertyValue(),
+            ["value"] = WallPropertyValue(), ["expected_spds_token"] = Token()
+        });
+        result["properties"]!.AsObject()["layer_index"] = Index();
+        result["properties"]!.AsObject()["template_detached"] = new JsonObject { ["type"] = "boolean" };
+        return result;
+    }
 
     internal static JsonObject StairInventory(JsonObject reference) => Object(new JsonObject
     {
@@ -302,10 +336,10 @@ internal static class SpdsSchema
         return operation;
     }
 
-    private static JsonObject ParameterValueRule(JsonArray parameters, JsonObject value) => new()
+    private static JsonObject ParameterValueRule(JsonArray parameters, JsonObject value, JsonObject? expected = null) => new()
     {
         ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["enum"] = parameters } } },
-        ["then"] = new JsonObject { ["properties"] = new JsonObject { ["expected_value"] = value.DeepClone(), ["value"] = value } }
+        ["then"] = new JsonObject { ["properties"] = new JsonObject { ["expected_value"] = expected ?? value.DeepClone(), ["value"] = value } }
     };
 
     internal static JsonObject OpeningPropertyChange(JsonObject reference) => Object(new JsonObject
