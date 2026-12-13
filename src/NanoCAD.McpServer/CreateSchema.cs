@@ -22,10 +22,16 @@ internal static class CreateSchema
     private static JsonObject Point() => new() { ["type"] = "array", ["minItems"] = 2, ["maxItems"] = 2, ["items"] = Number(), ["description"] = "Coordinate pair in millimeters. WCSXY/Z0 by default; for Line/Circle/Arc/Ellipse/Spline/Polyline with workplane, coordinates are local to that frame." };
     private static JsonObject Object(JsonObject properties, params string[] required) => new()
     { ["type"] = "object", ["additionalProperties"] = false, ["properties"] = properties, ["required"] = new JsonArray(required.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()) };
+    private static JsonObject Layer()
+    {
+        var layer = Text(255);
+        layer["default"] = "0";
+        return layer;
+    }
+
     private static JsonObject Entity(string kind, params (string Name, JsonObject Schema, bool Required)[] fields)
     {
-        var layer = Text(255); layer["default"] = "0";
-        var properties = new JsonObject { ["type"] = new JsonObject { ["type"] = "string", ["const"] = kind }, ["layer"] = layer };
+        var properties = new JsonObject { ["type"] = new JsonObject { ["type"] = "string", ["const"] = kind }, ["layer"] = Layer() };
         if (kind is "Line" or "Circle" or "Arc" or "Ellipse" or "Spline" or "Polyline") properties["workplane"] = WorkplaneSchema.Input();
         var required = new List<string> { "type" };
         foreach (var (name, schema, mandatory) in fields) { properties[name] = schema; if (mandatory) required.Add(name); }
@@ -161,7 +167,17 @@ internal static class CreateSchema
                 };
                 projected["oneOf"] = new JsonArray(new JsonObject { ["required"] = new JsonArray("line_index") },
                     new JsonObject { ["required"] = new JsonArray("circle_center_markers") });
-                projected["description"] = "Dimension one visible straight line using line_index, or the distance between two distinct projected hole centers with circle_center_markers in an ordinary Paper view. Supply an off-axis dimline_point. Circle centers require verified native center snaps on both actual markers.";
+                projected["properties"]!["direction"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("horizontal", "vertical") };
+                projected["properties"]!["axes"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("sheet", "view") };
+                projected["properties"]!["endpoint"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("start", "end") };
+                projected["properties"]!["circle_center_marker"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = int.MaxValue };
+                projected["dependentRequired"] = JsonNode.Parse("""
+                    {"axes":["direction"],"direction":["axes"],"endpoint":["line_index","circle_center_marker","direction"],
+                     "circle_center_marker":["line_index","endpoint","direction"]}
+                    """);
+                projected["if"] = new JsonObject { ["required"] = new JsonArray("line_index", "direction") };
+                projected["then"] = new JsonObject { ["required"] = new JsonArray("endpoint", "circle_center_marker") };
+                projected["description"] = "Use line_index for a projected edge or circle_center_markers for center distance. For an associative coordinate on an ordinary Paper view add direction and axes to two circle_center_markers, or specify line_index, endpoint and circle_center_marker with direction and axes. Select a datum edge perpendicular to the measurement axis. Place dimline_point in sheet XY. The native view references, resident points and physical nominal are checked.";
             }
             if (kind == "projected_angular")
             {
@@ -295,7 +311,7 @@ internal static class CreateSchema
             ["minItems"] = 3,
             ["maxItems"] = 3,
             ["items"] = size ? Number(1e-3, 1e6) : Number(),
-            ["description"] = size ? "WCS X/Y/Z lengths in millimeters." : "WCS XYZ center of volume in millimeters."
+            ["description"] = size ? "Lengths along X/Y/Z in millimeters. These are local axes with base_frame and WCS axes with center." : "WCS XYZ center of volume in millimeters."
         };
         JsonObject Xyz() => new() { ["type"] = "array", ["minItems"] = 3, ["maxItems"] = 3, ["items"] = Number(), ["description"] = "WCS XYZ coordinates in millimeters." };
         JsonObject Direction() => new() { ["type"] = "array", ["minItems"] = 3, ["maxItems"] = 3, ["items"] = Number(), ["description"] = "Nonzero WCS direction vector; normalized by the bridge, magnitude at least 1e-9." };
@@ -392,9 +408,12 @@ internal static class CreateSchema
             ("cells", new JsonObject { ["type"] = "array", ["minItems"] = 1, ["items"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["items"] = new JsonObject { ["type"] = "string", ["maxLength"] = 4096 } } }, true));
         table["description"] = "Create an editable native nanoCAD Table. Use this branch for requested tables instead of drawing grid lines and separate text. cells is a rectangular row-major array of literal strings; rows must have equal column counts. position is WCSXY/Z0 (sheet millimeters for target_space=paper); row_height and column_width are initial uniform cell sizes in millimeters. table_style must name an existing native TableStyle from get_structure(section=table_styles). No formulas, data links or merged-cell inputs. Creation uses a nonempty rectangular grid within actual request and result byte budgets. Existing cell text uses modify_entities/replace_table_text; row heights and column widths use resize_table, for plain unmerged tables within complete observation-byte admission. If a required native table feature is unsupported, disclose the specific gap and obtain agreement before substituting linework/text. Do not infer unsupported creation from missing transform/delete support.";
         entities.Add(table);
-        foreach (var schema in BasicModelingSchema.Creates()) entities.Add(schema);
-        foreach (var schema in SolidFaceProfileCreateSchema390.Creates()) entities.Add(schema);
+        foreach (var schema in BasicModelingSchema.Creates().Concat(SolidFaceProfileCreateSchema390.Creates()))
+            entities.Add(schema);
         var wipeout431 = WipeoutSchema431.Create(); wipeout431["properties"]!["workplane"] = WorkplaneSchema.Input(); entities.Add(wipeout431);
+        // Every top-level entity uses the same layer name and default before dispatch.
+        foreach (var schema in entities.OfType<JsonObject>())
+            if (schema["properties"]?["layer"] != null) schema["properties"]!["layer"] = Layer();
         DimensionCreateSnapSchema.Apply(entities);
         return JsonSerializer.SerializeToElement(Object(new JsonObject
         {

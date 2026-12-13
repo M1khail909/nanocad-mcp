@@ -92,6 +92,50 @@ internal static class BlockWriteTests
             Check(Arguments(baseline, other).Fingerprint() != Arguments(other, baseline).Fingerprint(), "operation order omitted");
             return Task.CompletedTask;
         });
+        await test("block membership replay compares concrete additions, order, identity and retirement", async () =>
+        {
+            var ids = Arguments();
+            var token = new string('A', 64);
+            static object Circle(int radius, int x = 2) => new { type = "Circle", center = new[] { x, 3 }, radius };
+            static object Label(string text) => new { type = "Text", text, position = new[] { 1, 2 }, height = 2 };
+            Request Edit(object[] members, string handle = "A1", string? expected = null, string retired = "B1") =>
+                new(Wire.Version, Guid.NewGuid().ToString("D"), "modify_structure", 3000, Wire.Element(new
+                {
+                    bridge_instance_id = ids.BridgeId,
+                    document_id = ids.DocumentId,
+                    operation_id = ids.OperationId,
+                    expected_revision = ids.ExpectedRevision,
+                    units = ids.Units,
+                    operations = new[]
+                    {
+                        new
+                        {
+                            operation = "set_block_definition_members",
+                            definition_handle = handle,
+                            expected_definition_token = expected ?? token,
+                            add_entities = members,
+                            remove_handles = new[] { retired }
+                        }
+                    }
+                }));
+            using var queue = new WriteQueue(Environment.CurrentManagedThreadId);
+            object[] original = [Circle(4), Circle(6), Label("A")];
+            var job = queue.Enqueue(Edit(original)).Job;
+            Check(queue.Take() == job && job.TryStart(), "Could not start membership write.");
+            job.BeginCommit();
+            var receipt = Result.Ok(job.OriginalRequestId, new ModifiedStructure(job.OperationId, "committed", false, [], "not_guaranteed"));
+            job.RecordCommit(receipt);
+            job.Complete(receipt);
+            Check((await queue.SubmitAsync(Edit(original), default)).data is ModifiedStructure { replayed: true }, "Lost exact replay.");
+            Domain("OPERATION_ID_CONFLICT", () => queue.Enqueue(Edit([Circle(9), Circle(6), Label("A")])));
+            Domain("OPERATION_ID_CONFLICT", () => queue.Enqueue(Edit([Circle(4, 7), Circle(6), Label("A")])));
+            Domain("OPERATION_ID_CONFLICT", () => queue.Enqueue(Edit([Circle(4), Circle(6), Label("B")])));
+            Domain("OPERATION_ID_CONFLICT", () => queue.Enqueue(Edit([Circle(6), Circle(4), Label("A")])));
+            Domain("OPERATION_ID_CONFLICT", () => queue.Enqueue(Edit(original, handle: "A2")));
+            Domain("OPERATION_ID_CONFLICT", () => queue.Enqueue(Edit(original, expected: new string('B', 64))));
+            Domain("OPERATION_ID_CONFLICT", () => queue.Enqueue(Edit(original, retired: "B2")));
+            Check(queue.LedgerCount == 1 && queue.Count == 0, "Conflicting operations changed the queue.");
+        });
         await test("block insertion canonicalizes numeric handles, defaults, rotations and attribute map order", () =>
         {
             var input = Insertion(); var minimal = Insert(input);

@@ -127,8 +127,13 @@ if(Test-Path -LiteralPath $output){foreach($old in Get-ChildItem -LiteralPath $o
 }}
 $files=@(foreach($record in @($records.Values|Where-Object Copy|Sort-Object Relative)){
     $target=Join-Path $output $record.Relative;[IO.Directory]::CreateDirectory((Split-Path -Parent $target))|Out-Null
-    [IO.File]::WriteAllBytes($target,$encoding.GetBytes($record.Text))
-    [ordered]@{source=$record.Relative;source_sha256=Hash-Text $record.Original;generated_sha256=Hash-Text $record.Text;modified=$record.Changed}
+    # Both native projects consume this slice. Rewriting identical headers
+    # from the second project would invalidate the first on every build.
+    $generatedHash=Hash-Text $record.Text
+    if(![IO.File]::Exists($target) -or (Source-Sha256 $target) -ne $generatedHash){
+        [IO.File]::WriteAllBytes($target,$encoding.GetBytes($record.Text))
+    }
+    [ordered]@{source=$record.Relative;source_sha256=Hash-Text $record.Original;generated_sha256=$generatedHash;modified=$record.Changed}
 })
 # Assert all called class/base definitions survived byte-for-byte. Omitting an
 # unrelated top-level declaration must never alter a retained virtual method.

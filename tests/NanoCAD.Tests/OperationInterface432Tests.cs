@@ -22,19 +22,32 @@ internal static class OperationInterface432Tests
     private static Request Create(string? operationId = null, double end = 20, string revision = "1") =>
         new(Wire.Version, Guid.NewGuid().ToString("D"), "create_entities", 10000, Wire.Element(new
         {
-            bridge_instance_id = Bridge, document_id = Document, expected_revision = revision,
-            operation_id = operationId ?? Guid.NewGuid().ToString("D"), units = "Millimeters",
+            bridge_instance_id = Bridge,
+            document_id = Document,
+            expected_revision = revision,
+            operation_id = operationId ?? Guid.NewGuid().ToString("D"),
+            units = "Millimeters",
             entities = new[] { new { type = "Line", start = new[] { 0d, 0d }, end = new[] { end, 0d } } }
         }));
     private static Request Modify() => new(Wire.Version, Guid.NewGuid().ToString("D"), "modify_entities", 10000, Wire.Element(new
     {
-        bridge_instance_id = Bridge, document_id = Document, expected_revision = "1", operation_id = Guid.NewGuid().ToString("D"),
-        units = "Millimeters", operations = new[] { new { operation = "copy", handles = new[] { "FFFEEE" }, displacement = new[] { 0d, 20d } } }
+        bridge_instance_id = Bridge,
+        document_id = Document,
+        expected_revision = "1",
+        operation_id = Guid.NewGuid().ToString("D"),
+        units = "Millimeters",
+        operations = new[] { new { operation = "copy", handles = new[] { "FFFEEE" }, displacement = new[] { 0d, 20d } } }
     }));
     private static Request Read(string operationId, string mode = "result", string? cursor = null, int pageSize = 100, int waitMs = 0, string? bridge = null)
     {
-        var input = new Dictionary<string, object> { ["bridge_instance_id"] = bridge ?? Bridge, ["operation_id"] = operationId,
-            ["wait_ms"] = waitMs, ["mode"] = mode, ["page_size"] = pageSize };
+        var input = new Dictionary<string, object>
+        {
+            ["bridge_instance_id"] = bridge ?? Bridge,
+            ["operation_id"] = operationId,
+            ["wait_ms"] = waitMs,
+            ["mode"] = mode,
+            ["page_size"] = pageSize
+        };
         if (cursor != null) input.Add("cursor", cursor);
         return new(Wire.Version, Guid.NewGuid().ToString("D"), "get_operation_result", 10000, Wire.Element(input));
     }
@@ -60,8 +73,12 @@ internal static class OperationInterface432Tests
     private static CallToolResult Wrapped(Result value, bool structured)
     {
         var json = Wire.Element(value);
-        return new() { IsError = !value.success, StructuredContent = structured ? json : null,
-            Content = new List<ContentBlock> { new TextContentBlock { Text = json.GetRawText() } } };
+        return new()
+        {
+            IsError = !value.success,
+            StructuredContent = structured ? json : null,
+            Content = new List<ContentBlock> { new TextContentBlock { Text = json.GetRawText() } }
+        };
     }
     private static int McpBytes(Result value, bool structured) => JsonSerializer.SerializeToUtf8Bytes(Wrapped(value, structured)).Length;
 
@@ -260,6 +277,8 @@ internal static class OperationInterface432Tests
             var waitingWire = JsonSerializer.Deserialize<Result>(JsonSerializer.SerializeToUtf8Bytes(waitingIpc, Wire.Json), Wire.Json)!;
             bool waitingMcpFits = WriteResponseBudget432.TryFit(waitingWire, "create_entities", Wire.PayloadBudget, value => McpBytes(value, true), out var waitingMcp, Bridge);
             Check(waitingIpcFits && waitingMcpFits && !ReferenceEquals(waitingIpc, awaitingCommand) && !ReferenceEquals(waitingMcp, waitingWire) &&
+                waitingIpc.warnings.Contains(WriteResponseBudget432.CommandPendingWarning) &&
+                waitingMcp.warnings.Contains(WriteResponseBudget432.CommandPendingWarning) &&
                 waitingIpc.receipt is { status: "committed", outcome: "committed", next_action: "wait_for_result" } &&
                 waitingMcp.receipt is { status: "committed", outcome: "committed", next_action: "wait_for_result" } &&
                 Wire.Element(waitingMcp.data!).GetProperty("status").GetString() == "committed" && McpBytes(waitingMcp, true) <= Wire.PayloadBudget,
@@ -267,7 +286,8 @@ internal static class OperationInterface432Tests
             var completed = Result.Ok(Guid.NewGuid().ToString("D"), new DocumentOperationResult(operationId, "completed", false, "new",
                 new(Document, "Document", null, false, false, true, "2"), null, null, false), context, new string((char)0x0416, 220000), "Original document warning."); // Numeric code points retain technical Unicode glyph coverage.
             var unknown = Result.Fail(Guid.NewGuid().ToString("D"), new("NATIVE_CLEANUP_UNKNOWN", "Original cleanup diagnostic.", false,
-                new WriteErrorDetails(operationId, "unknown", false, "unknown", new { native_evidence = new string((char)0x0416, 220000) })), context) with { warnings = new[] { "Original unknown-outcome warning." } }; // Numeric code points retain technical Unicode glyph coverage.
+                new WriteErrorDetails(operationId, "unknown", false, "unknown", new { native_evidence = new string((char)0x0416, 220000) })), context) with
+            { warnings = new[] { "Original unknown-outcome warning." } }; // Numeric code points retain technical Unicode glyph coverage.
             foreach (var item in new[] { (Result: committed, Operation: "create_entities", Outcome: "committed"), (Result: completed, Operation: "manage_document", Outcome: "completed"), (Result: unknown, Operation: "modify_entities", Outcome: "unknown") })
             {
                 string before = Wire.Element(item.Result).GetRawText();

@@ -8,6 +8,9 @@ public sealed record GeometryAnalysisArguments(Arguments Read, string Mode, doub
     public SolidMeasurement409? SolidMeasurement { get; init; }
     public SolidSectionRequest? Section { get; init; }
     public CurveStations? Stations { get; init; }
+    public CurveContinuityRequest? Continuity { get; init; }
+    public InspectionPlan? Inspection { get; init; }
+    public bool IncludeComponents { get; init; }
     public bool PrepareHatchBoundary { get; init; }
     public string? GuideHandle { get; init; }
     public string[]? GuideHandles { get; init; }
@@ -19,10 +22,17 @@ public static class GeometryAnalysisValidation
     public const string TraceBoundaryMode = "trace_boundary";
     public static IReadOnlyList<string> Modes { get; } = CurveModes.Concat(SolidGeometryAnalysisValidation.Modes)
         .Append(TraceBoundaryMode).Concat(SolidMeasurementValidation409.Modes)
-        .Concat([SolidSectionAnalysis.Section, SolidSectionAnalysis.Intervals, SelectedContours.Mode, LoftGuideContacts.Mode, CurveStations.Mode]).ToArray();
+        .Concat([SolidSectionAnalysis.Section, SolidSectionAnalysis.Intervals, SelectedContours.Mode, LoftGuideContacts.Mode, CurveStations.Mode,
+            GeometryReview.Continuity, GeometryReview.Difference, InspectionPlan.Wall, InspectionPlan.Passage, InspectionPlan.Helix, SectionScan.Mode]).ToArray();
     public static GeometryAnalysisArguments Parse(JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Object) throw new DomainException("INVALID_ARGUMENT", "Arguments must be an object.");
+        if (input.TryGetProperty("mode", out var inspection) && inspection.ValueKind == JsonValueKind.String &&
+            inspection.GetString() is InspectionPlan.Wall or InspectionPlan.Passage or InspectionPlan.Helix or SectionScan.Mode)
+            return InspectionPlan.Parse(input, inspection.GetString()!);
+        if (input.TryGetProperty("mode", out var review) && review.ValueKind == JsonValueKind.String &&
+            review.GetString() is GeometryReview.Continuity or GeometryReview.Difference)
+            return GeometryReview.Parse(input, review.GetString()!);
         if (input.TryGetProperty("mode", out var stationMode) && stationMode.ValueKind == JsonValueKind.String && stationMode.GetString() == CurveStations.Mode)
             return CurveStations.Parse(input);
         if (input.TryGetProperty("mode", out var guideMode) && guideMode.ValueKind == JsonValueKind.String && guideMode.GetString() == LoftGuideContacts.Mode)

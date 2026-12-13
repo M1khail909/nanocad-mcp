@@ -20,7 +20,7 @@ internal static class NativeOwnedMetadata
     {
         null => null,
         string or bool or byte or sbyte or short or ushort or int or uint or long or ulong => value,
-        double number => new { native_type = "double", bits = BitConverter.DoubleToInt64Bits(number).ToString("X16") },
+        double number => NativeMetadataValues.Real(number),
         float number => new { native_type = "float", bits = BitConverter.SingleToInt32Bits(number).ToString("X8") },
         byte[] bytes => new { native_type = "binary", data = Convert.ToBase64String(bytes) },
         Handle handle => NativeMetadataValues.Handle(handle.Value),

@@ -9,7 +9,8 @@ internal static class WriteResultState
         Func<string, object, CancellationToken, Task<Result>> read, CancellationToken cancellation)
     {
         if (!result.success || result.context is not { } context || result.data is null) return null;
-        if (result.warnings.Any(warning => warning.StartsWith("COMMAND_COMPLETION_PENDING:", StringComparison.Ordinal)))
+        if (result.receipt?.next_action == "wait_for_result" ||
+            result.warnings.Any(warning => warning.StartsWith("COMMAND_COMPLETION_PENDING:", StringComparison.Ordinal)))
             return new("unavailable", context, null, "COMMAND_COMPLETION_PENDING");
         var data = Element(result.data);
         if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("status", out var status) ||

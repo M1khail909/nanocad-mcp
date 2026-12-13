@@ -21,9 +21,10 @@ internal static class CadLibraryBlockDwg
     const string Mismatch = "NATIVE_BLOCK_LIBRARY_MISMATCH";
     sealed record SourceEntity(ObjectId Id, ObjectId Owner, ObjectId[] Attributes, ObjectId? Definition, JsonElement Original, JsonElement Expected, JsonElement Metadata);
     sealed record SourceDefinition(ObjectId Id, ObjectId[] Members, JsonElement Value, JsonElement Metadata);
-    sealed record SourceSymbol(ObjectId Id, string Name, JsonElement Value, JsonElement Metadata);
+    sealed record SourceSymbol(ObjectId Id, string Name, string? NativeRole, JsonElement Value, JsonElement Metadata);
     sealed record Storage(ObjectId Id, ObjectId Owner, string Role, JsonElement Common, JsonElement Metadata);
-    sealed record SymbolWitness(ObjectId Id, ObjectId Owner, string Name, string RuntimeType, JsonElement Metadata);
+    sealed record SymbolWitness(ObjectId Id, ObjectId Owner, string Name, string RuntimeType, string? NativeRole,
+        JsonElement Value, JsonElement Metadata);
     sealed record NativeClass(bool Exact, object Observation);
     sealed record Target(CadBlockDefinitionGeometry388.State? Before, ObjectId[] Removed, Dictionary<ObjectId, ObjectId[]> RetiredAttributes,
         ObjectId[] AttributeDefinitions, ObjectId[] RetainedDefinitions, Point3d Origin, string Name);
@@ -32,6 +33,48 @@ internal static class CadLibraryBlockDwg
     static bool Live(ObjectId id) => !id.IsNull && id.IsValid && !id.IsErased && !id.IsEffectivelyErased;
     static string Id(ObjectId id) => Validation.NormalizeHandle(id.Handle.ToString());
     static string? MaybeId(ObjectId id) => id.IsNull ? null : Id(id);
+    sealed record MaterialRoles(ObjectId Dictionary, ObjectId ByLayer, ObjectId ByBlock, ObjectId Global)
+    {
+        public (string ByLayer, string ByBlock, string Global) Handles => (Id(ByLayer), Id(ByBlock), Id(Global));
+    }
+    // hostdbmgd exposes the material dictionary, but Cmaterial is a user
+    // setting. Only the NRX database getters identify its built-in roles.
+    static MaterialRoles? ReadMaterialRoles(Database db, Transaction tr, Action cancel)
+    {
+        cancel();
+        var rootId = db.NamedObjectsDictionaryId;
+        var root = (DBDictionary)tr.GetObject(rootId, OpenMode.ForRead);
+        // Check the existing NOD entry before asking for the native dictionary.
+        const string materialKey = "ACAD_MATERIAL"; // SDK typesDb.h, NCDB_MATERIAL_DICTIONARY
+        if (!root.Contains(materialKey)) return null;
+        var dictionaryId = root.GetAt(materialKey);
+        Need(Live(dictionaryId) && dictionaryId.Database?.UnmanagedObject == db.UnmanagedObject &&
+            dictionaryId == db.MaterialDictionaryId && dictionaryId.OldIdPtr != IntPtr.Zero,
+            "The native material dictionary is unavailable or foreign.", Mismatch);
+        var dictionary = (DBDictionary)tr.GetObject(dictionaryId, OpenMode.ForRead);
+        Need(dictionary.ObjectId == dictionaryId && dictionary.OwnerId == rootId,
+            "The native material dictionary changed owner or identity.", Mismatch);
+        var read = NativeModelHistory421.LoadLibraryMaterialRoles();
+        int status = read(db.UnmanagedObject, dictionaryId.OldIdPtr, unchecked((ulong)dictionaryId.Handle.Value),
+            out ulong layer, out IntPtr layerId, out ulong block, out IntPtr blockId, out ulong global, out IntPtr globalId);
+        if (status != 0)
+            throw new DomainException(Mismatch, "The native database material role identities could not be established.", false,
+                new { dictionary_handle = Id(dictionaryId), native_status = status });
+        ObjectId Resolve(ulong handle, IntPtr oldId)
+        {
+            cancel();
+            Need(db.TryGetObjectId(new Handle(unchecked((long)handle)), out var id) && Live(id) &&
+                id.Database?.UnmanagedObject == db.UnmanagedObject && id.OldIdPtr == oldId && oldId != IntPtr.Zero &&
+                unchecked((ulong)id.Handle.Value) == handle && dictionary.Contains(id),
+                "A built-in material has no exact resident dictionary identity.", Mismatch);
+            var material = tr.GetObject(id, OpenMode.ForRead);
+            Need(material is Material && ExactNativeClass(material, typeof(Material)) &&
+                material.ObjectId == id && material.OwnerId == dictionaryId,
+                "A built-in material changed its native type, identity or owner.", Mismatch);
+            return id;
+        }
+        return new(dictionaryId, Resolve(layer, layerId), Resolve(block, blockId), Resolve(global, globalId));
+    }
     static string NativeHandle(string text)
     {
         Need(text.Length is > 0 and <= 16 && ulong.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out _),
@@ -219,6 +262,15 @@ internal static class CadLibraryBlockDwg
         return Wire.Element(Value(clone, Geometry(clone)));
     }
     static object Color(Teigha.Colors.Color c) => new { method = c.ColorMethod.ToString(), aci = c.IsByAci ? (int?)c.ColorIndex : null, rgb = c.IsByColor ? new[] { (int)c.Red, c.Green, c.Blue } : null };
+    static string? NativeSymbolRole(SymbolTableRecord record, Database db)
+    {
+        var id = record.ObjectId;
+        if (record is LayerTableRecord && id == db.LayerZero) return "layer_zero";
+        if (record is not LinetypeTableRecord) return null;
+        if (id == db.ContinuousLinetype) return "continuous";
+        if (id == db.ByLayerLinetype) return "by_layer";
+        return id == db.ByBlockLinetype ? "by_block" : null;
+    }
     // These public property/method names were checked in installed hostdbmgd
     // metadata. IDs, including shape-text styles, are translated by IdMapping.
     static JsonElement SymbolValue(SymbolTableRecord symbol, Action cancel)
@@ -305,8 +357,10 @@ internal static class CadLibraryBlockDwg
             Need(Live(existing) && tr.GetObject(existing, OpenMode.ForRead) is SymbolTableRecord, "A potentially reused native target symbol is unavailable.");
             var actual = (SymbolTableRecord)tr.GetObject(existing, OpenMode.ForRead);
             Need(actual.GetType() == original.GetType() && actual.Database?.UnmanagedObject == db.UnmanagedObject, "A potentially reused target symbol has a different native type/database.");
-            var metadata = Metadata(actual, tr, cancel); budget.Add(new { handle = Id(existing), owner = Id(actual.OwnerId), actual.Name, metadata });
-            result.Add(existing, new(existing, actual.OwnerId, actual.Name, actual.GetType().FullName!, metadata));
+            var value = SymbolValue(actual, cancel); var metadata = Metadata(actual, tr, cancel);
+            budget.Add(new { handle = Id(existing), owner = Id(actual.OwnerId), actual.Name, value, metadata });
+            result.Add(existing, new(existing, actual.OwnerId, actual.Name, actual.GetType().FullName!,
+                NativeSymbolRole(actual, db), value, metadata));
         }
         return result;
     }
@@ -478,7 +532,8 @@ internal static class CadLibraryBlockDwg
                 symbol.GetType() == typeof(LinetypeTableRecord) && symbol.OwnerId == Database.LinetypeTableId ||
                 symbol.GetType() == typeof(TextStyleTableRecord) && symbol.OwnerId == Database.TextStyleTableId,
                 "A library symbol has a custom runtime type or foreign table owner.");
-            var snapshot = SymbolValue(symbol, cancel); var metadata = Metadata(symbol, Transaction, cancel); var item = new SourceSymbol(id, symbol.Name, snapshot, metadata);
+            var snapshot = SymbolValue(symbol, cancel); var metadata = Metadata(symbol, Transaction, cancel);
+            var item = new SourceSymbol(id, symbol.Name, NativeSymbolRole(symbol, Database), snapshot, metadata);
             Symbols.Add(id, item); ReceiptSymbols.TryAdd(id, symbol.Name); budget.Add(new { snapshot, metadata });
             if (symbol is LayerTableRecord layer) Symbol(layer.LinetypeObjectId, budget);
             if (symbol is LinetypeTableRecord line) for (int i = 0; i < line.NumDashes; i++) { cancel(); Symbol(line.ShapeStyleAt(i), budget); }
@@ -533,7 +588,9 @@ internal static class CadLibraryBlockDwg
             }
             foreach (var row in Symbols.Values)
             {
-                cancel(); var symbol = (SymbolTableRecord)Transaction.GetObject(row.Id, OpenMode.ForRead); Need(symbol.Name == row.Name, "Native cloning renamed a retained source symbol.", Mismatch);
+                cancel(); var symbol = (SymbolTableRecord)Transaction.GetObject(row.Id, OpenMode.ForRead);
+                Need(symbol.Name == row.Name && NativeSymbolRole(symbol, Database) == row.NativeRole,
+                    "Native cloning changed a retained source symbol name or database role.", Mismatch);
                 Exact(row.Value, SymbolValue(symbol, cancel), "Native cloning changed a retained source symbol.");
                 SameMetadata(row.Metadata, Metadata(symbol, Transaction, cancel), symbol, symbol, "retained_source_symbol_metadata",
                     "Native cloning changed retained source symbol metadata.", "Retained source metadata snapshot versus the current source object.");
@@ -631,7 +688,8 @@ internal static class CadLibraryBlockDwg
 
     // Rewrite only actual identifier fields, never arbitrary strings that could
     // coincidentally equal a handle (literal text is not an identity alias).
-    static JsonElement Mapped(JsonElement value, IReadOnlyDictionary<string, string> ids, IReadOnlyDictionary<string, string>? applications = null, bool metadata = false)
+    static JsonElement Mapped(JsonElement value, IReadOnlyDictionary<string, string> ids, IReadOnlyDictionary<string, string>? applications = null,
+        bool metadata = false, IReadOnlyDictionary<string, string>? materials = null)
     {
         var node = JsonNode.Parse(value.GetRawText())!;
         void Visit(JsonNode? current)
@@ -644,7 +702,9 @@ internal static class CadLibraryBlockDwg
                 bool metadataId = metadata && (pair.Key == "extension" && row["owned"] is JsonArray ||
                     pair.Key is "handle" or "owner_handle" or "extension_handle" && row["runtime_type"] != null);
                 if ((pair.Key is "style" or "text_style" or "definition" or "layer" or "linetype" or "material" or "plot_id" || metadataId) && pair.Value is JsonValue scalar && scalar.TryGetValue<string>(out var handle))
-                { Need(ids.TryGetValue(handle, out var mapped), "The native clone omitted a referenced source identifier mapping.", Mismatch); row[pair.Key] = mapped; }
+                {
+                    row[pair.Key] = LibraryBlockMetadataReferences.MapCloneMember(pair.Key, handle, metadata, ids, materials);
+                }
                 else Visit(pair.Value);
             }
             if (row["code"] is JsonValue code && code.TryGetValue<int>(out int group) && group == 1005)
@@ -722,6 +782,11 @@ internal static class CadLibraryBlockDwg
             var retainedMarkers = (target.Before == null ? Array.Empty<Storage>() : Bookends((BlockTableRecord)transaction.GetObject(target.Before.Definition, OpenMode.ForRead), db, transaction, job.CheckCancellation))
                 .Concat(layoutMarkers).ToArray();
             var symbolWitnesses = ExistingSymbolWitnesses(source, db, transaction, job.CheckCancellation);
+            stage = "native_material_identity";
+            var sourceMaterials = ReadMaterialRoles(source.Database, source.Transaction, job.CheckCancellation);
+            var targetMaterials = ReadMaterialRoles(db, transaction, job.CheckCancellation);
+            var materials = sourceMaterials == null || targetMaterials == null ? null :
+                LibraryBlockMetadataReferences.BuiltInMaterialPairs(sourceMaterials.Handles, targetMaterials.Handles);
             EntityRef Ref(ObjectId id) => new(args.BridgeId, args.DocumentId, Id(id)); var children = new List<StructureChild>();
             job.CheckCancellation(); stage = "native_definition"; started = true; log.Write(job.Operation, job.OriginalRequestId, "block_library_started", operationId: job.OperationId);
             ObjectId definitionId;
@@ -848,6 +913,19 @@ internal static class CadLibraryBlockDwg
                     renamed.Add(new(Id(pair.Key), oldSymbol.Name, Ref(pair.Value), newSymbol.Name));
             }
             bool storageClassEvidenceLogged = false;
+            void VerifyMaterial(ObjectId original, ObjectId actual)
+            {
+                if (original.IsNull && actual.IsNull) return;
+                Need(Live(original) && Live(actual) && original.Database?.UnmanagedObject == source.Database.UnmanagedObject &&
+                    actual.Database?.UnmanagedObject == db.UnmanagedObject &&
+                    source.Database.TryGetObjectId(original.Handle, out var from) && from == original &&
+                    db.TryGetObjectId(actual.Handle, out var to) && to == actual,
+                    "A material reference is missing or foreign to its database.", Mismatch);
+                var mapped = LibraryBlockMetadataReferences.MapCloneMember("material", Id(original), false, handles, materials);
+                if (Id(actual) != mapped)
+                    throw new DomainException(Mismatch, "A material reference differs from its native correspondence.", false,
+                        new { source_handle = Id(original), expected_handle = mapped, actual_handle = Id(actual) });
+            }
             void VerifyStorage(Transaction read)
             {
                 object? sequenceEndEvidence = null; int sequenceEndCount = 0;
@@ -886,7 +964,8 @@ internal static class CadLibraryBlockDwg
                     }
                     if (storage.Owner == source.ModelSpace) continue; // owner correspondence, not imported container data
                     var observed = StorageState((Entity)actual, owner, storage.Role, db, read, job.CheckCancellation);
-                    MappingNeed(BlockMoveGeometry.SameProperties(Mapped(storage.Common, handles, applications), Comparable(observed.Common)),
+                    VerifyMaterial(((Entity)original).MaterialId, ((Entity)actual).MaterialId);
+                    MappingNeed(BlockMoveGeometry.SameProperties(Mapped(storage.Common, handles, applications, materials: materials), Comparable(observed.Common)),
                         "Native storage marker common data differs from its actual mapped source.", row, storage.Role);
                     SameMetadata(Mapped(storage.Metadata, handles, applications, metadata: true), Comparable(observed.Metadata), original, actual, storage.Role + "_metadata",
                         "Native storage marker user metadata differs from its actual mapped source.");
@@ -938,6 +1017,10 @@ internal static class CadLibraryBlockDwg
             foreach (var id in target.Before?.References ?? []) { job.CheckCancellation(); ((Entity)transaction.GetObject(id, OpenMode.ForWrite)).RecordGraphicsModified(true); }
             void Readback(Transaction read)
             {
+                if (materials != null)
+                    Need(sourceMaterials == ReadMaterialRoles(source.Database, source.Transaction, job.CheckCancellation) &&
+                        targetMaterials == ReadMaterialRoles(db, read, job.CheckCancellation),
+                        "A built-in material role changed identity during the native clone.", Mismatch);
                 var definition = CadBlockDefinitionGeometry388.Definition(definitionId, db, read); Plane(definition.Origin);
                 var expectedOrigin = target.Before == null ? source.Base : target.Origin;
                 Need(definition.Name == target.Name && definition.Origin.X == expectedOrigin.X && definition.Origin.Y == expectedOrigin.Y && definition.Origin.Z == expectedOrigin.Z, "The destination definition identity/name/base changed.", Mismatch);
@@ -948,7 +1031,8 @@ internal static class CadLibraryBlockDwg
                     job.CheckCancellation(); var id = M(row.Id); Need(mapping.Contains(row.Id) && mapping.Lookup(row.Id).IsCloned, "A requested source entity was reused instead of cloned.", Mismatch);
                     var actual = read.GetObject(id, OpenMode.ForRead) as Entity; var original = (Entity)source.Transaction.GetObject(row.Id, OpenMode.ForRead);
                     Need(actual != null && actual.GetType() == original.GetType() && actual.OwnerId == (source.Roots.Contains(row.Id) ? definitionId : M(row.Owner)), "A mapped entity changed type or native owner.", Mismatch);
-                    Same(Mapped(row.Expected, handles, applications), Comparable(Snapshot(actual, read, job.CheckCancellation, new Vector3d(0, 0, 0))), "Mapped native geometry, display or owned attribute values differ from the source.");
+                    VerifyMaterial(original.MaterialId, actual.MaterialId);
+                    Same(Mapped(row.Expected, handles, applications, materials: materials), Comparable(Snapshot(actual, read, job.CheckCancellation, new Vector3d(0, 0, 0))), "Mapped native geometry, display or owned attribute values differ from the source.");
                     var expectedMetadata = Mapped(row.Metadata, handles, applications, metadata: true);
                     var actualMetadata = Metadata(actual, read, job.CheckCancellation); var comparableMetadata = Comparable(actualMetadata);
                     BlockLibraryNativeCreationTime? creationTime = null;
@@ -1008,21 +1092,60 @@ internal static class CadLibraryBlockDwg
                 foreach (var row in source.Symbols.Values)
                 {
                     job.CheckCancellation(); Need(read.GetObject(M(row.Id), OpenMode.ForRead) is SymbolTableRecord, "A referenced source symbol did not map to a native target symbol.", Mismatch);
-                    var symbol = (SymbolTableRecord)read.GetObject(M(row.Id), OpenMode.ForRead);
-                    Same(Mapped(row.Value, handles, applications), Comparable(SymbolValue(symbol, job.CheckCancellation)), "A mapped source symbol has different native appearance semantics.");
-                    if (!mapping.Lookup(row.Id).IsCloned)
+                    var original = (SymbolTableRecord)source.Transaction.GetObject(row.Id, OpenMode.ForRead);
+                    var symbol = (SymbolTableRecord)read.GetObject(M(row.Id), OpenMode.ForRead); var pair = mapping.Lookup(row.Id);
+                    Need(original.ObjectId == row.Id && pair.Key == row.Id && symbol.ObjectId == pair.Value && pair.Value == M(row.Id) &&
+                        original.GetType() == symbol.GetType() && OrdinarySymbolIndex(original, source.Database, source.Transaction) &&
+                        OrdinarySymbolIndex(symbol, db, read) && row.NativeRole == NativeSymbolRole(original, source.Database),
+                        "A mapped source symbol changed native type, role, identity or table ownership.", Mismatch);
+                    string? targetRole = NativeSymbolRole(symbol, db);
+                    if (symbol is LayerTableRecord layer)
+                        VerifyMaterial(((LayerTableRecord)original).MaterialId, layer.MaterialId);
+                    SymbolWitness? witness = null;
+                    if (!pair.IsCloned)
                     {
-                        Need(symbolWitnesses.TryGetValue(symbol.ObjectId, out var witness), "A reused target symbol has no exact pre-clone user-data witness.", Mismatch);
-                        Need(symbol.OwnerId == witness.Owner && symbol.Name == witness.Name && symbol.GetType().FullName == witness.RuntimeType,
-                            "Native symbol reuse changed the actual preexisting target identity, type, owner or name.", Mismatch);
+                        Need(symbolWitnesses.TryGetValue(symbol.ObjectId, out witness), "A reused target symbol has no exact pre-clone user-data witness.", Mismatch);
+                        Need(symbol.ObjectId == witness.Id && symbol.OwnerId == witness.Owner && symbol.Name == witness.Name &&
+                            symbol.GetType().FullName == witness.RuntimeType && targetRole == witness.NativeRole,
+                            "Native symbol reuse changed the actual preexisting target identity, type, role, owner or name.", Mismatch);
                         SameMetadata(witness.Metadata, Metadata(symbol, read, job.CheckCancellation), symbol, symbol, "retained_target_symbol_metadata",
                             "Native symbol reuse changed retained target-only user metadata.", "Pre-clone target-only metadata snapshot versus the current reused target symbol.");
                     }
+                    // The .NET SDK exposes AsciiDescription and Comments via
+                    // comments(). An empty incoming comment cannot erase a
+                    // reused, unchanged native Continuous template description.
+                    var expected = Mapped(row.Value, handles, applications, materials: materials);
+                    var actual = Comparable(SymbolValue(symbol, job.CheckCancellation));
+                    var comparison = LibraryBlockMetadataComparison.CompareSymbolAppearance(expected, actual, witness?.Value,
+                        !pair.IsCloned && !pair.IsPrimary && row.NativeRole == "continuous" && targetRole == "continuous");
+                    if (comparison.Difference is { } difference)
+                        throw new DomainException(Mismatch, "A mapped source symbol has different native appearance semantics.", false, new
+                        {
+                            classification = comparison.TargetChanged ? "retained_target_symbol_appearance" : "mapped_symbol_appearance",
+                            source_handle = Id(row.Id),
+                            source_owner = Id(original.OwnerId),
+                            source_name = row.Name,
+                            source_type = original.GetType().FullName,
+                            source_native_role = row.NativeRole,
+                            target_handle = Id(symbol.ObjectId),
+                            target_owner = Id(symbol.OwnerId),
+                            target_name = symbol.Name,
+                            target_type = symbol.GetType().FullName,
+                            target_native_role = targetRole,
+                            is_cloned = pair.IsCloned,
+                            is_primary = pair.IsPrimary,
+                            is_owner_translated = pair.IsOwnerTranslated,
+                            comparison_scope = comparison.TargetChanged ? "Pre-clone target versus current reused symbol." :
+                                "Translated source versus current target symbol.",
+                            first_difference = difference
+                        });
+                    if (comparison.PreservedDescription)
+                        source.Warnings.Add("DWG_LIBRARY_BLOCK: The source supplied no Continuous linetype description. The existing target description and unpatterned line were retained.");
                     // Native reserved-symbol reuse does not clone an empty
                     // incoming payload over existing target-only user data.
-                    if (mapping.Lookup(row.Id).IsCloned || HasMetadataPayload(row.Metadata))
+                    if (pair.IsCloned || HasMetadataPayload(row.Metadata))
                         SameMetadata(Mapped(row.Metadata, handles, applications, metadata: true), Comparable(Metadata(symbol, read, job.CheckCancellation)),
-                            source.Transaction.GetObject(row.Id, OpenMode.ForRead), symbol, "symbol_metadata",
+                            original, symbol, "symbol_metadata",
                             "Native cloned/referenced symbol user metadata differs from its actual mapped source.");
                 }
                 VerifyStorage(read);

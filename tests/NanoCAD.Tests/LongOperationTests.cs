@@ -130,6 +130,29 @@ internal static class LongOperationTests
             Check(done.success && done.data is CreatedEntities { replayed: true } && queue.ActiveExecutions.Length == 0, "final replay");
             return Task.CompletedTask;
         });
+        await test("long write: commit warnings survive both early replay and the owner's response timeout", async () =>
+        {
+            using var queue = new WriteQueue(Environment.CurrentManagedThreadId);
+            var request = Request(200);
+            var owner = queue.SubmitAsync(request, default);
+            var job = queue.Take()!;
+            Check(job.TryStart(), "start");
+            job.BeginCommit();
+            string[] warnings = [WriteRecovery.Warning, "MATERIAL_EFFECT_UNVERIFIED: Inspect the result."];
+            var receipt = Success(job) with { warnings = warnings };
+            job.RecordCommit(receipt);
+            var replay = await queue.SubmitAsync(request with { requestId = Guid.NewGuid().ToString("D") }, default);
+            var pending = await owner;
+            foreach (var observed in new[] { pending, replay })
+                Check(observed.warnings.SequenceEqual(warnings.Append(WriteResponseBudget432.CommandPendingWarning)),
+                    "An early observation lost or duplicated warnings.");
+            Check(pending.data is CreatedEntities { replayed: false } && replay.data is CreatedEntities { replayed: true },
+                "Owner and replay are not distinguished.");
+            job.Complete(receipt);
+            var final = await queue.SubmitAsync(request, default);
+            Check(final.warnings.SequenceEqual(warnings) && ReferenceEquals(job.CommittedResult, receipt),
+                "A pending observation changed the recorded warnings.");
+        });
         await test("long write: response expiry before native start prevents late execution", () =>
         {
             foreach (bool scheduled in new[] { false, true })

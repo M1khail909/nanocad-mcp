@@ -20,11 +20,39 @@ public static class LibraryBlockMetadataComparison
         bool included = bytes.Length <= ValueByteBudget;
         return new(value.Value.ValueKind.ToString(), bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)), included, included ? value.Value.Clone() : null);
     }
-    public static LibraryBlockMetadataDifference? FirstDifference(JsonElement expected, JsonElement actual)
+    // A retained target must still be identical to its own pre-clone snapshot.
+    // Native Continuous can have a template-specific comment even when the
+    // incoming DWG supplies none. Its pattern and every other field still match.
+    public static (LibraryBlockMetadataDifference? Difference, bool TargetChanged, bool PreservedDescription)
+        CompareSymbolAppearance(JsonElement expected, JsonElement actual, JsonElement? retainedTarget, bool continuousPair)
+    {
+        if (retainedTarget is { } prior && FirstDifference(prior, actual) is { } changed)
+            return (changed, true, false);
+        static bool Unpatterned(JsonElement value, bool emptyDescription)
+        {
+            bool Description(string field) => value.TryGetProperty(field, out var text) &&
+                (text.ValueKind == JsonValueKind.Null || text.ValueKind == JsonValueKind.String &&
+                    (!emptyDescription || text.GetString() == ""));
+            return value.ValueKind == JsonValueKind.Object &&
+                value.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "linetype" &&
+                value.TryGetProperty("PatternLength", out var length) && length.ValueKind == JsonValueKind.Number && length.GetDouble() == 0 &&
+                value.TryGetProperty("dashes", out var dashes) && dashes.ValueKind == JsonValueKind.Array && dashes.GetArrayLength() == 0 &&
+                Description("AsciiDescription") && Description("Comments");
+        }
+        bool preserveDescription = continuousPair && retainedTarget.HasValue && Unpatterned(expected, true) && Unpatterned(actual, false) &&
+            (!BlockMoveGeometry.SameProperties(expected.GetProperty("AsciiDescription"), actual.GetProperty("AsciiDescription")) ||
+             !BlockMoveGeometry.SameProperties(expected.GetProperty("Comments"), actual.GetProperty("Comments")));
+        var difference = Compare(expected, actual, true, preserveDescription);
+        return (difference, false, difference == null && preserveDescription);
+    }
+    public static LibraryBlockMetadataDifference? FirstDifference(JsonElement expected, JsonElement actual) =>
+        Compare(expected, actual, false, false);
+    static LibraryBlockMetadataDifference? Compare(JsonElement expected, JsonElement actual, bool appearance, bool preserveDescription)
     {
         LibraryBlockMetadataDifference Difference(string path, string reason, JsonElement? left, JsonElement? right) => new(path, reason, Observe(left), Observe(right));
         LibraryBlockMetadataDifference? Visit(JsonElement left, JsonElement right, string path)
         {
+            if (preserveDescription && path is "$/AsciiDescription" or "$/Comments") return null;
             if (left.ValueKind != right.ValueKind) return Difference(path, "value_kind", left, right);
             if (left.ValueKind == JsonValueKind.Object)
             {
@@ -49,6 +77,7 @@ public static class LibraryBlockMetadataComparison
                 if (left.GetArrayLength() != right.GetArrayLength()) return Difference(path, "array_length", left, right);
                 return null;
             }
+            if (appearance) return BlockMoveGeometry.SameProperties(left, right) ? null : Difference(path, "value", left, right);
             bool same = left.ValueKind == JsonValueKind.String
                 ? string.Equals(left.GetString(), right.GetString(), StringComparison.Ordinal)
                 : string.Equals(left.GetRawText(), right.GetRawText(), StringComparison.Ordinal);

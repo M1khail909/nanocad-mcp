@@ -1,5 +1,12 @@
 # Plan the complete editable drawing
 
+When an existing body changes, find the layouts with `get_structure`. On each relevant paper layout, query `get_drawing_views` with `source_body_handle` to trace direct views and linked dimensions. Check unclassified items, independent notes and ordinary viewports separately. Use `drawing_review` on its own for the sheet inventory. Follow `next_index` at the same revision. Use `dimension_coverage.include_review=true` for a selected dimension scheme. Select an actual view element to trace its stored markers. Check linked geometry, measured lengths and visible annotations after the edit.
+
+
+After dimensioning a sheet, use get_drawing_views with its layout_handle and dimension_crossings.dimension_handles to locate possible conflicts between the selected dimensions. Inspect the indicated text and line or arc crossings in an actual sheet capture. Include nearby dimensions as well as the newly placed group. A complete geometric scan of the selected stored graphics still leaves other text, symbols and drawing content for visual review.
+
+For a horizontal or vertical projected location, use projected_aligned with direction and the specified axes. Use a current line_index and endpoint with a circle_center_marker, or select two circle_center_markers. Recheck dimension_coverage against the intended datums and verify the paper image. Check individual depths against explicitly selected section lines. For a stepped cut, compare section_material_check with visible hatch boundaries and any reported seams.
+
 To trace one existing body's drawing dependencies, call `get_drawing_views` with its `source_body_handle` and one paper `layout_handle`. Inspect `body_dependencies.views` for direct native source membership and `body_dependencies.dimensions` for stored dimension anchor slots on those views. A dimension on a multi-source view requires separate marker-to-body evidence to identify the measured body. Check the unclassified lists before concluding the sheet has no affected dimensions.
 
 Lay out each sheet as a whole. Reserve space for the projected views, dimensions, section labels, notes and title block. After placing or moving views, inspect the whole sheet with capture_view in nanoCAD before dimensioning. Check that the projections read together and that there is room on the appropriate sides for the dimensions. Use native dimension entities for measurements, with their extension lines, arrows and measured values. Use text for notes.

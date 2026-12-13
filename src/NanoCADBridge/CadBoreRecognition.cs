@@ -1,39 +1,38 @@
-using System.Globalization;
 using NanoCAD.Contracts;
 using Teigha.DatabaseServices;
 using Teigha.Geometry;
-using Brep = Teigha.BoundaryRepresentation.Brep;
 using Face = Teigha.BoundaryRepresentation.Face;
-using Edge = Teigha.BoundaryRepresentation.Edge;
-using Loop = Teigha.BoundaryRepresentation.BoundaryLoop;
 
 namespace NanoCADBridge;
 
 internal static partial class CadSolidMeasurement409
 {
     private sealed record BoreArc(Point3d Center, Vector3d Normal, double Radius, Point3d Start, double Sweep);
-    private sealed record BoreEdge(BoreArc? Arc, Extents3d Bounds, bool IsLine);
+    private sealed record BoreEdge(Curve Curve, Extents3d Bounds)
+    {
+        private BoreArc? arc;
+        public bool IsLine => Curve is Line;
+        public BoreArc? Arc => arc ??= Curve switch
+        {
+            Circle c => new(c.Center, c.Normal.GetNormal(), c.Radius, c.StartPoint, Math.Tau),
+            Teigha.DatabaseServices.Arc a => new(a.Center, a.Normal.GetNormal(), a.Radius, a.StartPoint, a.TotalAngle),
+            _ => null
+        };
+    }
     private sealed record BoreFace(Face Native, HashSet<string> Edges);
     private sealed record BoreRim(Point3d Center, double Radius, HashSet<string> Edges);
-    private sealed record BoreStage(string face_id, double diameter, double start_station, double end_station, double depth);
-    private sealed record BoreEnd(string kind, double station, string? face_id, string[] edge_ids);
-    private sealed record BoreBranch(string stage_face_id, string face_id, string[] edge_ids, double diameter, double[] axis_origin, double[] axis_direction);
-    private sealed record BoreIssue(string stage_face_id, string? neighbor_face_id, string[] edge_ids, string reason);
 
-    internal static object ReadBore(Solid3d body, EntityRef source, string token, string selected, Action check)
+    // The topology reader owns the one live Brep. This scope retains its
+    // faces and detached edge curves only until the selected bore is read.
+    internal sealed partial class BoreInspection(Solid3d body, Action check) : IDisposable
     {
-        using var brep = new Brep(body);
-        Need(!brep.IsNull, "Native B-rep is unavailable.", "OBJECT_READ_FAILED");
-        using var graph = new BoreInspection(body, check);
-        graph.Index(brep);
-        return graph.Read(source, token, selected);
-    }
-
-    private sealed class BoreInspection(Solid3d body, Action check) : IDisposable
-    {
+        private Solid3d Body => body;
+        private void Check() => check();
         private readonly Dictionary<string, BoreFace> faces = new(StringComparer.Ordinal);
         private readonly Dictionary<string, HashSet<string>> owners = new(StringComparer.Ordinal);
         private readonly Dictionary<string, BoreEdge> edges = new(StringComparer.Ordinal);
+        private readonly HashSet<IntPtr> detached = new();
+        private readonly ModelInventoryBudget budget = new(check);
         private readonly Dictionary<string, AnalyticSupport?> supports = new(StringComparer.Ordinal);
         private readonly Dictionary<string, bool> materialInside = new(StringComparer.Ordinal);
         private readonly double tol = Tolerance.Global.EqualPoint;
@@ -41,64 +40,47 @@ internal static partial class CadSolidMeasurement409
 
         public void Dispose()
         {
-            foreach (var face in faces.Values) face.Native.Dispose();
+            System.Exception? failure = null;
+            foreach (var face in faces.Values) try { face.Native.Dispose(); } catch (System.Exception error) { failure ??= error; }
+            foreach (var edge in edges.Values) try { edge.Curve.Dispose(); } catch (System.Exception error) { failure ??= error; }
+            if (failure != null) throw failure;
         }
 
-        public void Index(Brep brep)
+        internal void AddFace(string id, Face face, HashSet<string> incident)
         {
-            var budget = new ModelInventoryBudget(check);
-            foreach (Face face in brep.Faces)
+            foreach (var key in incident)
             {
-                bool retained = false;
-                try
-                {
-                    check();
-                    string id = Identity(face, body, SubentityType.Face);
-                    var incident = new HashSet<string>(StringComparer.Ordinal);
-                    Need(faces.TryAdd(id, new(face, incident)), "Duplicate B-rep face identity.", "SUBENTITY_IDENTITY_UNAVAILABLE");
-                    retained = true;
-                    foreach (Loop loop in face.Loops)
-                        using (loop)
-                            foreach (Edge edge in loop.Edges)
-                                using (edge)
-                                {
-                                    check();
-                                    var key = Identity(edge, body, SubentityType.Edge);
-                                    if (!incident.Add(key)) continue;
-                                    if (!owners.TryGetValue(key, out var adjacent)) owners.Add(key, adjacent = new(StringComparer.Ordinal));
-                                    adjacent.Add(id);
-                                    budget.Add(key);
-                                }
-                }
-                finally { if (!retained) face.Dispose(); }
+                budget.Add(key);
+                if (!owners.TryGetValue(key, out var adjacent)) owners.Add(key, adjacent = new(StringComparer.Ordinal));
+                adjacent.Add(id);
             }
+            // Ownership transfers last so cancellation leaves disposal with the caller.
+            faces.Add(id, new(face, incident));
         }
 
-        private Curve Copy(string id)
+        internal Extents3d AddEdge(string id, Entity? edge)
         {
-            check();
-            var edge = body.CopyEdge(new SubentityId(SubentityType.Edge, new IntPtr(long.Parse(id, CultureInfo.InvariantCulture))));
-            if (edge == null || !edge.ObjectId.IsNull || !edge.OwnerId.IsNull || edge.UnmanagedObject == IntPtr.Zero || edge.UnmanagedObject == body.UnmanagedObject)
+            if (edge == null || !edge.ObjectId.IsNull || !edge.OwnerId.IsNull || edge.UnmanagedObject == IntPtr.Zero ||
+                edge.UnmanagedObject == body.UnmanagedObject || !detached.Add(edge.UnmanagedObject))
             {
                 if (edge != null) GC.SuppressFinalize(edge);
-                throw new DomainException("UNSAFE_NATIVE_CLONE", "B-rep edge did not resolve to a detached curve.");
+                throw new DomainException("UNSAFE_NATIVE_CLONE", "B-rep edge did not resolve to an independent detached curve.");
             }
-            if (edge is Curve curve) return curve;
-            edge.Dispose();
-            throw new DomainException("OBJECT_READ_FAILED", "The B-rep edge is not a curve.");
+            try
+            {
+                check();
+                if (edge is not Curve curve) throw new DomainException("OBJECT_READ_FAILED", "The B-rep edge is not a curve.");
+                var bounds = curve.GeometricExtents;
+                edges.Add(id, new(curve, bounds));
+                return bounds;
+            }
+            catch { edge.Dispose(); throw; }
         }
 
         private BoreEdge Geometry(string id)
         {
-            if (edges.TryGetValue(id, out var value)) return value;
-            using var copy = Copy(id);
-            BoreArc? arc = copy switch
-            {
-                Circle c => new(c.Center, c.Normal.GetNormal(), c.Radius, c.StartPoint, Math.Tau),
-                Arc a => new(a.Center, a.Normal.GetNormal(), a.Radius, a.StartPoint, a.TotalAngle),
-                _ => null
-            };
-            return edges[id] = new(arc, copy.GeometricExtents, copy is Line);
+            check();
+            return edges[id];
         }
 
         private AnalyticSupport? Support(string id)
@@ -203,7 +185,7 @@ internal static partial class CadSolidMeasurement409
             double separation = rim.Radius;
             foreach (var key in plane.Edges.Except(rim.Edges))
             {
-                using var curve = Copy(key);
+                var curve = Geometry(key).Curve;
                 separation = Math.Min(separation, curve.GetClosestPointTo(witness, false).DistanceTo(witness));
             }
             if (separation / 2 <= tol) return "unresolved";
@@ -219,18 +201,42 @@ internal static partial class CadSolidMeasurement409
 
         public object Read(EntityRef source, string token, string selected)
         {
+            var profile = Trace(selected);
+            return new
+            {
+                source_ref = source,
+                identity_space = "brep",
+                snapshot_token = token,
+                coordinate_system = "WCS",
+                profile.selected_face_id,
+                profile.axis_origin,
+                profile.axis_direction,
+                profile.stages,
+                profile.conical_sections,
+                profile.cylindrical_depth,
+                profile.total_depth,
+                profile.shoulder_face_ids,
+                profile.ends,
+                profile.side_passages,
+                profile.unresolved,
+                profile.complete,
+                profile.form,
+                result_scope = "Connected finite cylindrical and coaxial conical spans in drawing units. Cone geometry cannot establish thread, tool or process. Reacquire face IDs after edits."
+            };
+        }
+
+        private BoreProfile Trace(string selected)
+        {
             var seed = Support(selected);
             if (seed?.Diameter == null) throw new DomainException("UNSUPPORTED_BORE_FACE", "Select a circular cylindrical wall of the bore.");
             double Station(Point3d center) => Number((center - seed.Origin).DotProduct(seed.Direction));
             var stages = new List<BoreStage>();
+            var cones = new Dictionary<string, BoreCone>(StringComparer.Ordinal);
             var ends = new List<BoreEnd>();
             var branches = new List<BoreBranch>();
             var issues = new List<BoreIssue>();
-            var shoulders = new HashSet<string>(StringComparer.Ordinal);
-            var queued = new HashSet<string>(StringComparer.Ordinal) { selected };
-            var queue = new Queue<string>();
-            queue.Enqueue(selected);
-            while (queue.TryDequeue(out var id))
+            var traversal = new BoreTraversal(selected);
+            while (traversal.Next() is { } id)
             {
                 check();
                 var cylinder = Support(id)!;
@@ -262,6 +268,26 @@ internal static partial class CadSolidMeasurement409
                     string? next = AcrossRim(id, rim);
                     var support = next == null ? null : Support(next);
                     string kind = "unresolved";
+                    if (next != null && support == null)
+                    {
+                        if (cones.ContainsKey(next)) continue;
+                        try
+                        {
+                            if (TraceCone(next, rim, seed, stations, cones, traversal, out var terminal))
+                            {
+                                if (terminal != null) ends.Add(terminal);
+                                continue;
+                            }
+                        }
+                        catch (DomainException error) when (ConeUnavailable(error))
+                        {
+                            issues.Add(new(id, next, rim.Edges.ToArray(), error.Error.message));
+                        }
+                        catch (Teigha.Runtime.Exception error)
+                        {
+                            issues.Add(new(id, next, rim.Edges.ToArray(), "The conical surface was unavailable (" + error.ErrorStatus + ")."));
+                        }
+                    }
                     if (next != null && support != null && support.Diameter == null && support.Direction.CrossProduct(seed.Direction).Length <= angle)
                     {
                         var rest = faces[next].Edges.Except(rim.Edges).ToHashSet();
@@ -269,20 +295,32 @@ internal static partial class CadSolidMeasurement409
                         if (other.Count == 1 && rest.SetEquals(other[0].Edges) && Math.Abs(other[0].Radius - rim.Radius) > tol
                             && AcrossRim(next, other[0]) is { } wall && Support(wall) is { Diameter: not null } continuation && Coaxial(cylinder, continuation))
                         {
-                            shoulders.Add(next);
-                            if (queued.Add(wall)) queue.Enqueue(wall);
-                            continue;
+                            // A sleeve has two coaxial walls, but only the inner
+                            // one is a bore. Resolve the far side before following it.
+                            bool? inside = null;
+                            try
+                            {
+                                if (materialInside.TryGetValue(wall, out var known)) inside = known;
+                                else inside = IsExternal(wall, continuation, Rims(faces[wall].Edges, continuation, true));
+                            }
+                            catch (DomainException e) when (RoleUnavailable(e)) { }
+                            var connection = traversal.Connect(next, wall, inside);
+                            if (connection == BoreConnection.Shoulder) continue;
+                            if (connection == BoreConnection.Unresolved)
+                                issues.Add(new(id, wall, other[0].Edges.OrderBy(k => k, StringComparer.Ordinal).ToArray(),
+                                    "The material side of the adjacent coaxial wall is unresolved."));
+                            else kind = FloorOrOpening(next, rim);
                         }
-                        kind = FloorOrOpening(next, rim);
+                        else kind = FloorOrOpening(next, rim);
                     }
-                    ends.Add(new(kind, Station(rim.Center), next, rim.Edges.OrderBy(value => value, StringComparer.Ordinal).ToArray()));
+                    ends.Add(new(kind, Station(rim.Center), next, rim.Edges.OrderBy(value => value, StringComparer.Ordinal).ToArray(), Point(rim.Center)));
                 }
                 var interrupted = faces[id].Edges.Except(rims.SelectMany(r => r.Edges)).ToArray();
                 foreach (var neighbor in Others(id, interrupted))
                 {
                     string[] shared = interrupted.Where(k => owners[k].Contains(neighbor)).OrderBy(value => value, StringComparer.Ordinal).ToArray();
                     var support = Support(neighbor);
-                    if (support?.Diameter is { } diameter && support.Direction.CrossProduct(cylinder.Direction).Length > angle
+                    if (support?.Diameter != null && support.Direction.CrossProduct(cylinder.Direction).Length > angle
                         && shared.All(k => owners[k].Count == 2))
                     {
                         var otherRims = Rims(faces[neighbor].Edges, support, true);
@@ -290,7 +328,7 @@ internal static partial class CadSolidMeasurement409
                         {
                             if (!IsExternal(neighbor, support, otherRims))
                             {
-                                branches.Add(new(id, neighbor, shared, diameter, Point(support.Origin), Point(support.Direction)));
+                                branches.Add(ReadBranch(seed, id, neighbor, shared, support, otherRims));
                                 continue;
                             }
                         }
@@ -303,26 +341,16 @@ internal static partial class CadSolidMeasurement409
             }
             var ordered = stages.OrderBy(s => s.start_station).ToArray();
             var terminals = ends.OrderBy(e => e.station).ToArray();
-            bool complete = issues.Count == 0 && terminals.Length == 2 && terminals.All(e => e.kind != "unresolved");
-            return new
+            var form = BoreTraversal.Form(terminals.Select(e => e.kind).ToArray(), issues.Count > 0);
+            var tapers = cones.Values.OrderBy(c => c.start_station).ToArray();
+            if (form != "partial" && !BoreProfile.Continuous(ordered, tapers, terminals, tol))
             {
-                source_ref = source,
-                identity_space = "brep",
-                snapshot_token = token,
-                coordinate_system = "WCS",
-                selected_face_id = selected,
-                axis_origin = Point(seed.Origin),
-                axis_direction = Point(seed.Direction),
-                stages = ordered,
-                shoulder_face_ids = shoulders.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
-                ends = terminals,
-                side_passages = branches,
-                unresolved = issues,
-                complete,
-                form = !complete ? "partial" : terminals.All(e => e.kind == "opening") ? "through"
-                    : terminals.Count(e => e.kind == "flat_bottom") == 1 ? "blind" : "enclosed",
-                result_scope = "Connected cylindrical stages with complete circular end rims and planar terminations. Depths are in drawing units. Side passages describe shared openings between actual wall faces. Reacquire face IDs after edits."
-            };
+                issues.Add(new(selected, null, [], "The measured axial spans overlap or leave a gap between bore stages."));
+                form = "partial";
+            }
+            return new(selected, Point(seed.Origin), Point(seed.Direction), ordered, tapers, traversal.ShoulderIds,
+                terminals, branches.ToArray(), issues.ToArray(), Number(ordered.Sum(s => s.depth)),
+                form == "partial" ? null : Number(terminals[1].station - terminals[0].station), form, form != "partial");
         }
     }
 }

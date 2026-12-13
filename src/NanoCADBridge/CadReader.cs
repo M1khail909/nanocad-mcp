@@ -102,7 +102,7 @@ internal sealed class CadReader
                     "inspect_objects" => Inspect(args, state, transaction, modelId, cancellationToken),
                     "analyze_geometry" => GeometryAnalyzer.Read(GeometryAnalysisValidation.Parse(request.arguments), state, transaction, modelId, _instance, cancellationToken),
                     "inspect_model_history" => ModelHistoryReader.Read(args, state, transaction, modelId, _instance, cancellationToken, includeProfileEditing: true),
-                    "get_model_variables" => ModelVariablesReader.Read(args, state, transaction, modelId, _instance, cancellationToken),
+                    "get_model_variables" => ModelVariablesReader.Read(args, state, transaction, modelId, _instance, cancellationToken, reportMissingMetadata: true),
                     "inspect_sketch_constraints" => SketchConstraintsReader.Read(args, state, transaction, modelId, _instance, cancellationToken),
                     "inspect_constraints" => DocumentConstraintsReader.Read(args, state, transaction, modelId, _instance, cancellationToken),
                     "get_drawing_views" => DrawingViewsReader.Read(args, state, transaction, _instance, cancellationToken),
@@ -368,6 +368,14 @@ internal sealed class CadReader
             return new { items, complete = failed == 0, failed_count = failed, erase_assessment = assessment };
         }
         if (failed == items.Count) throw new DomainException("BATCH_READ_FAILED", "All requested objects failed to read.", false, new { items });
+        if (args.DimensionCoverage is { } coverage)
+        {
+            var report = CadDimensionCoverage.ReadOrdinary(coverage, state, transaction, _instance, modelId,
+                cancellationToken.ThrowIfCancellationRequested, Wire.PayloadBudget - bytes);
+            var result = new { items, complete = failed == 0, failed_count = failed, dimension_coverage = report };
+            SerializedCapacity357.Check(result, Wire.PayloadBudget, cancellationToken.ThrowIfCancellationRequested);
+            return result;
+        }
         return new { items, complete = failed == 0, failed_count = failed };
     }
 }

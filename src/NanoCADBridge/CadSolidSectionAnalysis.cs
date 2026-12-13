@@ -72,7 +72,8 @@ internal static class CadSolidSectionAnalysis
         intervals = (object?)null
     };
 
-    private static object Measure(CadPlanarSection section, Point2[] ends, Action check)
+    internal static object Measure(CadPlanarSection section, Point2[] ends, Action check,
+        Action<string, double, double>? observeInterval = null)
     {
         var from = section.World(ends[0]);
         var to = section.World(ends[1]);
@@ -178,10 +179,18 @@ internal static class CadSolidSectionAnalysis
             else classification = section.Classify(from + axis * middle);
             classifications[i - 1] = classification;
             complete &= classification != "undetermined";
+            if (observeInterval != null)
+            {
+                // The bore inspector retains its own measured WCS witnesses and
+                // charges them once against its response budget.
+                observeInterval(classification, a, b);
+                continue;
+            }
             var span = new { classification, start = Station(a), end = Station(b), length = b - a };
             budget.Add(span);
             intervals.Add(span);
         }
+        if (observeInterval != null) return complete;
         object Contact(double t)
         {
             int i = Array.BinarySearch(cuts, t);

@@ -34,6 +34,15 @@ internal sealed class CameraViewWriter
         var x = Vector3d.XAxis.TransformBy(basis); var y = Vector3d.YAxis.TransformBy(basis);
         return CameraChangeValidation.SameUntwistedOrthographicProjection(expected, actual, new(x.X, x.Y, x.Z), new(y.X, y.Y, y.Z));
     }
+    private static bool RestoredRenderer(Snapshot saved, CameraView actual, NativeCameraRenderer370.Snapshot? verified)
+    {
+        if (saved.Renderer == null || verified?.State.requested_projection_matches != true) return false;
+        var d = actual.direction_wcs;
+        var basis = Matrix3d.PlaneToWorld(new Vector3d(d[0], d[1], d[2]));
+        var x = Vector3d.XAxis.TransformBy(basis); var y = Vector3d.YAxis.TransformBy(basis);
+        return CameraChangeValidation.MatchesRendererProjection(saved.View, actual, saved.Renderer.State,
+            new(x.X, x.Y, x.Z), new(y.X, y.Y, y.Z));
+    }
     private static bool DirectionMatches(CameraView expected, CameraView actual)
     {
         if (actual.projection != "orthographic" || actual.front_clip_enabled || actual.back_clip_enabled) return false;
@@ -182,7 +191,9 @@ internal sealed class CameraViewWriter
             if (expected.viewport_number != after.viewport_number || expected.viewport_handle != after.viewport_handle || expected.render_mode != after.render_mode || expected.visual_style_handle != after.visual_style_handle)
                 throw new DomainException("CAMERA_VERIFY_FAILED", "Camera viewport identity or display style differs from the requested state.");
             bool exact = Matches(expected, after);
-            if (!exact && (args.Action != "preset" || !DirectionMatches(expected, after)))
+            bool restoredNative = args.Action == "restore" && RestoredRenderer(desired, after, rendererReadback);
+            if (args.Action == "restore" && desired.Renderer != null && rendererReadback?.State.requested_projection_matches != true ||
+                !exact && !restoredNative && (args.Action != "preset" || !DirectionMatches(expected, after)))
                 throw new DomainException("CAMERA_VERIFY_FAILED", "The native view does not match the requested projection.", details: new { desired = expected, actual = after });
 #if CAMERA_CHANGE_FAILURE_PROBE
             CameraChangeFailureProbe.Observe(_bridge,state,args);
@@ -190,7 +201,9 @@ internal sealed class CameraViewWriter
             var warnings = new List<string>();
             if (!refreshed) warnings.Add("CAMERA_REFRESH_UNCONFIRMED: Camera metadata changed, but the native view did not confirm its update. Verify the requested contents in an MCP image.");
             if (args.FrameHandles != null) warnings.Add(framingWarning ?? "DISPLAY_FRAMING_BOUNDS: Native axis-aligned bounds are used only to frame the image; they are not exact profile/volume or visibility measurements. Inspect the rendered result.");
-            if (!exact) warnings.Add("CAMERA_READBACK_DIFFERENCE: The host retained the requested direction but normalized other view metadata. Inspect an MCP image before judging framing.");
+            if (!exact) warnings.Add(restoredNative
+                ? "CAMERA_READBACK_DIFFERENCE: The current projection matches the saved native renderer. Its saved editor record differed. Inspect the restored framing."
+                : "CAMERA_READBACK_DIFFERENCE: The host retained the requested direction but normalized other view metadata. Inspect an MCP image before judging framing.");
             if (desired.Renderer == null) warnings.Add("CAMERA_NATIVE_RENDERER_UNOBSERVED: Editor camera changed; direct native renderer synchronization is scoped to Millimeters Model. Verify actual contents in an MCP image.");
             var rendererAfter = rendererReadback?.State;
             if (rendererAfter?.requested_projection_matches == false) warnings.Add("CAMERA_NATIVE_RENDERER_READBACK_DIFFERENCE: The actual native view normalized the requested centre/direction/pixel scale. Actual renderer data is retained; inspect the grouped image before judging framing.");
@@ -214,7 +227,9 @@ internal sealed class CameraViewWriter
                 if (state == null || before == null || Application.DocumentManager.MdiActiveDocument != state.Document) throw new InvalidOperationException("Cannot restore camera in a changed document.");
                 Apply(state, before, out var restoredRenderer);
                 if (before.Renderer != null && restoredRenderer?.State.requested_projection_matches != true) throw new InvalidOperationException("Native renderer restoration differs; no verified rollback claim.");
-                if (!Matches(before.View, Read(state))) throw new InvalidOperationException("Camera restoration differs.");
+                var restored = Read(state);
+                if (!Matches(before.View, restored) && !RestoredRenderer(before, restored, restoredRenderer))
+                    throw new InvalidOperationException("Camera restoration differs.");
                 if (restore != null) _saved.Remove(restore);
                 return job.Error(code, "Camera change failed; the previous camera state was restored and verified.", "rolled_back", Context(state), cause);
             }

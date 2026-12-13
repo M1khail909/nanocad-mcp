@@ -16,7 +16,7 @@ public static class VisualCaptureService
     private static readonly SemaphoreSlim Gate = new(1, 1);
     // Only a hint about observation quality. Identical pixels after a camera
     // change cannot prove that the CAD view has rendered the new state.
-    private sealed record CaptureFingerprint(string Bridge, string Document, string Camera, string Sha256, bool ViewportOnly, CaptureWorldBounds? Bounds, string Source, string? RasterInputs);
+    private sealed record CaptureFingerprint(string Bridge, string Document, string Camera, string Sha256, bool ViewportOnly, CaptureWorldBounds? Bounds, string Source, string? RasterInputs, bool Inspection);
     private static CaptureFingerprint? _lastCapture;
     internal static string? IncompleteReferenceWarning(JsonElement observation)
     {
@@ -52,13 +52,13 @@ public static class VisualCaptureService
         static string? Text(JsonElement data, string key) =>
             data.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         if (!remote.TryGetProperty("offscreen_observation", out var observed) || observed.ValueKind != JsonValueKind.Object ||
-            Text(observed, "source_kind") != args.SelectedSource || Text(observed, "renderer") != "native_layout_bitmap" || Text(observed, "document_id") != args.DocumentId ||
+            Text(observed, "source_kind") != args.SelectedSource || Text(observed, "renderer") != (args.SolidView == null ? "native_layout_bitmap" : SolidInspectionView.Renderer) || Text(observed, "document_id") != args.DocumentId ||
             Text(observed, "drawing_path") != Text(beforeData, "path") ||
             !observed.TryGetProperty("camera", out var receiptCamera) || receiptCamera.ValueKind != JsonValueKind.Object ||
             Text(receiptCamera, "camera_token") != Text(beforeData.GetProperty("view"), "camera_token") ||
             beforeData.TryGetProperty("render_camera", out var renderCamera) &&
                 (!observed.TryGetProperty("render_camera", out var renderedCamera) || !JsonElement.DeepEquals(renderCamera, renderedCamera) ||
-                 Text(observed, "camera_source") != (renderCamera.ValueKind == JsonValueKind.Null ? "editor_view" : "native_model_view")) ||
+                 Text(observed, "camera_source") != (args.SolidView != null ? "solid_view" : renderCamera.ValueKind == JsonValueKind.Null ? "editor_view" : "native_model_view")) ||
             Text(observed, "revision") != args.Revision ||
             !observed.TryGetProperty("rendered_bytes_sha256", out var rendered) ||
             !observed.TryGetProperty("rendered_bytes_length", out var length) ||
@@ -67,6 +67,12 @@ public static class VisualCaptureService
                !dwgDigest.All(Uri.IsHexDigit) || length.ValueKind != JsonValueKind.Number || !length.TryGetInt64(out var size) || size <= 0
              : rendered.ValueKind != JsonValueKind.Null || length.ValueKind != JsonValueKind.Null))
             throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The bridge's offscreen source, drawing, camera or saved digest differs.", true);
+        if (args.SolidView is { } solid &&
+            (!observed.TryGetProperty("solid_view", out var actual) || !JsonElement.DeepEquals(actual, solid) ||
+             !observed.TryGetProperty("projection", out var projection) || projection.ValueKind != JsonValueKind.Object))
+            throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The bridge did not confirm the selected solids and projection.", true);
+        if (Text(observed, "drawing_style") != (args.InspectionStyle ? VisualCaptureBridgeArguments.Inspection : null))
+            throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The bridge rendered a different drawing style.", true);
         if (args.ExternalPng && (Text(observed, "raster_pixel_source") != "external_png" ||
             !observed.TryGetProperty("referenced_definitions", out var references) || references.ValueKind != JsonValueKind.Object ||
             !references.TryGetProperty("external_png_render", out var pixels) || pixels.ValueKind != JsonValueKind.Object ||
@@ -213,6 +219,8 @@ public static class VisualCaptureService
                     !activeView.TryGetProperty("camera_token", out var snapshotToken) || snapshotToken.ValueKind != JsonValueKind.String)
                     throw new DomainException("NATIVE_GRAPHICS_UNAVAILABLE", "The active viewport camera could not be verified.");
                 workerInput["source"] = args.SelectedSource;
+                if (args.InspectionStyle) workerInput["drawing_style"] = VisualCaptureBridgeArguments.Inspection;
+                if (args.SolidView is { } solid) workerInput["solid_view"] = JsonNode.Parse(solid.GetRawText());
                 if (args.ExternalPng) workerInput["raster_pixels"] = "external_png";
                 workerInput["expected_camera_token"] = snapshotToken.GetString();
             }
@@ -247,10 +255,10 @@ public static class VisualCaptureService
             var previous = _lastCapture;
             string? rasterInputs = args.ExternalPng ? offscreenObservation!.Value.GetProperty("referenced_definitions")
                 .GetProperty("external_png_render").GetProperty("input_set_sha256").GetString() : null;
-            bool identicalAfterCameraChange = previous != null && previous.Bridge == args.BridgeId && previous.Document == args.DocumentId &&
+            bool identicalAfterCameraChange = args.SolidView == null && previous != null && previous.Inspection == args.InspectionStyle && previous.Bridge == args.BridgeId && previous.Document == args.DocumentId &&
                 previous.Source == args.SelectedSource && previous.RasterInputs == rasterInputs && previous.ViewportOnly == args.RequiresViewport && previous.Bounds == args.Bounds && previous.Camera.Length > 0 && cameraToken.Length > 0 && previous.Camera != cameraToken && previous.Sha256 == digest;
-            _lastCapture = new(args.BridgeId, args.DocumentId, cameraToken, digest, args.RequiresViewport, args.Bounds, args.SelectedSource, rasterInputs);
-            string scope = args.NativeGraphics ? args.SelectedSource + "_render_with_current_camera" : args.Bounds != null ? "native_viewport_wcs_bounds_observation" :
+            _lastCapture = args.SolidView != null ? null : new(args.BridgeId, args.DocumentId, cameraToken, digest, args.RequiresViewport, args.Bounds, args.SelectedSource, rasterInputs, args.InspectionStyle);
+            string scope = args.SolidView != null ? "projected_current_solid_geometry" : args.NativeGraphics ? args.SelectedSource + "_render_with_current_camera" : args.Bounds != null ? "native_viewport_wcs_bounds_observation" :
                 args.ViewportOnly ? "native_viewport_observation" : "main_window_observation";
             var data = new
             {
@@ -280,6 +288,8 @@ public static class VisualCaptureService
             object resultData = data;
             if (offscreenObservation is { } observation)
             {
+                if (args.SolidView != null)
+                    warnings = warnings.Append("Explicit drawing projection. Only selected solids are shown. Edges include hidden geometry. Verify sizes in native measurements.").ToArray();
                 if (IncompleteReferenceWarning(observation) is { } referenceWarning)
                     warnings = warnings.Append(referenceWarning).ToArray();
                 if (RasterOrientationWarning(observation) is { } orientationWarning)

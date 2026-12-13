@@ -54,7 +54,8 @@ internal static class WriteWorkflowTests
             var bound = await WriteRequestOptions.BindAsync("create_entities", Wire.Element(args),
                 _ => { selections++; return Local; },
                 (chosen, _) => Task.FromResult(new DocumentList(chosen.bridge_instance_id, Document,
-                    [new(Document, "active", null, false, false, true, "42")])), default);
+                    [new(Document, "active", null, false, false, true, "42")])),
+                (_, _, _) => throw new Exception("A current document needs no recovery lookup."), default);
             Check(selections == 1 && ReferenceEquals(bound.SelectedBridge, Local), "A qualified write must retain the single selected bridge.");
             Check(bound.Arguments.GetProperty("document_id").GetString() == Document &&
                   bound.Arguments.GetProperty("bridge_instance_id").GetString() == Bridge &&
@@ -64,9 +65,118 @@ internal static class WriteWorkflowTests
                 [new(Document, "a", null, false, false, true, "42"), new(Other, "b", null, false, false, false, "42")])));
             await Reject("STALE_DOCUMENT", () => Bind(args, descriptor: Local with { bridge_instance_id = Other }));
             await Reject("AMBIGUOUS_INSTANCE", () => WriteRequestOptions.BindAsync("create_entities", Wire.Element(args),
-                _ => throw new DomainException("AMBIGUOUS_INSTANCE", "Choose an instance."), (_, _) => throw new Exception("Do not inspect an ambiguous bridge."), default));
+                _ => throw new DomainException("AMBIGUOUS_INSTANCE", "Choose an instance."), (_, _) => throw new Exception("Do not inspect an ambiguous bridge."),
+                (_, _, _) => throw new Exception("Do not query an ambiguous bridge."), default));
             args["expected_revision"] = "42";
             await Reject("INVALID_ARGUMENT", () => Bind(args));
+        });
+        await test("qualified document replay keeps the bridge, identity checks and cancellation boundary", async () =>
+        {
+            var args = Wire.Element(new
+            {
+                expected_revision = Current.write_revision,
+                operation_id = Operation,
+                entities = new[] { new { type = "Line", start = new[] { 0, 0 }, end = new[] { 2, 0 } } }
+            });
+            int lookups = 0;
+            Task<bool> Reserved(Descriptor chosen, string operationId, CancellationToken _)
+            {
+                Check(ReferenceEquals(chosen, Local) && operationId == Operation, "Recovery changed the bridge or operation ID.");
+                lookups++;
+                return Task.FromResult(true);
+            }
+            Task<WriteRequestOptions> BindTo(Descriptor instance, DocumentList documents, CancellationToken token = default) =>
+                WriteRequestOptions.BindAsync("create_entities", args, _ => instance, (_, _) => Task.FromResult(documents), Reserved, token);
+            var stale = new DocumentList(Bridge, Document, [new(Document, "active", null, false, false, true, "43")]);
+            await Reject("STALE_DOCUMENT", () => BindTo(Local with { bridge_instance_id = Other }, stale));
+            await Reject("PROTOCOL_MISMATCH", () => BindTo(Local, stale with { bridge_instance_id = Other }));
+            try
+            {
+                await BindTo(Local, stale, new CancellationToken(true));
+                throw new Exception("Cancelled replay was bound.");
+            }
+            catch (OperationCanceledException) { }
+            Check(lookups == 0, "Lookup crossed a lifetime or cancellation boundary.");
+            var result = await BindTo(Local, stale);
+            Check(lookups == 1 && ReferenceEquals(result.SelectedBridge, Local) &&
+                result.Arguments.GetProperty("document_id").GetString() == Document &&
+                result.Arguments.GetProperty("expected_revision").GetString() == "42", "The original document or revision changed.");
+        });
+        await test("scoped replay round trip uses the existing queue for stale, busy or ambiguous documents", async () =>
+        {
+            using var queue = new WriteQueue(Environment.CurrentManagedThreadId);
+            var entities = new[] { new { type = "Line", start = new[] { 0, 0 }, end = new[] { 2, 0 } } };
+            var first = new Request(Wire.Version, Guid.NewGuid().ToString("D"), "create_entities", 3000, Wire.Element(new
+            {
+                bridge_instance_id = Bridge,
+                document_id = Document,
+                operation_id = Operation,
+                expected_revision = "42",
+                units = "Millimeters",
+                entities
+            }));
+            var job = queue.Enqueue(first).Job;
+            Check(queue.Take() == job && job.TryStart(), "Could not start the simulated write.");
+            job.BeginCommit();
+            var receipt = Result.Ok(job.OriginalRequestId,
+                new CreatedEntities(Operation, "committed", false, [new EntityRef(Bridge, Document, "A")], "single_command"),
+                Current with { revision = "43" });
+            job.RecordCommit(receipt);
+            job.Complete(receipt);
+            int writes = 0, lookups = 0;
+            string inventory = "STALE_DOCUMENT";
+            using var listener = new BridgeListener(Discovery.Describe(Bridge, "scoped-replay-test"), (request, cancel) =>
+            {
+                if (request.operation == "get_documents")
+                {
+                    var active = new DocumentInfo(Document, "active", null, false, false, true, "43");
+                    return Task.FromResult(inventory switch
+                    {
+                        "HOST_BUSY" => Result.Fail(request.requestId, new("HOST_BUSY", "Busy.")),
+                        "AMBIGUOUS_DOCUMENT" => Result.Ok(request.requestId, new DocumentList(Bridge, Document,
+                            [active, new(Other, "other", null, false, false, false, "1")])),
+                        _ => Result.Ok(request.requestId, new DocumentList(Bridge, Document, [active]))
+                    });
+                }
+                if (request.operation == "get_operation_result")
+                {
+                    Interlocked.Increment(ref lookups);
+                    return queue.ReadOperationAsync(request, cancel);
+                }
+                Interlocked.Increment(ref writes);
+                if (request.operation != "create_entities" || request.arguments.GetProperty("operation_id").GetString() != Operation)
+                    throw new Exception("Unreserved operation reached the write path.");
+                return queue.SubmitAsync(request, cancel);
+            }, new JsonLog("scoped-replay-test"));
+            var service = new ToolService();
+            async Task<JsonElement> Call(string id, bool preview = false, int end = 2)
+            {
+                var args = new Dictionary<string, JsonElement>
+                {
+                    ["bridge_instance_id"] = Wire.Element(Bridge),
+                    ["expected_revision"] = Wire.Element(Current.write_revision!),
+                    ["operation_id"] = Wire.Element(id),
+                    ["entities"] = Wire.Element(new[] { new { type = "Line", start = new[] { 0, 0 }, end = new[] { end, 0 } } }),
+                    ["validate_only"] = Wire.Element(preview)
+                };
+                var response = await service.CallAsync("create_entities", args, default);
+                using var parsed = JsonDocument.Parse(response.Content.OfType<TextContentBlock>().Single().Text);
+                return parsed.RootElement.Clone();
+            }
+            foreach (string failure in new[] { "STALE_DOCUMENT", "AMBIGUOUS_DOCUMENT", "HOST_BUSY" })
+            {
+                inventory = failure;
+                var replay = await Call(Operation);
+                Check(replay.GetProperty("data").GetProperty("replayed").GetBoolean() &&
+                    replay.GetProperty("context").GetProperty("revision").GetString() == "43", "The original receipt was lost.");
+                Check((await Call(Other)).GetProperty("error").GetProperty("code").GetString() == failure, "A fresh request escaped the live guard.");
+                Check((await Call(Operation, preview: true)).GetProperty("error").GetProperty("code").GetString() == failure,
+                    "A preview used a historical reservation.");
+            }
+            Check((await Call(Operation, end: 3)).GetProperty("error").GetProperty("code").GetString() == "OPERATION_ID_CONFLICT",
+                "Recovery failed to verify the full payload.");
+            Check(lookups == 7 && writes == 4 && queue.Count == 0 && queue.LedgerCount == 1,
+                "Preview reached the ledger, or recovery scheduled a new operation.");
         });
         await test("write workflow returns verified surviving object geometry and rejects stale observations", async () =>
         {
@@ -198,7 +308,8 @@ internal static class WriteWorkflowTests
 
     private static Task<WriteRequestOptions> Bind(Dictionary<string, object> args, DocumentList? documents = null, Descriptor? descriptor = null) =>
         WriteRequestOptions.BindAsync("create_entities", Wire.Element(args), _ => descriptor ?? Local,
-            (_, _) => Task.FromResult(documents ?? new DocumentList(Bridge, Document, [new(Document, "only", null, false, false, true, "42")])), default);
+            (_, _) => Task.FromResult(documents ?? new DocumentList(Bridge, Document, [new(Document, "only", null, false, false, true, "42")])),
+            (_, _, _) => Task.FromResult(false), default);
 
     private static async Task Reject(string code, Func<Task<WriteRequestOptions>> action)
     {

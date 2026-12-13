@@ -8,7 +8,7 @@ public sealed class BridgeClient
 {
     public async Task<Result> CallAsync(Descriptor descriptor, Request request, CancellationToken cancellationToken)
     {
-        if (descriptor.protocol_version != Wire.Version) throw new DomainException("PROTOCOL_MISMATCH", "Bridge protocol does not match server.");
+        if (descriptor.protocol_version != Wire.Version) throw new DomainException("PROTOCOL_MISMATCH", $"Bridge {descriptor.bridge_version} uses protocol {descriptor.protocol_version}. Server {ComponentVersions.Server} needs protocol {Wire.Version}. Load the bridge and server from the same installation. No request was sent.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(request.timeoutMs);
         bool write = Wire.WriteOperations.Contains(request.operation), attemptedSend = false;

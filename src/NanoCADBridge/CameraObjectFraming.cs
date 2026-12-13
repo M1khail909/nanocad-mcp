@@ -31,7 +31,7 @@ internal static class CameraObjectFraming
             if (type != typeof(Line) && type != typeof(Arc) && type != typeof(Circle) && type != typeof(Polyline) && type != typeof(Polyline2d) && type != typeof(Polyline3d) && type != typeof(DBPoint) && type != typeof(Solid3d) &&
                 type != typeof(Ellipse) && type != typeof(Spline) && type != typeof(BlockReference) && type != typeof(DBText) && type != typeof(MText) &&
                 type != typeof(Table) && type != typeof(MLeader) && type != typeof(FeatureControlFrame) && type != typeof(Hatch) && type != typeof(Region) && type != typeof(Helix) &&
-                type != typeof(MInsertBlock) && type != typeof(RasterImage) && type != typeof(DwfReference) && type != typeof(DgnReference) && type != typeof(PdfReference) &&
+                type != typeof(MInsertBlock) && type != typeof(RasterImage) && type != typeof(Wipeout) && type != typeof(DwfReference) && type != typeof(DgnReference) && type != typeof(PdfReference) &&
                 !DimensionGeometryReader.Supported(type) && !(entity is Viewport sheetViewport && type == typeof(Viewport) && !db.TileMode && sheetViewport.Number > 1) && !IsDrawingView(state, entity))
                 throw new DomainException("UNSUPPORTED_ENTITY_TYPE", "This entity type has no bounded framing adapter.", details: new { handle, type = type.FullName });
             var layer = (LayerTableRecord)transaction.GetObject(entity.LayerId, OpenMode.ForRead);
@@ -39,6 +39,14 @@ internal static class CameraObjectFraming
                 throw new DomainException("OBJECT_NOT_VISIBLE", "Framing does not unhide objects or thaw their layers.", details: new { handle });
             try
             {
+                if (entity is Wipeout mask)
+                {
+                    // The opaque boundary is the visible mask, with no external raster.
+                    var points = CadWipeout431.Geometry(mask, cancel).Boundary;
+                    bounds.Add(new(new(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z)),
+                                   new(points.Max(p => p.X), points.Max(p => p.Y), points.Max(p => p.Z))));
+                    continue;
+                }
                 var box = type == typeof(MInsertBlock) ? CadMInsertBounds407.Read((MInsertBlock)entity, cancel) : entity.GeometricExtents;
                 bounds.Add(new(new(box.MinPoint.X, box.MinPoint.Y, box.MinPoint.Z), new(box.MaxPoint.X, box.MaxPoint.Y, box.MaxPoint.Z)));
             }

@@ -43,11 +43,11 @@ internal static class ModelManufacturingWriter
         return value;
     }
     sealed record Binding(Mc3dSolid Body, ObjectId Source, string Layer, McObjectId[] Contents, ModelViewFollowers.Snapshot Views,
-        McObjectId Feature, McObjectId Face, McObjectId Edge1, McObjectId Edge2, McObjectId Plane, McObjectId[] Sources, HashSet<ObjectId> Inventory, HashSet<string> ExternalSources, Dictionary<McObjectId, string> RetainedDriverExpressions, ModelDatumPlaneMirror353.Binding? Datum = null, ProfileBinding410[]? ProfileConsumers = null, Dictionary<McObjectId, bool>? Suppression = null, ModelHoleParameter412.NumericEdit? HoleOffsets = null, ThreadDrivers? Thread = null, ModelConcentricHole.Source? Concentric = null);
+        McObjectId Feature, McObjectId Face, McObjectId Edge1, McObjectId Edge2, McObjectId Plane, McObjectId[] Sources, HashSet<ObjectId> Inventory, HashSet<string> ExternalSources, Dictionary<McObjectId, string> RetainedDriverExpressions, ModelDatumPlaneMirror353.Binding? Datum = null, ProfileBinding410[]? ProfileConsumers = null, Dictionary<McObjectId, bool>? Suppression = null, ModelHoleParameter412.NumericEdit? HoleOffsets = null, ThreadDrivers? Thread = null, ModelConcentricHole.Source? Concentric = null, ModelLoftSectionEditor? Loft = null, ModelExtrusionDrivers? Extrusion = null);
     static ObjectId Space(Database db, Transaction tx) => ((BlockTable)tx.GetObject(db.BlockTableId, OpenMode.ForRead))[BlockTableRecord.ModelSpace];
     static HashSet<ObjectId> Inventory(Database db, Transaction tx) => ((BlockTableRecord)tx.GetObject(Space(db, tx), OpenMode.ForRead)).Cast<ObjectId>().ToHashSet();
     static Binding Resolve(ModelManufacturingEdit edit, ModifyArguments args, DocumentState state, Transaction tx, Action? cancel = null,
-        bool prepareConcentricSource = true)
+        bool prepareConcentricSource = true, bool probeFrame = true)
     {
         Need(args.Operations.Length == 1, "INVALID_ARGUMENT", "One native history operation per request.");
         var db = state.Document.Database; var active = McDocument.ActiveDocument;
@@ -92,7 +92,10 @@ internal static class ModelManufacturingWriter
             Need(snapshot.edge_token == S(d, "edge_token"), "STALE_TOPOLOGY", "Read current model edges before attaching the sketch frame.");
             McObjectId Find(string key) { var found = snapshot.edges.SingleOrDefault(x => Same(McObjectId.FromGsMarker(id, long.Parse(x.marker, CultureInfo.InvariantCulture)), S(d, key))); Need(found != null, "SUBENTITY_NOT_FOUND", "Frame edge is not current."); return McObjectId.FromGsMarker(id, long.Parse(found!.marker, CultureInfo.InvariantCulture)); }
             edge1 = Find("origin_edge_id"); edge2 = Find("axis_edge_id");
-            ModelSketchFrame.Preflight(feature.GetObjectOfType<PlanarSketch>()!, edge1, edge2, d);
+            // Native frame preparation can advance the host revision. Keep
+            // the token and exact edge checks in admission. Run the SDK trial
+            // during explicit validation or in the bound command before writing.
+            if (probeFrame) ModelSketchFrame.Preflight(feature.GetObjectOfType<PlanarSketch>()!, edge1, edge2, d);
         }
         if (edit.Kind == "set_model_extrusion_extent")
         {
@@ -195,6 +198,7 @@ internal static class ModelManufacturingWriter
         var suppression = contents.Where(x => x.GetObjectOfType<HistoryItem>() != null).ToDictionary(x => x, x => x.GetObjectOfType<HistoryItem>()!.IsSuppressed);
         var retained = new Dictionary<McObjectId, string>(); ModelHoleParameter412.NumericEdit? holeOffsets = null;
         ThreadDrivers? threadDrivers = null;
+        ModelExtrusionDrivers? driverState = null;
         if (!add)
         {
             var owner = feature.GetObjectOfType<HistoryItem>()!;
@@ -202,7 +206,9 @@ internal static class ModelManufacturingWriter
             if (edit.Kind == "set_model_extrusion_extent")
             {
                 var extrusion = feature.GetObjectOfType<ExtrudeFeature>()!;
-                Keep(extrusion.DistanceParamVarID, ModelExtrusionExtentEditor.Mode(d) == ExtrudeParamExtType.Dist ? N(d, "distance") : null);
+                driverState = ModelExtrusionDrivers.Bind(extrusion, d, body, contents, views, cancel);
+                if (!driverState.Distance.IsNull && driverState.RetiringExpression == null)
+                    Keep(driverState.Distance, ModelExtrusionExtentEditor.Mode(d) == ExtrudeParamExtType.Dist ? N(d, "distance") : null);
                 Keep(extrusion.TaperAngleParamVarID, N(d, "taper_angle") * 180 / Math.PI);
             }
             else if (edit.Kind == "set_model_sweep") Keep(feature.GetObjectOfType<ExtrudeAlongPathFeature>()!.TaperAngleParamVarID, N(d, "taper_angle") * 180 / Math.PI);
@@ -242,23 +248,28 @@ internal static class ModelManufacturingWriter
                     ModelNumericDriverEditor.ValidateChangeScope(owner, driver, driver == holeOffsets.FirstVariable ? holeOffsets.First : holeOffsets.Second, body, contents, views, cancel);
             }
         }
-        return new(body, source, entity.Layer, contents!, views, feature, face, edge1, edge2, plane, sources, Inventory(db, tx), external, retained, datum, profileConsumers.ToArray(), suppression, holeOffsets, threadDrivers, concentric);
+        var loft = edit.Kind == "set_model_loft" ? new ModelLoftSectionEditor(feature.GetObjectOfType<LoftFeature>()!,
+            body, contents, sources, profileConsumers.Select(p => p.Before), state, tx, cancel ?? (() => { })) : null;
+        return new(body, source, entity.Layer, contents!, views, feature, face, edge1, edge2, plane, sources, Inventory(db, tx), external, retained, datum, profileConsumers.ToArray(), suppression, holeOffsets, threadDrivers, concentric, loft, driverState);
     }
-    internal static void Preflight(ModifyArguments a, DocumentState s, Transaction t, Action? cancel = null)
+    internal static void Preflight(ModifyArguments a, DocumentState s, Transaction t, Action? cancel = null, bool admissionOnly = false)
     {
         if (((ModelManufacturingEdit)a.Operations.Single()).Kind.EndsWith("_circular_pattern", StringComparison.Ordinal))
             ModelPatternWriter.Preflight(ModelPatternRequest439.Translate(a), s, t, cancel);
         // Preparing a detached concentric placement on this host can advance
         // the drawing revision. The bound command verifies the current FEV
         // keys and prepares its one native placement before opening the write tracker.
-        else Resolve((ModelManufacturingEdit)a.Operations.Single(), a, s, t, cancel, prepareConcentricSource: false);
+        else Resolve((ModelManufacturingEdit)a.Operations.Single(), a, s, t, cancel, prepareConcentricSource: false, probeFrame: !admissionOnly);
     }
     static void VerifyRetained410(Binding binding, McObjectId feature, bool add, Action cancel)
     {
         foreach (var pair in binding.Suppression ?? new Dictionary<McObjectId, bool>())
         { cancel(); var item = pair.Key.GetObjectOfType<HistoryItem>(); Need(item != null && item.IsSuppressed == pair.Value, "MODEL_STATE_UNAVAILABLE", "An existing intentional suppression flag changed during the feature edit."); }
         foreach (var profile in binding.ProfileConsumers ?? [])
+        {
+            if (binding.Loft?.Retires(profile.Profile.ID) == true) continue; // Verified by the release adapter, including any document-scope transition.
             ModelProfileConsumers410.VerifyRetained(profile.Before, profile.Profile, profile.Owner, cancel, changingConsumer: add ? default : feature, addedConsumer: add ? feature : default);
+        }
     }
     static void Hole(HoleFeature h, JsonElement d, bool updatePlacement, bool deferBlindDepth, ModelHoleParameter412.NumericEdit? offsets = null, bool retainThroughExtent = false)
     {
@@ -381,11 +392,12 @@ internal static class ModelManufacturingWriter
                 Need(f != null, "MODEL_UPDATE_FAILED", "Native loft feature creation failed."); feature = f!.ID;
                 if (!add)
                 {
-                    while (f.SectionsCount > b.Sources.Length) Need(f.RemoveSection(f.SectionsCount - 1), "MODEL_UPDATE_FAILED", "Loft rejected section removal.");
-                    f.ProfileID = b.Sources[0];
-                    for (int i = 1; i < b.Sources.Length; i++) Need(i < f.SectionsCount ? f.SetSection(i, b.Sources[i]) : f.AddSection(b.Sources[i]), "MODEL_UPDATE_FAILED", "Loft rejected a section.");
+                    stage = "bind_loft_sections";
+                    b.Loft!.Apply(f, job.CheckCancellation);
                 }
-                f.LoftType = LoftType.Regular; f.PartOperation = S(d, "part_operation") == "cut" ? PartFeatureOperation.Cut : PartFeatureOperation.Join;
+                if (f.LoftType != LoftType.Regular) f.LoftType = LoftType.Regular;
+                var operation = S(d, "part_operation") == "cut" ? PartFeatureOperation.Cut : PartFeatureOperation.Join;
+                if (f.PartOperation != operation) f.PartOperation = operation;
             }
             else if (e.Kind.EndsWith("_sweep"))
             {
@@ -454,7 +466,9 @@ internal static class ModelManufacturingWriter
                 ModelThroughHole.EnsureClear(b.Body, existingThroughHole!, state, job.CheckCancellation);
             }
             job.CheckCancellation(); stage = "verify";
-            var contents = ModelInventoryBudget.History(b.Body, job.CheckCancellation); Need(b.Contents.Where(x => !b.ExternalSources.Contains(x.ToString())).All(contents.Contains) && contents.Contains(feature), "MODEL_STATE_UNAVAILABLE", "Existing history was lost.");
+            b.Loft?.Verify(state, job.CheckCancellation, repairOrder: true);
+            var retained = b.Contents.Where(x => !b.ExternalSources.Contains(x.ToString()) && b.Loft?.Detached.Contains(x) != true).ToHashSet();
+            var contents = ModelInventoryBudget.History(b.Body, job.CheckCancellation); Need(retained.IsSubsetOf(contents) && contents.Contains(feature), "MODEL_STATE_UNAVAILABLE", "Existing history was lost.");
             var currentPaths = NativePathSources.Read(contents!, job.CheckCancellation);
             currentPaths.UnionWith(createdDatums.Select(x => x.ToString()));
             using (var verification = state.Document.Database.TransactionManager.StartTransaction())
@@ -472,12 +486,13 @@ internal static class ModelManufacturingWriter
                 }
             }
             if (b.HoleOffsets != null) ModelHoleParameter412.VerifyNumeric(feature.GetObjectOfType<HoleFeature>()!, b.HoleOffsets);
+            b.Extrusion?.Verify(feature.GetObjectOfType<ExtrudeFeature>()!, d, job.CheckCancellation);
             ModelNumericDriverEditor.VerifyRetained(item, b.RetainedDriverExpressions);
             VerifyRetained410(b, feature, add, job.CheckCancellation);
             if (e.Kind.EndsWith("_loft")) { var lf = feature.GetObjectOfType<LoftFeature>()!; Need(Enumerable.Range(0, lf.SectionsCount).Select(i => lf.GetSection(i).ID).SequenceEqual(b.Sources), "MODEL_UPDATE_FAILED", "Loft lost ordered section bindings."); }
             if (e.Kind.EndsWith("_sweep")) Need(feature.GetObjectOfType<ExtrudeAlongPathFeature>()!.GetPath().Select(p => p.ID).SequenceEqual(b.Sources.Skip(1)), "MODEL_UPDATE_FAILED", "Sweep lost ordered path bindings.");
             Need(item.HostSolidID == b.Body.ID && b.Body.LastPartItemID == (add && b.Views.ViewIds.Length == 0 ? feature : b.Views.LastHistoryItem), "MODEL_STATE_UNAVAILABLE", "Feature ownership or final history link changed.");
-            if (!add) Need(contents!.Where(x => !currentPaths.Contains(x.ToString()) && !b.ExternalSources.Contains(x.ToString())).ToHashSet().SetEquals(b.Contents.Where(x => !b.ExternalSources.Contains(x.ToString()))), "MODEL_STATE_UNAVAILABLE", "Editing parameters changed existing history identities.");
+            if (!add) Need(contents!.Where(x => !currentPaths.Contains(x.ToString()) && !b.ExternalSources.Contains(x.ToString())).ToHashSet().SetEquals(retained), "MODEL_STATE_UNAVAILABLE", "Editing parameters changed existing history identities.");
             if (add && b.Sources.Length > 0)
             {
                 var dependencies = item.GetDependsOn(false, false) ?? [];
@@ -505,6 +520,13 @@ internal static class ModelManufacturingWriter
                 Need(JsonSerializer.SerializeToUtf8Bytes(new { parameterSnapshot, datumRead }, Wire.Json).Length < Wire.PayloadBudget, "ENTITY_TOO_LARGE", "Actual native mirror/datum metadata exceeds the common transport budget; use focused reads.");
             }
             job.BeginCommit(); Close();
+            b.Loft?.Verify(state, job.CheckCancellation, repairOrder: false);
+            if (b.Extrusion != null)
+            {
+                var extrusion = feature.GetObjectOfType<ExtrudeFeature>()!;
+                b.Extrusion.Verify(extrusion, d, job.CheckCancellation);
+                ModelNumericDriverEditor.VerifyRetained(extrusion, b.RetainedDriverExpressions);
+            }
             VerifyRetained410(b, feature, add, job.CheckCancellation);
             if (b.HoleOffsets != null) ModelHoleParameter412.VerifyNumeric(feature.GetObjectOfType<HoleFeature>()!, b.HoleOffsets);
             if (b.Datum != null)
@@ -521,6 +543,7 @@ internal static class ModelManufacturingWriter
             var data = new ModifiedEntities(args.OperationId, "committed", false, [bodyRef], replaced ? [old] : [], replaced ? [bodyRef] : [], [], "not_guaranteed", manufacturing_changes: [change]);
             var warnings = new List<string> { WriteRecovery.Warning, "NATIVE_FEATURE_CHANGED: Review the resulting feature group and its dependent geometry; retained parameters alone do not establish engineering correctness." };
             if (b.Datum != null) warnings.AddRange(b.Datum.Part.Warnings);
+            if (b.Loft?.Detached.Count > 0) warnings.Add("LOFT_SECTION_RELEASED: The former section was retained as same-document construction. Refresh its exact sketch and profile before reuse.");
             if (e.Kind.EndsWith("_thread")) warnings.Add("THREAD_REPRESENTATION_UNVERIFIED: Native ThreadFeature is stored. This does not certify a physical helical B-rep; do not claim physical helical geometry from feature metadata alone.");
             var result = Result.Ok(job.OriginalRequestId, data, context, warnings.Distinct(StringComparer.Ordinal).ToArray());
             if (b.Datum != null) Need(JsonSerializer.SerializeToUtf8Bytes(result, Wire.Json).Length <= Wire.PayloadBudget, "ENTITY_TOO_LARGE", "Actual native mirror/datum receipt exceeds the common transport budget.");

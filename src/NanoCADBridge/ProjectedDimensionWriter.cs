@@ -15,12 +15,12 @@ internal static class ProjectedDimensionWriter
 {
     private sealed record Projection(McObjectId ViewId, int Marker, Point3d First, Point3d Second,
         Point3d? Center = null, string Kind = "aligned", Point3d? Interior = null, double Sweep = 0,
-        double[]? ObservedParameters = null);
+        double[]? ObservedParameters = null, Point2? Axis = null);
     private sealed record Binding(Projection Projection, Point3d Placement, string LayerName,
         McDocument Owner, Db.ObjectId Space, Db.ObjectId Layer, double ViewScaleDenominator, McGeomParam[] Anchors, bool IsSection);
 
     private static bool IsProjectedDimension(EntitySpec item) =>
-        item is ProjectedAlignedDimensionSpec or ProjectedCircleCentersSpec or ProjectedDiametricDimensionSpec or ProjectedRadialDimensionSpec or
+        item is ProjectedAlignedDimensionSpec or ProjectedCircleCentersSpec or ProjectedCoordinateDimensionSpec or ProjectedDiametricDimensionSpec or ProjectedRadialDimensionSpec or
             ProjectedArcLengthDimensionSpec or ProjectedAngularDimensionSpec or ProjectedCornerDimensionSpec;
 
     internal static bool Handles(CreateArguments args) => args.Entities.Any(IsProjectedDimension);
@@ -102,12 +102,15 @@ internal static class ProjectedDimensionWriter
         var owner = paper ? PaperDrawingViewScope356.RequireSheet(CadDrawingViewEditState.Context(state), space) :
             ModelExtrusionFactory.ModelDocument();
         var layers = (Db.LayerTable)tx.GetObject(database.LayerTableId, Db.OpenMode.ForRead);
+        var groups = args.Entities.OfType<ProjectedCoordinateDimensionSpec>().ToLookup(d => d.ViewHandle);
+        var sources = new Dictionary<string, DrawingViewsReader.DimensionSources>();
         return args.Entities.Select(spec =>
         {
             cancel();
             var (handle, point) = spec switch
             {
                 ProjectedCircleCentersSpec pair => (pair.ViewHandle, pair.DimLinePoint),
+                ProjectedCoordinateDimensionSpec coordinate => (coordinate.ViewHandle, coordinate.DimLinePoint),
                 ProjectedAlignedDimensionSpec aligned => (aligned.ViewHandle, aligned.DimLinePoint),
                 ProjectedDiametricDimensionSpec diametric => (diametric.ViewHandle, diametric.DimLinePoint),
                 ProjectedRadialDimensionSpec radial => (radial.ViewHandle, radial.DimLinePoint),
@@ -122,7 +125,43 @@ internal static class ProjectedDimensionWriter
             var placement = new Point3d(point.X, point.Y, 0);
             Projection projection;
             McGeomParam[]? selectedAnchors = null;
-            if (spec is ProjectedCircleCentersSpec centers)
+            if (spec is ProjectedCoordinateDimensionSpec coord)
+            {
+                Need(paper, "OUT_OF_SCOPE", "Projected coordinates require the active Paper sheet.");
+                if (!sources.TryGetValue(handle, out var geometry))
+                {
+                    var group = groups[handle];
+                    geometry = DrawingViewsReader.ResolveDimensionSources(entity, state, tx, args.BridgeId,
+                        group.Where(d => d.LineIndex.HasValue).Select(d => d.LineIndex!.Value),
+                        group.SelectMany(d => d.FirstCenterMarker is int first
+                            ? new[] { first, d.SecondCenterMarker } : new[] { d.SecondCenterMarker }),
+                        group.Any(d => d.Axes == "view"), cancel);
+                    sources.Add(handle, geometry);
+                }
+                var axis = (coord.Axes == "sheet" ? DimensionAxes.Sheet : geometry.Axes).Direction(coord.Direction);
+                var second = geometry.Centers[coord.SecondCenterMarker];
+                Point3d firstPoint;
+                McGeomParam firstAnchor;
+                if (coord.FirstCenterMarker is int firstMarker)
+                {
+                    var first = geometry.Centers[firstMarker];
+                    firstPoint = first.Center;
+                    firstAnchor = CenterAnchor(first, owner);
+                }
+                else
+                {
+                    var line = geometry.Lines[coord.LineIndex!.Value];
+                    Need(DimensionAxes.Perpendicular(new(line.Start.X, line.Start.Y), new(line.End.X, line.End.Y), axis),
+                        "INVALID_GEOMETRY", "A datum edge must be perpendicular to the measurement direction.");
+                    firstPoint = coord.Endpoint == "start" ? line.Start : line.End;
+                    firstAnchor = Anchors(new(line.ViewId, line.Marker, line.Start, line.End), owner)[coord.Endpoint == "start" ? 0 : 1];
+                }
+                DimensionAxes.CheckPlacement(new(firstPoint.X, firstPoint.Y), new(second.Center.X, second.Center.Y), axis, point);
+                _ = NativeModelHistory421.LoadProjectedDimensionAssociation();
+                selectedAnchors = [firstAnchor, CenterAnchor(second, owner)];
+                projection = new(geometry.ViewId, firstAnchor.GSMarker, firstPoint, second.Center, Kind: "coordinate", Axis: axis);
+            }
+            else if (spec is ProjectedCircleCentersSpec centers)
             {
                 Need(paper, "OUT_OF_SCOPE", "Projected circle centers require the active Paper sheet.");
                 var first = DrawingViewsReader.ResolveProjectedCenter(entity, state, tx, args.BridgeId, centers.FirstMarker, cancel);
@@ -287,16 +326,22 @@ internal static class ProjectedDimensionWriter
         else
         {
             var linear = (McLinearDimension)dimension;
-            linear.Type = McLinearDimensionType.Aligned;
+            linear.Type = projection.Axis switch
+            {
+                null => McLinearDimensionType.Aligned,
+                var a when Math.Abs(a.Y) <= 1e-10 => McLinearDimensionType.Horizontal,
+                var a when Math.Abs(a.X) <= 1e-10 => McLinearDimensionType.Vertical,
+                _ => McLinearDimensionType.Simple
+            };
             Need(linear.SetPosition(0, Native(projection.First)).IsSuccess() &&
                 linear.SetPosition(1, Native(projection.Second)).IsSuccess() &&
                 Same(linear.GetPosition(0), projection.First) && Same(linear.GetPosition(1), projection.Second),
                 "DRAWING_VIEW_ASSOCIATION_UNAVAILABLE", "The detached native aligned dimension did not retain the selected endpoints.");
-            if (binding.ViewScaleDenominator != 1 || projection.Kind == "aligned_centers") linear.DimensionScale = binding.ViewScaleDenominator;
+            if (binding.ViewScaleDenominator != 1 || projection.Kind is "aligned_centers" or "coordinate") linear.DimensionScale = binding.ViewScaleDenominator;
             // IMcLinearDimension stores the measurement direction separately from its two picks.
             // The host can keep the initial X axis for a vertical or oblique projected edge.
             var along = (projection.Second - projection.First).GetNormal();
-            linear.Direction = new G.Vector3d(along.X, along.Y, along.Z);
+            linear.Direction = projection.Axis is { } axis ? new G.Vector3d(axis.X, axis.Y, 0) : new G.Vector3d(along.X, along.Y, along.Z);
             linear.LinePosition = Native(binding.Placement);
         }
         VerifyPhysicalMeasurement(dimension, binding);
@@ -310,10 +355,27 @@ internal static class ProjectedDimensionWriter
         // drawing denominator: a 1:2 view has DScale=2 and a 10 mm sheet diameter
         // represents 20 mm. Check the native nominal value before the first write
         // and again on the identified resident object after association/update.
-        if (binding.Projection.Kind == "angular" || binding.ViewScaleDenominator == 1 && binding.Projection.Kind != "aligned_centers") return;
+        if (binding.Projection.Kind == "angular" || binding.ViewScaleDenominator == 1 && binding.Projection.Kind is not ("aligned_centers" or "coordinate")) return;
         var projection = binding.Projection;
+        if (projection.Axis is { } axis)
+        {
+            // McLinearDimensionType governs associative updates. When the two
+            // picks happen to be collinear an Aligned value alone cannot prove
+            // that the native dimension will retain its coordinate direction.
+            var linear = dimension as McLinearDimension;
+            Need(linear != null && (linear.Type == McLinearDimensionType.Simple ||
+                linear.Type == McLinearDimensionType.Horizontal && Math.Abs(axis.Y) <= 1e-8 ||
+                linear.Type == McLinearDimensionType.Vertical && Math.Abs(axis.X) <= 1e-8),
+                "NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "The native coordinate measurement did not retain its directional mode.");
+            var direction = linear.Direction;
+            Need(double.IsFinite(direction.Length) && direction.Length > 1e-7 && Math.Abs(direction.Z) <= 1e-8 &&
+                Math.Abs(direction.X * axis.Y - direction.Y * axis.X) <= direction.Length * 1e-8,
+                "NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "The native measurement axis differs from the requested coordinate.");
+        }
         var sheetLength = projection.Kind switch
         {
+            "coordinate" => Math.Abs(DimensionAxes.Distance(new(projection.First.X, projection.First.Y),
+                new(projection.Second.X, projection.Second.Y), projection.Axis!)),
             "radial" => projection.First.DistanceTo(projection.Center!.Value),
             "arc_length" => projection.First.DistanceTo(projection.Center!.Value) * projection.Sweep,
             _ => projection.First.DistanceTo(projection.Second)
@@ -408,17 +470,25 @@ internal static class ProjectedDimensionWriter
                     Db.AlignedDimension aligned => (aligned.XLine1Point, aligned.XLine2Point, aligned.DimLinePoint),
                     _ => throw new DomainException("OBJECT_IDENTITY_MISMATCH", "The native result is not a supported linear dimension.")
                 };
-                var direction = projection.Second - projection.First;
-                bool correctDirection = dimension is not Db.RotatedDimension rotation ||
-                    Math.Abs(direction.X * Math.Sin(rotation.Rotation) - direction.Y * Math.Cos(rotation.Rotation)) / direction.Length <= 1e-7;
+                var direction = projection.Axis is { } axis ? new Teigha.Geometry.Vector3d(axis.X, axis.Y, 0) :
+                    (projection.Second - projection.First).GetNormal();
+                bool correctDirection = dimension is Db.RotatedDimension rotation
+                    ? Math.Abs(direction.X * Math.Sin(rotation.Rotation) - direction.Y * Math.Cos(rotation.Rotation)) <= 1e-7
+                    : direction.CrossProduct((points.Item2 - points.Item1).GetNormal()).Length <= 1e-7;
                 Need(Endpoints(points.Item1, points.Item2) && correctDirection &&
                     direction.CrossProduct(points.Item3 - binding.Placement).Length / direction.Length <= 1e-7,
                     "NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "The resident linear dimension did not retain the expected endpoints and dimension line.");
+                if (projection.Axis != null)
+                {
+                    var (value, reason) = DimensionMeasurementReader.MeasureProjectedSheet(dimension, cancel);
+                    Need(value.HasValue && Math.Abs(value.Value - Math.Abs(direction.DotProduct(projection.Second - projection.First))) <= 1e-7,
+                        "NATIVE_DIMENSION_ASSOCIATION_MISMATCH", $"The resident dimension did not measure the requested coordinate ({reason ?? "value mismatch"}).");
+                }
             }
             using var reactors = dimension.GetPersistentReactorIds();
             Need(reactors.Cast<Db.ObjectId>().Any(link => link.IsValid && !link.IsErased && link.Database == database),
                 "NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "The resident dimension did not retain local native dependency storage.");
-            if (binding.Anchors.Length == 3 || projection.Kind == "aligned_centers")
+            if (binding.Anchors.Length == 3 || projection.Kind is "aligned_centers" or "coordinate")
             {
                 var table = (Db.BlockTable)tx.GetObject(database.BlockTableId, Db.OpenMode.ForRead);
                 var summary = EntityAdapter.Summary(dimension, table[Db.BlockTableRecord.ModelSpace], args.BridgeId, args.DocumentId, true);
@@ -430,7 +500,7 @@ internal static class ProjectedDimensionWriter
                     actual.GetProperty("drawing_view_mc_id").GetString() == projection.ViewId.ToString(),
                     "NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "The resident dimension did not retain its associative view identity.");
                 var anchors = actual.GetProperty("anchors");
-                Point3d[] expectedPoints = binding.IsSection || projection.Kind == "aligned_centers" ? [projection.First, projection.Second] : [projection.First, projection.Second, projection.Center!.Value];
+                Point3d[] expectedPoints = binding.IsSection || projection.Kind is "aligned_centers" or "coordinate" ? [projection.First, projection.Second] : [projection.First, projection.Second, projection.Center!.Value];
                 Need(anchors.EnumerateArray().Count(row => !row.GetProperty("is_null").GetBoolean()) == expectedPoints.Length,
                     "NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "The stored anchor count differs from the selected dimension.");
                 bool Matches(JsonElement row, McGeomParam expected, Point3d point)
@@ -503,7 +573,7 @@ internal static class ProjectedDimensionWriter
                 McObjectManager.UpdateAll();
                 // Observe the newly appended DWG dimension rather than the constructor wrapper.
                 var resident = VerifyResident(changes, binding, database, args, job.CheckCancellation);
-                if (binding.Projection.Kind == "aligned_centers" || binding.ViewScaleDenominator != 1 && binding.Projection.Kind != "angular")
+                if (binding.Projection.Kind is "aligned_centers" or "coordinate" || binding.ViewScaleDenominator != 1 && binding.Projection.Kind != "angular")
                 {
                     var observed = dimension.ID.GetObject() as McDimension;
                     Need(observed != null && observed.ID == dimension.ID && observed.ID.Handle == resident.Handle.Value &&

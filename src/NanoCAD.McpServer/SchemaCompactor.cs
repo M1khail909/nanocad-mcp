@@ -40,6 +40,7 @@ internal static class SchemaCompactor
     // operating prose lives in focused guidance backed by the full input.
     public static JsonElement PublishInput(string operation, JsonElement input)
     {
+        if (operation == "analyze_geometry") return PublishMeasurements(input);
         string? field = operation == "create_entities" ? "entities"
             : operation is "modify_entities" or "modify_structure" ? "operations" : null;
         if (field is null) return input;
@@ -61,6 +62,73 @@ internal static class SchemaCompactor
         items["description"] = "Shared item properties and patterns retain all inline validation. Before writing, read " +
             $"get_guidance(topic=operation, operation={operation}, variant=exact {discriminator} value) for field meanings and operating limits.";
         return JsonSerializer.SerializeToElement(root);
+    }
+
+    // Each mode still has a closed list of permitted fields. Move an identical
+    // constraint to the parent only when it applies in every branch using that
+    // field. The detailed input contract keeps each standalone mode in full.
+    private static JsonElement PublishMeasurements(JsonElement input)
+    {
+        var original = JsonNode.Parse(input.GetRawText())!.AsObject();
+        RemoveDescriptions(original);
+        if (original["oneOf"] is not JsonArray modes || original.Any(p => p.Key is not ("type" or "oneOf")))
+            return input;
+        var leaves = new List<JsonObject>();
+        foreach (var mode in modes.OfType<JsonObject>())
+        {
+            if (mode["properties"] is JsonObject) leaves.Add(mode);
+            else if (mode["oneOf"] is JsonArray nested && mode.All(p => p.Key is "oneOf" or "type") &&
+                nested.All(n => n is JsonObject)) leaves.AddRange(nested.OfType<JsonObject>());
+            else return input;
+        }
+        if (leaves.Count == 0 || modes.Any(m => m is not JsonObject) ||
+            leaves.Any(l => !HasClosedProperties(l) || l["type"]?.GetValue<string>() != "object" ||
+                l["properties"] is not JsonObject || l["required"] is not JsonArray)) return input;
+        var shared = new JsonObject();
+        var required = leaves.Select(l => l["required"]!.AsArray().Select(n => n!.GetValue<string>()))
+            .Aggregate((a, b) => a.Intersect(b, StringComparer.Ordinal)).ToArray();
+        foreach (var group in leaves.SelectMany(l => l["properties"]!.AsObject()).GroupBy(p => p.Key).ToArray())
+        {
+            if (group.Any(p => p.Value is not JsonObject)) return input;
+            var fields = group.Select(p => p.Value!.AsObject()).ToArray();
+            var first = fields[0];
+            if (group.Key == "mode")
+            {
+                shared[group.Key] = Merge(fields);
+                continue;
+            }
+            if (fields.All(f => JsonNode.DeepEquals(first, f)))
+            {
+                shared[group.Key] = first.DeepClone();
+                foreach (var field in fields) field.Clear();
+                continue;
+            }
+            var common = new JsonObject();
+            foreach (var key in new[] { "type", "minItems", "maxItems", "items", "uniqueItems" })
+            {
+                if (first[key] is not { } value || !fields.All(f => JsonNode.DeepEquals(f[key], value))) continue;
+                common[key] = value.DeepClone();
+                foreach (var field in fields) field.Remove(key);
+            }
+            shared[group.Key] = common;
+        }
+        var choices = new JsonArray();
+        foreach (var leaf in leaves)
+        {
+            leaf.Remove("type");
+            var rest = leaf["required"]!.AsArray().Select(n => n!.GetValue<string>()).Except(required).ToArray();
+            if (rest.Length == 0) leaf.Remove("required");
+            else leaf["required"] = JsonSerializer.SerializeToNode(rest);
+            choices.Add(leaf.DeepClone());
+        }
+        return JsonSerializer.SerializeToElement(new JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["properties"] = shared,
+            ["required"] = JsonSerializer.SerializeToNode(required),
+            ["allOf"] = new JsonArray(new JsonObject { ["oneOf"] = choices })
+        });
     }
 
     private static void HoistRepeatedEntityProperties(JsonObject items, JsonArray branches)
@@ -116,6 +184,15 @@ internal static class SchemaCompactor
         foreach (var field in sample["properties"]!.AsObject())
             if (field.Value is JsonObject leaf && leaf["pattern"] is { } pattern)
                 patterns[field.Key] = new JsonObject { ["pattern"] = pattern.DeepClone() };
+        // Keep member names, types and selectable enum values by every call site.
+        // Validate identical geometry bounds once at the existing anchored pattern.
+        foreach (var name in new[] { "reference_point_wcs", "tolerance" })
+            if (sample["properties"]![name] is JsonObject shape && shape["type"] is JsonValue)
+            {
+                var bounds = shape.DeepClone().AsObject();
+                bounds.Remove("type");
+                patterns[name] = bounds;
+            }
         var validation = new JsonObject
         {
             ["allOf"] = sample["allOf"]!.DeepClone(),
@@ -125,11 +202,13 @@ internal static class SchemaCompactor
         {
             var schema = field.Value!.AsObject();
             schema.Remove("allOf");
-            foreach (var pattern in patterns) schema["properties"]![pattern.Key]!.AsObject().Remove("pattern");
+            foreach (var pattern in patterns)
+                foreach (var rule in pattern.Value!.AsObject())
+                    schema["properties"]![pattern.Key]!.AsObject().Remove(rule.Key);
         }
         string names = string.Join("|", fields.Select(field => field.Key).Distinct(StringComparer.Ordinal).Select(Regex.Escape));
         // Field names/types, required base fields and closure remain at each
-        // occurrence. Only identical mode conditions and leaf regexes move.
+        // occurrence. Only identical mode conditions and leaf constraints move.
         items["patternProperties"] = new JsonObject { ["^(?:" + names + ")$"] = validation };
     }
 
@@ -240,9 +319,16 @@ internal static class SchemaCompactor
         RemoveDescriptions(schema);
         var properties = schema["properties"]!.AsObject();
         void Hint(string name, string text) => properties[name]!["description"] = text;
-        schema["description"] = $"Full field definitions and supported cases: get_guidance(topic=schema, operation={operation}).";
+        schema["description"] = $"get_guidance(topic=schema, operation={operation})";
         switch (operation)
         {
+            case "get_document":
+                Hint("include_view", "Include the current camera and token for view changes and capture.");
+                break;
+            case "get_model_variables":
+                Hint("feature_id", "Current feature ID for inputs.");
+                Hint("variable_id", "Trace consumers and driver_review for this variable.");
+                break;
             case "query_objects":
                 Hint("space", "Model by default. Paper selects the active paper sheet outside its model viewport.");
                 Hint("bounds", "WCS XY or XYZ corners in drawing units. Filters extents; unavailable bounds are counted separately.");
@@ -285,7 +371,28 @@ internal static class SchemaCompactor
                 Hint("proposed_constraints", drawing ? "Drawing handles, angles in degrees." : "Native sketch member IDs, angles in radians.");
                 Hint("preserve_motion", "Members moving together along the given sketch-plane direction.");
                 break;
+            case "get_operation_result":
+                Hint("mode", "Choose references or warnings for the complete recorded pages. Join warning fragments by warning_index and text_offset in UTF-16.");
+                Hint("cursor", "Reuse the same bridge, operation ID and mode.");
+                break;
+            case "capture_view":
+                Hint("source", "Default window. Choose current_drawing for unsaved edits and saved_drawing for the named DWG on disk.");
+                Hint("drawing_style", "Model tab with a drawing source only. Optional contrast shading for shape inspection.");
+                Hint("solid_view", "Isolated edges or section. Use current_drawing with inspection and supply a workplane or origin and normal.");
+                Hint("raster_pixels", "Trace linked true-color PNG inputs in a drawing-backed view.");
+                Hint("bounds", "Fully visible XY rectangle at WCS z in an orthographic Model window. Requires millimeters.");
+                break;
+            case "inspect_objects":
+                Hint("sections", "Omit for full detail. [] reads identity and owner. editing includes geometry and available tokens. An omitted section is unobserved.");
+                Hint("erase_assessment", "Check technical admission for the full selected Model erase set. Keep permissions and external review separate.");
+                Hint("dimension_coverage", "Check selected centers, diameters and explicit depth evidence against the given datums.");
+                Hint("prepare_for", "Optional hints from this read. Verify eligibility and select actual new values before writing.");
+                break;
             case "get_drawing_views":
+                Hint("dimension_crossings", "Select dimension handles on one sheet to check stored text bounds against text, lines and arcs.");
+                Hint("dimension_coverage", "Check projected hole sizes, positions and chains against explicit datums.");
+                Hint("drawing_review", "Review view health and dimension evidence across the sheet. Follow the page index.");
+                Hint("section_material_check", "Compare a straight or stepped cut with projected and selected paper hatch loops.");
                 Hint("source_body_handle", "Trace one Model solid to views and dimension anchors on the selected paper layout.");
                 Hint("sheet_placement", "Paper XY. Select the root and include_aligned_group to preview related views. Read label conflicts before applying suggested_operations.");
                 Hint("geometry_source_marker", "Use a current view geometry marker and the same drawing revision.");
@@ -293,22 +400,25 @@ internal static class SchemaCompactor
                 break;
             case "inspect_solid_topology":
                 Hint("face_query", "Choose model IDs for part features or brep IDs for direct solids. Query planar or cylindrical faces; cylinder_role uses a physical section.");
-                Hint("edge_query", "Select edges on a current face in the same identity space. Follow the page index. Reacquire IDs after a rebuild.");
-                Hint("bore_query", "Trace the connected stages and openings of the selected bore. Use the current B-rep face ID and snapshot token.");
+                Hint("edge_query", "Edges of a current face. Reacquire IDs after a rebuild.");
+                Hint("bore_query", "Bore profile from a cylindrical B-rep face ID and snapshot.");
+                Hint("recognition_query", "Inspect candidate geometry. Check scope and page evidence.");
+                Hint("bore_group_query", "Compare profiles. Use material_check for webs and floors.");
                 break;
             case "inspect_model_history":
-                Hint("include_downstream_history", "Include direct and indirect consumers inside the part for the selected native history ID.");
-                Hint("history_focus", "One part. Request its issues or a current feature ID and its dependencies, consumers and controls.");
+                Hint("include_change_review", "Review risks at the selected history_focus.");
+                Hint("include_downstream_history", "Include direct and indirect part consumers.");
+                Hint("history_focus", "One part. Use issues or a current feature ID.");
                 Hint("sketch_geometry_ids", "Read selected PlanarSketch elements in WCS.");
-                Hint("profile_ids", "Read selected native SketchProfile definitions in their owning document.");
-                Hint("sketch_ids", "Read selected sketch identities and their lifecycle information.");
+                Hint("profile_ids", "Native profile definitions.");
+                Hint("sketch_ids", "Sketch identities and lifecycle.");
                 Hint("profile_region_ids", "Read editable circular regions of a consumed profile on one part.");
                 Hint("profile_element_ids", "Read selected profile elements and their current edit metadata.");
                 Hint("extrusion_extent_ids", "Read native terminations, drivers, body bounds and extent tokens.");
                 Hint("feature_deletion_ids", "Assess the selected features, their dependents and deletion tokens.");
                 Hint("sketch_constraint_parameter_ids", "Inspect exact internal dimensional constraint controls.");
-                Hint("datum_plane_ids", "Read selected native work planes in the parts' owning document.");
-                Hint("datum_plane_revision_ids", "Read current fixed datum dependencies and revision tokens.");
+                Hint("datum_plane_ids", "Native datum planes.");
+                Hint("datum_plane_revision_ids", "Fixed datum links and tokens.");
                 break;
             case "set_model_parameter":
                 Hint("expected_expression", "Exact current stored expression from get_model_variables.");

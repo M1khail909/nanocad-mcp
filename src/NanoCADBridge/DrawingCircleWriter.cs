@@ -22,7 +22,12 @@ internal static class DrawingCircleWriter
     private static bool Near(double a, double b) => double.IsFinite(a) && double.IsFinite(b) && Math.Abs(a - b) <= Math.Max(1e-7, Math.Abs(b) * 1e-9);
     private sealed record Source(Db.ObjectId Id, McObjectId Native, McDocument Sheet, Point3 Center, double Radius, string Layer);
     private sealed record Consumer(Mc3dSolid Body, Db.ObjectId Id, PlanarSketch Sketch, ProjectionSketchEnt Projection, ExtrudeFeature Feature,
-        McObjectId ProfileId, McObjectId LastItem, McObjectId[] Contents, double Distance, FeatureExtentDirection Direction, PartFeatureOperation Operation);
+        McObjectId ProfileId, McObjectId LastItem, McObjectId[] Contents, double Distance, FeatureExtentDirection Direction, PartFeatureOperation Operation)
+    {
+        internal ModelBooleanConsumers.Link? BooleanPath { get; init; }
+        internal ModelBooleanConsumers.Snapshot[] BooleanHistory { get; init; } = [];
+        internal McObjectId RepresentationBody => BooleanHistory.Length == 0 ? Body.ID : BooleanHistory[^1].Result;
+    }
     private static Db.ObjectId Model(Db.Database db, Db.Transaction tx) => ((Db.BlockTable)tx.GetObject(db.BlockTableId, Db.OpenMode.ForRead))[Db.BlockTableRecord.ModelSpace];
     private static void Layer(Db.Entity entity, Db.Transaction tx)
     {
@@ -179,9 +184,17 @@ internal static class DrawingCircleWriter
             if (tx.GetObject(id, Db.OpenMode.ForRead) is not Db.Solid3d) continue;
             var body = McObjectId.FromHandle(id.Handle.Value, McDocument.ActiveDocument.ID).GetObjectOfType<Mc3dSolid>(); if (body == null) continue;
             var contents = ModelInventoryBudget.History(body, cancel);
-            if (!contents.Contains(source.Native)) continue;
-
-            result.Add(BindConsumer(source, body, id, contents.ToArray(), state, tx, cancel));
+            if (!body.HostBooleanFeatureID.IsNull) continue;
+            if (contents.Contains(source.Native))
+                result.Add(BindConsumer(source, body, id, contents.ToArray(), state, tx, cancel));
+            foreach (var operand in ModelBooleanConsumers.Find(body, contents, source.Native, cancel))
+            {
+                var history = ModelBooleanConsumers.Observe(operand.Path, cancel);
+                Need(history[^1].Result == body.ID && ModelHistoryEditGuard.CurrentRepresentation(body, state, tx, cancel) == id,
+                    "OBJECT_IDENTITY_MISMATCH", "The Boolean result has no verified current representation.");
+                result.Add(BindConsumer(source, operand.Body, id, operand.Contents, state, tx, cancel) with
+                { BooleanPath = operand.Path, BooleanHistory = history });
+            }
         }
         return result;
     }
@@ -200,7 +213,7 @@ internal static class DrawingCircleWriter
         {
             cancel?.Invoke();
             var matches = ids.Where(id => tx.GetObject(id, Db.OpenMode.ForRead) is Db.Solid3d &&
-                McObjectId.FromHandle(id.Handle.Value, McDocument.ActiveDocument.ID) == body.Body.ID).ToArray();
+                McObjectId.FromHandle(id.Handle.Value, McDocument.ActiveDocument.ID) == body.RepresentationBody).ToArray();
             Need(matches.Length == 1 && (matches[0] == body.Id || !ids.Contains(body.Id)), "OBJECT_IDENTITY_MISMATCH", "Consuming model has no unique current representation.");
             var current = body.Body.ID.GetObjectOfType<Mc3dSolid>();
             Need(current != null, "OBJECT_IDENTITY_MISMATCH", "Consuming native body is unavailable after rebuild.");
@@ -212,6 +225,12 @@ internal static class DrawingCircleWriter
                 observed.Feature.ID == body.Feature.ID && observed.ProfileId == body.ProfileId &&
                 Near(observed.Distance, body.Distance) && observed.Direction == body.Direction && observed.Operation == body.Operation,
                 "MODEL_STATE_UNAVAILABLE", "Radius edit changed a consumer's projection, feature, operation or distance.");
+            if (body.BooleanPath != null)
+            {
+                var history = ModelBooleanConsumers.Observe(body.BooleanPath, cancel ?? (() => { }));
+                ModelBooleanConsumers.Verify(body.BooleanHistory, history);
+                observed = observed with { BooleanPath = body.BooleanPath, BooleanHistory = history };
+            }
             verified.Add(observed);
         }
         return verified;
@@ -277,9 +296,9 @@ internal static class DrawingCircleWriter
             McObjectManager.UpdateAll();
             if (edit.Action == "set_drawing_radius")
             {
-                foreach (var consumer in consumers)
+                foreach (var representation in consumers.Select(c => c.RepresentationBody).Distinct())
                 {
-                    job.CheckCancellation(); var current = consumer.Body.ID.GetObjectOfType<Mc3dSolid>();
+                    job.CheckCancellation(); var current = representation.GetObjectOfType<Mc3dSolid>();
                     Need(current != null && current.RebuildPart(), "MODEL_UPDATE_FAILED", "Dependent body rebuild rejected.");
                 }
                 McObjectManager.UpdateAll();
@@ -300,7 +319,7 @@ internal static class DrawingCircleWriter
                 observed = SketchMobility.Plan([curve], [actual], cancel: job.CheckCancellation);
             }
             job.BeginCommit();
-            EntityRef Ref(Db.ObjectId id) => new(args.BridgeId, args.DocumentId, id.Handle.ToString()); var sourceRef = Ref(source.Id); var rebuilt = consumers.Select(v => Ref(v.Id)).ToArray();
+            EntityRef Ref(Db.ObjectId id) => new(args.BridgeId, args.DocumentId, id.Handle.ToString()); var sourceRef = Ref(source.Id); var rebuilt = consumers.Select(v => Ref(v.Id)).Distinct().ToArray();
             var change = new DrawingCircleChange(edit.Action, sourceRef, constraint.IsNull ? null : constraint.ToString(), variable.IsNull ? null : variable.ToString(), radius, created == null ? null : Ref(created.Id), created?.Sketch.ID.ToString(), created?.Projection.ID.ToString(), created?.Feature.ID.ToString(), edit.Action == "set_drawing_radius" ? rebuilt : Array.Empty<EntityRef>(), plan, observed);
             var warnings = initialInventoryUnavailable ? new[] { WriteRecovery.Warning, "CONSTRAINT_INVENTORY_INITIALIZED: Prior native inventory was unavailable. The created driver and sole resulting source association were verified; no prior-empty-network claim is made." } : new[] { WriteRecovery.Warning };
             var result = Result.Ok(job.OriginalRequestId, new ModifiedEntities(args.OperationId, "committed", false, edit.Action == "extrude_drawing_circle" ? Array.Empty<EntityRef>() : new[] { sourceRef }.Concat(rebuilt).ToArray(), Array.Empty<EntityRef>(), created == null ? Array.Empty<EntityRef>() : new[] { Ref(created.Id) }, Array.Empty<CopyMapping>(), "not_guaranteed", drawing_circle_changes: new[] { change }), context, warnings);

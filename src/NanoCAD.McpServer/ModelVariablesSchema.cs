@@ -5,6 +5,7 @@ namespace NanoCAD.McpServer;
 
 internal static class ModelVariablesSchema
 {
+    internal static JsonObject DriverReview() => ModelReviewSchema.Driver();
     public static JsonElement FeatureInput()
     {
         var input = JsonNode.Parse(Input().GetRawText())!.AsObject();
@@ -12,6 +13,8 @@ internal static class ModelVariablesSchema
         input["properties"]!["feature_id"]!["description"] = "Limit the variable network to variables owned by this current feature and their native upstream formula inputs. Returned expressions retain their units and current direct consumers.";
         input["properties"]!["variable_id"] = ModelDatumPlaneSchema353.Id();
         input["properties"]!["variable_id"]!["description"] = "Trace a driver through native dependent variables and the selected part's history. Read parameter_impact.fixed_hole_supports for stored Fixed-hole target faces, verified same-part creators, evaluated positions and coverage. An unknown or absent path leaves physical motion unresolved.";
+        input["properties"]!["variable_id"]!["description"] = input["properties"]!["variable_id"]!["description"]!.GetValue<string>() +
+            " parameter_impact.driver_review separates the driver's reported variables and objects from indirect consumers, counts observed uses, identifies constraint dependencies and flags unavailable inventories.";
         input["not"] = new JsonObject { ["required"] = new JsonArray("feature_id", "variable_id") };
         return JsonSerializer.SerializeToElement(input);
     }

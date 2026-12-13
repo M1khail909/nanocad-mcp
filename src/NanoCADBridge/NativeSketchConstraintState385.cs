@@ -19,6 +19,7 @@ internal static class NativeSketchConstraintState385
         NativeBodyTransparency445.Witness? BodyTransparency = null)
     {
         internal SketchMobilityReport? MobilityPlan { get; init; }
+        internal RetainedHistoryChecks.ResidentSketch? ModelSpaceSketch { get; init; }
         internal ModelSketchProjectedDatum.Datum[] ProjectedDatums { get; init; } = [];
     }
     internal sealed record Control(Snapshot State, McObjectId Constraint, McObjectId Variable, string Kind, double Value, string Expression, McObjectId Member, JsonElement VariableState,
@@ -69,8 +70,23 @@ internal static class NativeSketchConstraintState385
         var affected = ModelDependencyGraph410.OwnedClosure(body, graphRoots, cancel, part.Views);
         var protectedDesign = Protected(part, sketch, inputs, [], null, cancel, affected: affected);
         var storage = ModelSketchConstraintMetadata379.Bind(part.Contents.Concat(inputs.Members.Select(m => m.ObjectId)).Concat(inputs.Helpers).Concat(peers).Append(body.ID).Append(sketch.Sketch.ID), raw, owner, drawing, state, tx, cancel);
-        var token = Wire.Element(new { part.Preserved, part.Properties, part.BodyMetadata, part.Features, part.Previous, sketch = sketch.Stored, inputs = inputs.Stored, relations, storage, graph_roots = graphRoots.Select(Key), affected = affected.OrderBy(id => id, StringComparer.OrdinalIgnoreCase) }); new ModelInventoryBudget(cancel).Add(token);
-        return new(part, sketch, inputs, relations, protectedDesign, storage, Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(token, Wire.Json))), graphRoots, affected, bodyTransparency);
+        // HostSolidID and part composition prove the native construction.
+        // Some acquired sketches are separate Model Space entities, not
+        // children of the body's DWG extension dictionary.
+        var target = sketch.Sketch;
+        RetainedHistoryChecks.ResidentSketch? resident = null;
+        if (args.Operations.FirstOrDefault() is SketchConstraintsEdit && target.HostSolidID == body.ID &&
+            part.Contents.Contains(target.ID) && target.DbEntity.Document?.ID == owner.ID &&
+            target.DbEntity.Entity?.ID == target.ID && target.ID.Handle != 0 &&
+            state.Document.Database.TryGetObjectId(new Db.Handle(target.ID.Handle), out var physical) &&
+            physical != raw && part.Inventory.Contains(physical) &&
+            (McObjectId.FromHandle(physical.Handle.Value, drawing.ID) == target.ID || McObjectId.FromHandle(physical.Handle.Value, owner.ID) == target.ID) &&
+            tx.GetObject(physical, Db.OpenMode.ForRead) is Db.Entity actual && actual.ObjectId == physical &&
+            actual.Database?.UnmanagedObject == state.Document.Database.UnmanagedObject && actual.OwnerId == entity.OwnerId &&
+            actual.GetType().FullName is string type)
+            resident = new(Key(target.ID), Key(body.ID), Key(drawing.ID), Key(owner.ID), physical.Handle.ToString(), actual.OwnerId.Handle.ToString(), type);
+        var token = Wire.Element(new { part.Preserved, part.Properties, part.BodyMetadata, part.Features, part.Previous, sketch = sketch.Stored, inputs = inputs.Stored, relations, storage, resident, graph_roots = graphRoots.Select(Key), affected = affected.OrderBy(id => id, StringComparer.OrdinalIgnoreCase) }); new ModelInventoryBudget(cancel).Add(token);
+        return new(part, sketch, inputs, relations, protectedDesign, storage, Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(token, Wire.Json))), graphRoots, affected, bodyTransparency) { ModelSpaceSketch = resident };
     }
     static void Shape(JsonNode? value, Action cancel)
     { if (value != null) NativeSketchGeometry385.Motion(value, cancel); }
@@ -168,6 +184,32 @@ internal static class NativeSketchConstraintState385
         Need(row.GetProperty("downstream_objects").EnumerateArray().All(v => allowed.Contains(v.GetString()!)) && (row.GetProperty("host_object_id").ValueKind == JsonValueKind.Null || allowed.Contains(row.GetProperty("host_object_id").GetString()!)), "DEPENDENCY_OWNERSHIP_MISMATCH", "The selected control has an object/owner outside the current retained part/sketch.");
         double? rawValue = double.IsFinite(parameterValue) ? parameterValue : null;
         return new(state, id, variable, kind, variableValue, expression!, references[0]!.ObjectId, row, parameterVariable, parameterVariable == variable ? rawValue : null, rawValue, value, info.VarExpression);
+    }
+    internal static Snapshot EditorBaseline(Snapshot state, Action cancel)
+    {
+        var relations = JsonNode.Parse(state.Relations.GetRawText())!.AsObject();
+        bool changed = false;
+        foreach (var item in relations["constraints"]!.AsArray())
+        {
+            cancel();
+            if (item is not JsonObject row || row["type"]?.GetValue<string>() != "DimRadial" ||
+                row["first"]?["object_id"]?.GetValue<string>() is not string member ||
+                row["value"] is not JsonValue stored || !stored.TryGetValue<double>(out var value)) continue;
+            var circles = state.Inputs.Members.Where(m => m.Id == m.ObjectId && Key(m.Id) == member && m.Owned &&
+                !m.ReferenceOnly && m.Segment == null && m.Curve.Kind == "circle").ToArray();
+            if (circles.Length != 1 || ModelParameterSnapshot.Near(value, circles[0].Curve.Radius)) continue;
+            // ControlOf requires the unique live relation, its reverse operand
+            // binding and an exact literal in this permanent MCS inventory.
+            var control = ControlOf(state, row["id"]!.GetValue<string>(), cancel);
+            Need(control.Kind == "radius" && control.Member == circles[0].Id && control.RelationValue == value &&
+                RetainedHistoryChecks.RefreshRadius(row, control.VariableState, Key(state.Sketch.Sketch.ID), member,
+                    circles[0].Curve.Radius, control.ParameterValue, ModelParameterSnapshot.Near),
+                "CONSTRAINT_PARAMETER_UNAVAILABLE", "A radial descriptor differs from its geometry without an exact numeric owner and evaluated control.");
+            changed = true;
+        }
+        // Keep the original snapshot token for the fresh pre-write check.
+        // Only the comparison baseline reflects the proved current literal.
+        return changed ? state with { Relations = Wire.Element(relations) } : state;
     }
     internal static void FixedAnchors(Snapshot before, Snapshot after, Action cancel)
     {

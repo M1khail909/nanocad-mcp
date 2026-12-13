@@ -10,6 +10,20 @@ internal static class DrawingViewsSchema
         var schema = JsonNode.Parse(ModelVariablesSchema.Input().GetRawText())!.AsObject();
         var properties = schema["properties"]!.AsObject(); var handle = properties["handle"]!.DeepClone();
         properties.Remove("handle"); properties["layout_handle"] = handle;
+        properties["drawing_review"] = DrawingReviewSchema.Input();
+        properties["dimension_crossings"] = DimensionCrossingSchema.Input(handle.DeepClone());
+        properties["section_material_check"] = new JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["required"] = new JsonArray("view_handle"),
+            ["properties"] = new JsonObject
+            {
+                ["view_handle"] = handle.DeepClone(),
+                ["paper_hatch_handles"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["uniqueItems"] = true, ["items"] = handle.DeepClone() }
+            },
+            ["description"] = "Compare cut material to hatch coverage on one ordinary straight or stepped root section of one Model solid with straight-edged cut loops. Optionally include specific independent paper hatches. Report gaps, hatch in voids and possible seams by leg. Use separately from geometry, placement and dimension reads."
+        };
         properties["source_body_handle"] = handle.DeepClone();
         properties["source_body_handle"]!["description"] = "Find views with this direct Model solid as a source on one paper layout, and dimensions with verified stored anchors on those views. The result distinguishes uncertain source counts and unreadable dimensions.";
         JsonNode NumericArray(int length) => new JsonObject
@@ -48,6 +62,7 @@ internal static class DrawingViewsSchema
              {"if":{"required":["label_handle"]},"then":{"propertyNames":{"enum":["view_handle","label_handle","label_position","clearance"]}}}]
             """);
         properties["geometry_view_handle"] = handle.DeepClone();
+        properties["dimension_coverage"] = DimensionCoverageSchema.Input(true);
         properties["source_identity_view_handle"] = handle.DeepClone();
         properties["source_identity_view_handle"]!["description"] = "Optional exact current view in this layout. Read native simple sources and complete complex insertion chains separately, plus sliced-body IDs and stored native source-generation settings for a Section view, without regeneration or traversal. Stored settings and actual projection participation are separate observations. Default omits this inventory.";
         properties["geometry_start_index"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = int.MaxValue, ["default"] = 0 };
@@ -76,11 +91,22 @@ internal static class DrawingViewsSchema
         schema["allOf"] = JsonNode.Parse("""[{"if":{"required":["geometry_source_marker"]},"then":{"not":{"anyOf":[{"required":["geometry_start_index"]},{"required":["geometry_page_size"]},{"required":["include_geometry_sources"]}]}}}]""");
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["sheet_placement"]},"then":{"not":{"anyOf":[{"required":["geometry_view_handle"]},{"required":["source_identity_view_handle"]}]}}}"""));
         schema["dependentRequired"]!["marker_dimensions"] = new JsonArray("geometry_view_handle", "geometry_source_marker");
+        schema["dependentRequired"]!["dimension_coverage"] = new JsonArray("geometry_view_handle");
+        schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["dimension_coverage"]},"then":{"propertyNames":{"enum":["bridge_instance_id","document_id","expected_revision","layout_handle","geometry_view_handle","dimension_coverage"]}}}"""));
         schema["dependentRequired"]!["hatch_contour_index"] = new JsonArray("geometry_view_handle", "geometry_start_index");
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["hatch_contour_index"]},"then":{"properties":{"geometry_page_size":{"const":1}}}}"""));
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["marker_dimensions"]},"then":{"not":{"required":["source_identity_view_handle"]}}}"""));
         schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["source_body_handle"]},"then":{"not":{"anyOf":[{"required":["geometry_view_handle"]},{"required":["sheet_placement"]},{"required":["source_identity_view_handle"]}]}}}"""));
         schema["required"] = new JsonArray("bridge_instance_id", "document_id", "expected_revision", "layout_handle");
+        schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["drawing_review"]},"then":{"propertyNames":{"enum":["bridge_instance_id","document_id","expected_revision","layout_handle","drawing_review"]}}}"""));
+        schema["allOf"]!.AsArray().Add(JsonNode.Parse("""{"if":{"required":["dimension_crossings"]},"then":{"propertyNames":{"enum":["bridge_instance_id","document_id","expected_revision","layout_handle","dimension_crossings"]}}}"""));
+        var exclusive = properties.Select(pair => pair.Key).Where(k => k is not ("section_material_check" or "bridge_instance_id" or "document_id" or "expected_revision" or "layout_handle"))
+            .Select(k => (JsonNode?)new JsonObject { ["required"] = new JsonArray(k) }).ToArray();
+        schema["allOf"]!.AsArray().Add(new JsonObject
+        {
+            ["if"] = new JsonObject { ["required"] = new JsonArray("section_material_check") },
+            ["then"] = new JsonObject { ["not"] = new JsonObject { ["anyOf"] = new JsonArray(exclusive) } }
+        });
         return JsonSerializer.SerializeToElement(schema);
     }
 }

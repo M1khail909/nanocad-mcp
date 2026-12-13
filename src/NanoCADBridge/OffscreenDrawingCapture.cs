@@ -34,6 +34,8 @@ internal static class OffscreenDrawingCapture
             throw new DomainException("SAVED_DRAWING_UNAVAILABLE", "This drawing has no saved DWG. Use current_drawing to observe it.");
 
         var db = document.Database;
+        if (args.InspectionStyle && !db.TileMode)
+            throw new DomainException("INVALID_ARGUMENT", "Inspection style requires the Model tab. Omit drawing_style for sheets.");
         int Dirty() => Convert.ToInt32(Application.GetSystemVariable("DBMOD"));
         string? Layout() => Application.GetSystemVariable("CTAB")?.ToString();
         string SourceStamp() => JsonSerializer.Serialize(new
@@ -64,18 +66,22 @@ internal static class OffscreenDrawingCapture
                 LocalSecurity.SecureDirectory(Path.Combine(Discovery.Root, "drawing-inputs")), cancellation) : null;
             using var events = new DrawingCaptureEvents(db);
             var stamp = SourceStamp();
-            if (!fromFile)
+            if (!fromFile && args.SolidView == null)
             {
-                var protectedDimension = DrawingClonePreflight.Find(db, cancellation);
+                var refusal = DrawingClonePreflight.Find(state, cancellation);
                 if (document != Application.DocumentManager.MdiActiveDocument || revision != state.Revision ||
                     events.HeaderConflict != null || stamp != SourceStamp() ||
                     view.camera_token != CameraViewReader.Read(instance, state).view?.camera_token)
                     throw new DomainException("CAPTURE_CONTEXT_CHANGED", "The active drawing changed during the pre-clone check.", true,
                         new { clone_started = false, revision_before = revision, revision_after = state.Revision, events.FirstSourceChange, events.FirstSourceHandle });
-                if (protectedDimension != null) throw protectedDimension.Refusal();
+                if (refusal != null) throw refusal;
             }
             var started = Ticks();
-            var png = DrawingLayoutRenderer.Read(document, saved, args.MaxEdge, view.render_mode, camera.render_camera, events, args.ExternalPng, cancellation, out var references);
+            DrawingReferenceStatus? references = null;
+            object? projection = null;
+            var png = args.SolidView is { } plan
+                ? SolidViewRenderer.Read(db, SolidInspectionView.Parse(plan), args.MaxEdge, cancellation.ThrowIfCancellationRequested, out projection)
+                : DrawingLayoutRenderer.Read(document, saved, args.MaxEdge, view.render_mode, camera.render_camera, events, args.ExternalPng, args.InspectionStyle, cancellation, out references);
             var finished = Ticks();
             if (png.Length > 600 * 1024)
                 throw new DomainException("CAPTURE_IMAGE_LIMIT", "The native bitmap exceeds the inline PNG budget. Request a smaller max_edge.");
@@ -86,7 +92,7 @@ internal static class OffscreenDrawingCapture
             bool sameStamp = sameDocument && stamp == SourceStamp();
             var observedRevision = state.Revision;
             bool unchanged = sameDocument && sameStamp && revision == observedRevision && finalView?.camera_token == view.camera_token;
-            if (!events.Finish(unchanged))
+            if (!events.Finish(unchanged, args.SolidView != null))
             {
                 bool sameCamera = finalView != null &&
                     JsonSerializer.Serialize(finalView with { camera_token = "" }) == JsonSerializer.Serialize(view with { camera_token = "" });
@@ -107,7 +113,10 @@ internal static class OffscreenDrawingCapture
             var observation = new
             {
                 source_kind = args.SelectedSource,
-                renderer = "native_layout_bitmap",
+                renderer = projection == null ? "native_layout_bitmap" : SolidInspectionView.Renderer,
+                solid_view = args.SolidView,
+                projection,
+                drawing_style = args.InspectionStyle ? VisualCaptureBridgeArguments.Inspection : null,
                 raster_pixel_source = args.ExternalPng ? "external_png" : null,
                 document_id = state.Id,
                 drawing_path = document.IsNamedDrawing ? document.Name : null,
@@ -116,11 +125,11 @@ internal static class OffscreenDrawingCapture
                 space = HandleOf(db.CurrentSpaceId),
                 camera = view,
                 render_camera = camera.render_camera,
-                camera_source = camera.render_camera == null ? "editor_view" : "native_model_view",
+                camera_source = projection != null ? "solid_view" : camera.render_camera == null ? "editor_view" : "native_model_view",
                 dirty_flags = Dirty(),
                 rendered_bytes_sha256 = saved?.Sha256,
                 rendered_bytes_length = saved?.Length,
-                palette = "native_dark_palette",
+                palette = projection != null ? "inspection_solid_boundaries" : args.InspectionStyle ? "native_dark_palette_inspection_aci7" : "native_dark_palette",
                 referenced_definitions = references
             };
             int width = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4));

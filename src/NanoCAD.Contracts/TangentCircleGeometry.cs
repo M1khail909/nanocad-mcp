@@ -102,15 +102,21 @@ public static class TangentCircleGeometry
         double q = point.Z + signedRadius;
         double aa = direction.X * direction.X + direction.Y * direction.Y - direction.Z * direction.Z;
         double bb = 2 * (point.X * direction.X + point.Y * direction.Y - q * direction.Z);
-        double cc = point.X * point.X + point.Y * point.Y - q * q;
+        double distanceSquared = point.X * point.X + point.Y * point.Y;
+        double cc = distanceSquared - q * q;
         if (Math.Abs(aa) <= 1e-14)
         {
             if (Math.Abs(bb) > 1e-14) yield return point + direction * (-cc / bb);
             yield break;
         }
         double discriminant = bb * bb - 4 * aa * cc;
-        if (discriminant < -1e-14 * (bb * bb + Math.Abs(4 * aa * cc))) yield break;
-        double root = Math.Sqrt(Math.Max(0, discriminant));
+        // Bound cancellation using the terms before the subtraction in cc.
+        // At tangency both bb and cc can vanish. Either sign of round-off
+        // should then give one repeated root, never two competing contacts.
+        const double roundoff = 32 * 2.2204460492503131e-16;
+        double error = roundoff * (bb * bb + 4 * Math.Abs(aa) * (distanceSquared + q * q));
+        if (discriminant < -error) yield break;
+        double root = discriminant <= error ? 0 : Math.Sqrt(discriminant);
         if (root == 0)
         {
             yield return point + direction * (-bb / (2 * aa));

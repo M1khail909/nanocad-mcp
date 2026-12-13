@@ -125,6 +125,17 @@ internal static class CadSelectedContours
                 }
                 catch (Teigha.Runtime.Exception) { issues[i].Add("native_loop_unverified"); }
             }
+            // Use the current per-segment native bounds only to exclude remote
+            // witnesses. Interior and near-edge cases still need face topology.
+            var groupBounds = new Extents3d?[groups.Length];
+            foreach (var piece in pieces)
+            {
+                check();
+                int index = byHandle[piece.Handle];
+                var bounds = groupBounds[index] ?? piece.Bounds;
+                bounds.AddExtents(piece.Bounds);
+                groupBounds[index] = bounds;
+            }
             var rows = new List<object>(); int holes = 0; bool complete = true;
             var roles = new string[groups.Length];
             for (int i = 0; i < groups.Length; i++)
@@ -139,11 +150,11 @@ internal static class CadSelectedContours
                     {
                         check();
                         if (i == j || groups[j].status != "loop") continue;
+                        if (groupBounds[j] is { } bounds && PointContainment.OutsideNativeBounds(
+                            P(point), P(bounds.MinPoint), P(bounds.MaxPoint))) continue;
                         if (!regions.TryGetValue(j, out var other))
                         {
-                            var bounds = curves[groups[j].handles[0]].GeometricExtents;
-                            foreach (var h in groups[j].handles.Skip(1)) bounds.AddExtents(curves[h].GeometricExtents);
-                            if (!PointContainment.OutsideNativeBounds(P(point), P(bounds.MinPoint), P(bounds.MaxPoint))) available = false;
+                            available = false;
                             continue;
                         }
                         try

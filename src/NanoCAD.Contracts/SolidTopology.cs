@@ -11,9 +11,23 @@ public static class SolidTopologyValidation
         ModelFaceQuery? faceQuery = null;
         ModelEdgeQuery? edgeQuery = null;
         BoreQuery? boreQuery = null;
+        BoreGroupQuery? boreGroup = null;
+        SolidRecognitionQuery? recognition = null;
         bool includeNativeFaces = false, seenNativeFaces = false, includeNativeEdges = false, seenNativeEdges = false;
         foreach (var p in input.EnumerateObject())
         {
+            if (p.Name == "recognition_query")
+            {
+                if (recognition != null) throw new DomainException("INVALID_ARGUMENT", "Duplicate recognition_query.");
+                recognition = SolidRecognitionQuery.Parse(p.Value);
+                continue;
+            }
+            if (p.Name == "bore_group_query")
+            {
+                if (boreGroup != null) throw new DomainException("INVALID_ARGUMENT", "Duplicate bore_group_query.");
+                boreGroup = BoreGroupQuery.Parse(p.Value);
+                continue;
+            }
             if (p.Name == "bore_query")
             {
                 if (boreQuery != null) throw new DomainException("INVALID_ARGUMENT", "Duplicate bore_query.");
@@ -54,11 +68,66 @@ public static class SolidTopologyValidation
         var args = Validation.Parse("inspect_objects", Wire.Element(values));
         if (args.BridgeId == null || args.DocumentId == null || args.ExpectedRevision == null)
             throw new DomainException("INVALID_ARGUMENT", "Topology inspection requires explicit bridge/document/revision.");
-        if (boreQuery != null && (faceQuery != null || edgeQuery != null || includeNativeFaces || includeNativeEdges)
-            || (faceQuery != null || edgeQuery != null) && (includeNativeFaces || includeNativeEdges)
-            || faceQuery != null && edgeQuery != null)
+        int focused = (boreQuery != null ? 1 : 0) + (boreGroup != null ? 1 : 0)
+            + (faceQuery != null ? 1 : 0) + (edgeQuery != null ? 1 : 0) + (recognition != null ? 1 : 0);
+        if (focused > 1 || focused == 1 && (includeNativeFaces || includeNativeEdges))
             throw new DomainException("INVALID_ARGUMENT", "Choose one focused topology query or a full native inventory.");
-        return args with { IncludeNativeModelFaces = includeNativeFaces, IncludeNativeModelEdges = includeNativeEdges, FaceQuery = faceQuery, EdgeQuery = edgeQuery, BoreQuery = boreQuery };
+        return args with
+        {
+            IncludeNativeModelFaces = includeNativeFaces,
+            IncludeNativeModelEdges = includeNativeEdges,
+            FaceQuery = faceQuery,
+            EdgeQuery = edgeQuery,
+            BoreQuery = boreQuery,
+            BoreGroupQuery = boreGroup,
+            RecognitionQuery = recognition
+        };
+    }
+}
+
+public sealed record SolidRecognitionQuery(string Category = "all", string? FaceId = null, string? SnapshotToken = null,
+    int StartIndex = 0, int PageSize = 30, double? MinimumEdgeLength = null, double? MinimumFaceArea = null, double? MinimumWall = null)
+{
+    public static readonly IReadOnlyList<string> Categories = Array.AsReadOnly(new[] {
+        "all", "pockets", "slots", "ribs", "steps", "axes", "repetitions", "symmetry", "datums", "walls", "adjacency", "quality" });
+    public static SolidRecognitionQuery Parse(JsonElement value)
+    {
+        static DomainException Invalid(string field) => new("INVALID_ARGUMENT", "recognition_query requires a valid " + field + ".");
+        if (value.ValueKind != JsonValueKind.Object) throw Invalid("object");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string category = "all"; string? face = null, token = null;
+        int start = 0, size = 30; double? edge = null, area = null, wall = null;
+        foreach (var p in value.EnumerateObject())
+        {
+            if (!seen.Add(p.Name)) throw Invalid("unique " + p.Name);
+            var item = p.Value;
+            double Positive() => item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out double t) && double.IsFinite(t) && t > 0
+                ? t : throw Invalid("finite positive " + p.Name);
+            switch (p.Name)
+            {
+                case "category" when item.ValueKind == JsonValueKind.String && Categories.Contains(item.GetString()!): category = item.GetString()!; break;
+                case "face_id" when item.ValueKind == JsonValueKind.String:
+                    face = item.GetString()!;
+                    if (!long.TryParse(face, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                        out long id) || id <= 0 || face != id.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        throw Invalid("current canonical B-rep face_id");
+                    break;
+                case "snapshot_token" when item.ValueKind == JsonValueKind.String:
+                    token = item.GetString()!;
+                    if (token.Length != 64 || token.Any(c => c is not (>= '0' and <= '9' or >= 'A' and <= 'F'))) throw Invalid("snapshot_token");
+                    break;
+                case "start_index" when item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out start) && start >= 0: break;
+                case "page_size" when item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out size) && size > 0: break;
+                case "minimum_edge_length": edge = Positive(); break;
+                case "minimum_face_area": area = Positive(); break;
+                case "minimum_wall": wall = Positive(); break;
+                default: throw Invalid("field " + p.Name);
+            }
+        }
+        if ((face != null || start > 0) && token == null) throw Invalid("snapshot_token for face selection or subsequent pages");
+        if ((edge != null || area != null) && category is not ("all" or "quality") ||
+            wall != null && category is not ("all" or "walls")) throw Invalid("category applicable to each supplied threshold");
+        return new(category, face, token, start, size, edge, area, wall);
     }
 }
 

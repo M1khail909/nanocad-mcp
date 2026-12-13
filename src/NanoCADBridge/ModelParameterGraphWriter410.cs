@@ -24,6 +24,7 @@ internal static class ModelParameterGraphWriter410
         Dictionary<string, HashSet<string>> Affected, HashSet<Db.ObjectId> Inventory, HashSet<Db.ObjectId> OriginalBodies, Dictionary<string, string> Layers)
     {
         internal ModelParameterDimensionBinding.Snapshot[]? Dimensions { get; init; }
+        internal Dictionary<McObjectId, ModelParallelDatumGuard.Witness> Datums { get; init; } = [];
         internal string[] SketchWarnings { get; set; } = [];
         internal Dictionary<string, ModelThroughHole.Support> ThroughHoles { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal Dictionary<string, List<ModelFixedHoleMotion.Witness>> FixedHoleMotions { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -120,6 +121,7 @@ internal static class ModelParameterGraphWriter410
         var controls = new Dictionary<string, Bound>(StringComparer.OrdinalIgnoreCase);
         var sketches = new Dictionary<string, NativeSketchConstraintState385.Snapshot>(StringComparer.OrdinalIgnoreCase);
         var seeds = bodies.ToDictionary(b => b.Handle, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        var documentDatums = new HashSet<McObjectId>();
         foreach (var key in plan.AffectedIds.Concat(plan.ReferencedIds).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             cancel(); Need(ids.TryGetValue(key, out var id), "VARIABLES_UNAVAILABLE", "A required variable disappeared.");
@@ -161,6 +163,8 @@ internal static class ModelParameterGraphWriter410
             {
                 cancel(); var owner = bodies.Where(b => b.Before.GetProperty("nodes").EnumerateArray().Any(n => n.GetProperty("mc_id").GetString()!.Equals(consumer.ToString(), StringComparison.OrdinalIgnoreCase))).ToArray();
                 if (owner.Length == 1) { seeds[owner[0].Handle].Add(consumer.ToString()); continue; }
+                if (owner.Length == 0 && consumer.GetObjectOfType<WorkPlane>() is { } plane && !ModelParallelDatumState.SourceBody(plane).IsNull)
+                { documentDatums.Add(consumer); continue; }
                 Need(owner.Length == 0 && bodies.Any(b => ModelViewFollowers.OwnsDependent(b.Views, consumer)), "OUT_OF_SCOPE", "A native consumer is outside explicit scope_handles or has ambiguous ownership.");
             }
             if (controls.TryGetValue(key, out var bound)) Need(consumers!.Contains(bound.ID), "MODEL_STATE_UNAVAILABLE", "The native variable does not retain its actual control owner as a consumer.");
@@ -178,16 +182,27 @@ internal static class ModelParameterGraphWriter410
                 .RequireCompatibleReplacement();
         }
         var affected = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var selected = bodies.Where(b => seeds[b.Handle].Count != 0 || documentDatums.Count != 0).ToArray();
+        var datums = selected.Length == 0 ? new Dictionary<McObjectId, ModelParallelDatumGuard.Witness>() :
+            ModelParallelDatumGuard.Before(selected, cancel);
+        foreach (var id in documentDatums)
+        {
+            if (!datums.TryGetValue(id, out var datum))
+                throw new DomainException("OUT_OF_SCOPE", "A dependent plane is outside the selected same-part history.");
+            var members = datum.Body.Before.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("mc_id").GetString()!).ToHashSet();
+            seeds[datum.Body.Handle].UnionWith(datum.Sketches.Keys.Where(members.Contains));
+        }
         foreach (var body in bodies)
         {
             cancel(); var closure = ModelDependencyGraph410.Closure(body.Before, seeds[body.Handle], cancel);
             var roots = ModelInventoryBudget.History(body.Body, cancel).Where(id => seeds[body.Handle].Contains(id.ToString()) && id.GetObjectOfType<HistoryItem>() != null).ToArray();
-            closure.UnionWith(ModelDependencyGraph410.OwnedClosure(body.Body, roots, cancel, body.Views)); affected.Add(body.Handle, closure);
+            closure.UnionWith(ModelDependencyGraph410.OwnedClosure(body.Body, roots, cancel, body.Views, datums)); affected.Add(body.Handle, closure);
         }
         var layers = bodies.ToDictionary(b => b.Handle, b => ((Db.Entity)tx.GetObject(CadStructureWriter.Find(state.Document.Database, b.Handle), Db.OpenMode.ForRead)).Layer, StringComparer.OrdinalIgnoreCase);
         var originalBodies = bodies.Select(b => CadStructureWriter.Find(state.Document.Database, b.Handle)).ToHashSet();
         return new Binding(bodies, primary, plan, ids, controls, affected, Inventory(state, tx, cancel), originalBodies, layers)
         {
+            Datums = datums,
             Dimensions = ModelParameterDrawingDimensions.Before(args, state, tx,
                 bodies.Where(body => affected[body.Handle].Count != 0).Select(body => body.Body.ID.ToString()), cancel)
         };
@@ -237,6 +252,8 @@ internal static class ModelParameterGraphWriter410
             // identity slots. Original geometry, values and metadata remain
             // the baseline for the existing dependency/preservation checks.
             var expectedBody = NativeSketchSolveExpected445.Body(body, transitions, cancel);
+            foreach (var datum in b.Datums.Values.Where(value => value.Body == body))
+                expectedBody = ModelParallelDatumGuard.Verify(datum, expectedBody, after, b.Plan.ExpectedValues, cancel);
             if (b.FixedHoleMotions.TryGetValue(body.Handle, out var fixedMotions))
                 expectedBody = ModelFixedHoleMotion.Expected(body.Body, expectedBody, after, fixedMotions, cancel);
             if (b.ThroughHoles.TryGetValue(body.Handle, out var originalHole))

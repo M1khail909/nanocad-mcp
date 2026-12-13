@@ -45,6 +45,7 @@ internal static class TargetedReadSchema407
     internal static JsonObject InspectProperties() => new()
     {
         ["erase_assessment"] = EraseAssessmentSchema444.Input(),
+        ["dimension_coverage"] = DimensionCoverageSchema.Input(false),
         ["sections"] = new JsonObject
         {
             ["type"] = "array",
@@ -64,6 +65,11 @@ internal static class TargetedReadSchema407
         {
             if (properties["types"]?["items"]?["enum"] is JsonArray types)
                 foreach (var type in new[] { "Polyline2d", "Polyline3d", "Point", "Ray", "Xline" }) if (!types.Any(value => value?.GetValue<string>() == type)) types.Add(type);
+        }
+        else
+        {
+            node["if"] = new JsonObject { ["required"] = new JsonArray("dimension_coverage") };
+            node["then"] = JsonNode.Parse("""{"properties":{"erase_assessment":{"const":false}}}""");
         }
         return JsonSerializer.SerializeToElement(node);
     }

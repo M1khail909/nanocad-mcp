@@ -41,7 +41,7 @@ public sealed class ToolService
                 WriteRequestOptions? options = null;
                 if (Wire.WriteOperations.Contains(operation))
                 {
-                    options = await WriteRequestOptions.BindAsync(operation, input, Discovery.Choose, ReadDocuments, cancellationToken);
+                    options = await WriteRequestOptions.BindAsync(operation, input, Discovery.Choose, ReadDocuments, IsReserved, cancellationToken);
                     input = options.Arguments;
                 }
                 var bridgeId = Wire.ValidateBridge(operation, input);
@@ -92,6 +92,24 @@ public sealed class ToolService
         _client.CallAsync(descriptor, new(Wire.Version, Guid.NewGuid().ToString("D"), operation,
             RequestTimeoutMilliseconds, Wire.Element(arguments)), cancellation);
 
+    private async Task<bool> IsReserved(Descriptor descriptor, string operationId, CancellationToken cancellation)
+    {
+        // A single warning page avoids sending the historical payload or traversing its references.
+        var result = await ReadBridge(descriptor, "get_operation_result", new
+        {
+            descriptor.bridge_instance_id,
+            operation_id = operationId,
+            wait_ms = 0,
+            mode = "warnings",
+            page_size = 1
+        }, cancellation);
+        if (!result.success && result.error is { } error) throw new DomainException(error.code, error.message, error.retryable, error.details);
+        var lookup = WriteResponseBudget432.Lookup(result);
+        if (lookup == null || lookup.bridge_instance_id != descriptor.bridge_instance_id || lookup.operation_id != operationId)
+            throw new DomainException("PROTOCOL_MISMATCH", "The bridge did not return the requested operation identity.");
+        return lookup.found;
+    }
+
     private async Task<DocumentList> ReadDocuments(Descriptor descriptor, CancellationToken cancellation)
     {
         var result = await ReadBridge(descriptor, "get_documents", new { descriptor.bridge_instance_id }, cancellation);
@@ -123,7 +141,10 @@ public sealed class ToolService
             instances,
             unavailable_reason = instances.Length == 0
                 ? "No nanoCAD connection is available. Open nanoCAD and finish any startup dialogs, then check again. If it remains unavailable, check the installed integration; do not use screen automation or begin API experiments."
-                : null
+                : instances.Any(i => i.reachable) ? null
+                : instances.All(i => i.descriptor.protocol_version != Wire.Version)
+                    ? $"No compatible bridge. Server {ServerGuidance.Version} requires protocol {Wire.Version}. Check the running bridge version in instances and use the server and bridge from the same installation. Drawing operations are unavailable."
+                    : "No listed bridge answered successfully. Check each instance error before requesting drawing operations."
         });
     }
 

@@ -19,7 +19,13 @@
   </ItemGroup>
   <PropertyGroup>
     <NativeParameters412Output>$(MSBuildProjectDirectory)\..\..\artifacts\native-parameters412\$(Configuration)\NanoCAD.NativeParameters412.dll</NativeParameters412Output>
+    <NativeSdkLib>$(MSBuildProjectDirectory)\..\..\NCadSDK_260_EN_7355.4942.259\lib-x64</NativeSdkLib>
   </PropertyGroup>
+  <!-- The SDK headers add these linker inputs via DEFAULTLIB directives. -->
+  <ItemGroup>
+    <NativeParameters412BuildInput Include="$(NativeSdkLib)\McGeL.lib;$(NativeSdkLib)\MT.lib" />
+    <NativeModelHistory421BuildInput Include="$(NativeSdkLib)\McGeL.lib" />
+  </ItemGroup>
   <ItemGroup>
     <NativeParameters412BuildInput Include="$(MSBuildProjectDirectory)\..\NanoCAD.NativeParameters\NativeParameters.cpp;$(MSBuildProjectDirectory)\..\NanoCAD.NativeParameters\generate-sdk-slice412.ps1;$(MSBuildProjectDirectory)\..\NanoCAD.NativeParameters\sdk-compat\**\*.h;$(MSBuildProjectDirectory)\..\..\scripts\build-native-parameters412.ps1;$(MSBuildProjectDirectory)\..\..\NCadSDK_260_EN_7355.4942.259\include\MAPI\**\*.h;$(MSBuildProjectDirectory)\..\..\NCadSDK_260_EN_7355.4942.259\lib-x64\mctyp.lib" />
   </ItemGroup>

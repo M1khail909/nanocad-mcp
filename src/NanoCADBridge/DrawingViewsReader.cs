@@ -10,7 +10,7 @@ using G = Multicad.Geometry;
 
 namespace NanoCADBridge;
 
-internal static class DrawingViewsReader
+internal static partial class DrawingViewsReader
 {
     private sealed record LocalSource(McObjectId Id, EntityRef Ref);
     internal sealed record ProjectedLine(McObjectId ViewId, int Marker,
@@ -798,7 +798,11 @@ internal static class DrawingViewsReader
         object Plane(Multicad.Geometry.Plane3d plane) => new { origin = Point(plane.Origin), axis_u = Vector(plane.DirU), axis_v = Vector(plane.DirV), normal = Vector(plane.Normal) };
         var items = new List<object>();
         var found = new List<(Entity Entity, Multicad.McObjectId Id, Multicad.Mc3D.DrawingView View)>();
-        var layoutDimensions = args.MarkerDimensions == null && args.DrawingViewSourceBody == null ? null : new List<ObjectId>();
+        var layoutDimensions = args.MarkerDimensions == null && args.DrawingViewSourceBody == null &&
+            args.DimensionCoverage == null && args.DrawingReview == null ? null : new List<ObjectId>();
+        var reviewViews = args.DrawingReview == null ? null : new List<DrawingReviewView>();
+        if (reviewViews != null && layout.ModelType)
+            throw new DomainException("OUT_OF_SCOPE", "Drawing review requires one paper layout.");
         var layoutHandles = new Dictionary<Multicad.McObjectId, List<string>>();
         LocalSource? selectedSource = null;
         foreach (ObjectId nativeId in block)
@@ -848,6 +852,11 @@ internal static class DrawingViewsReader
                 sectionData = metadata;
                 (sectionCut, sectionCutReason) = CadSectionCutState351.Describe(section, state, tx, instance, Budget);
             }
+            reviewViews?.Add(new(Validation.NormalizeHandle(entity.Handle.ToString()), CadDrawingReview.Visible(entity, tx),
+                view.Status.ToString(), view.IsSuppressed, view.EnableAutoUpdate, sources?.Length,
+                !view.SectionID.IsNull || view.IsBasedOnSection || view.IsSlice, view.ShowHatches,
+                view.SectionID.IsNull ? null : sectionCut != null, view.AttachedLocalCuts?.Any() == true,
+                attached.Length > 0, view.ShowHiddenLines));
             items.Add(new
             {
                 @ref = new EntityRef(instance, state.Id, entity.Handle.ToString()),
@@ -893,7 +902,7 @@ internal static class DrawingViewsReader
         }
         object? selectedGeometry = null;
         object? selectedMarker = null;
-        if (args.GeometryViewHandle != null)
+        if (args.GeometryViewHandle != null && args.DimensionCoverage == null)
         {
             var selected = found.SingleOrDefault(x => Validation.NormalizeHandle(x.Entity.Handle.ToString()) == args.GeometryViewHandle);
             if (selected.View == null) throw new DomainException("OUT_OF_SCOPE", "geometry_view_handle is not a native drawing view in the requested layout.");
@@ -929,6 +938,38 @@ internal static class DrawingViewsReader
             complete = true,
             items
         };
+        if (args.DrawingReview is { } drawingReview)
+        {
+            var output = JsonSerializer.SerializeToNode(result, Wire.Json)!.AsObject();
+            int room = Wire.PayloadBudget - 8192 - JsonSerializer.SerializeToUtf8Bytes(output, Wire.Json).Length;
+            output["drawing_review"] = JsonSerializer.SerializeToNode(CadDrawingReview.Read(drawingReview, reviewViews!,
+                layoutDimensions!, layout, tx, instance, state.Id, room, Budget), Wire.Json);
+            CadDrawingViewLifecycleState345.Bytes(output, Budget, Wire.PayloadBudget - 8192);
+            return Wire.Element(output);
+        }
+        if (args.DimensionCrossings is { } dimensions)
+        {
+            if (layout.ModelType)
+                throw new DomainException("OUT_OF_SCOPE", "Dimension crossings require the selected paper layout.");
+            var output = JsonSerializer.SerializeToNode(result, Wire.Json)!.AsObject();
+            output["dimension_crossings"] = JsonSerializer.SerializeToNode(
+                CadDimensionCrossings.Read(dimensions, block, tx, Budget), Wire.Json);
+            CadDrawingViewLifecycleState345.Bytes(output, Budget, Wire.PayloadBudget - 8192);
+            return Wire.Element(output);
+        }
+        if (args.DimensionCoverage is { } coverage)
+        {
+            var selected = found.SingleOrDefault(v => Validation.NormalizeHandle(v.Entity.Handle.ToString()) == args.GeometryViewHandle);
+            if (layout.ModelType || selected.View == null)
+                throw new DomainException("OUT_OF_SCOPE", "Choose one ordinary view on the requested paper layout.");
+            var output = JsonSerializer.SerializeToNode(result, Wire.Json)!.AsObject();
+            output["geometry_state"] = "selected_native_projection_without_regeneration";
+            int room = Wire.PayloadBudget - 8192 - JsonSerializer.SerializeToUtf8Bytes(output, Wire.Json).Length;
+            output["dimension_coverage"] = JsonSerializer.SerializeToNode(CadDimensionCoverage.ReadProjected(coverage,
+                selected.Entity, layoutDimensions!, state, tx, instance, Budget, room), Wire.Json);
+            CadDrawingViewLifecycleState345.Bytes(output, Budget, Wire.PayloadBudget - 8192);
+            return Wire.Element(output);
+        }
         if (args.MarkerDimensions is { } page)
         {
             var output = JsonSerializer.SerializeToNode(result, Wire.Json)!.AsObject();
@@ -936,6 +977,19 @@ internal static class DrawingViewsReader
             int room = Wire.PayloadBudget - 8192 - JsonSerializer.SerializeToUtf8Bytes(output, Wire.Json).Length;
             output["marker_dimensions"] = JsonSerializer.SerializeToNode(CadViewMarkerDimensions.Read(layoutDimensions!, page,
                 selected.Entity, selected.Id, args.GeometrySourceMarker!.Value, state, tx, instance, Budget, room), Wire.Json);
+            CadDrawingViewLifecycleState345.Bytes(output, Budget, Wire.PayloadBudget - 8192);
+            return Wire.Element(output);
+        }
+        if (args.SectionMaterial is { } review)
+        {
+            var selected = found.SingleOrDefault(v => Validation.NormalizeHandle(v.Entity.Handle.ToString()) == review.View);
+            if (layout.ModelType || selected.View == null)
+                throw new DomainException("OUT_OF_SCOPE", "Choose one existing section view on the requested paper layout.");
+            var output = JsonSerializer.SerializeToNode(result, Wire.Json)!.AsObject();
+            var item = Wire.Element(items[found.IndexOf(selected)]);
+            output["geometry_state"] = "selected_native_projection_without_regeneration";
+            output["section_material_check"] = JsonSerializer.SerializeToNode(
+                CadSectionMaterial.Read(review, selected.View, item, block, tx, cancellation), Wire.Json);
             CadDrawingViewLifecycleState345.Bytes(output, Budget, Wire.PayloadBudget - 8192);
             return Wire.Element(output);
         }

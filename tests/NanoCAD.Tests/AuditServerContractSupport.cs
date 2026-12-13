@@ -79,8 +79,11 @@ internal static class AuditServerContractSupport
                 foreach (var leaf in pattern.Value.GetProperty("properties").EnumerateObject())
                 {
                     var target = schema["properties"]![leaf.Name]!.AsObject();
-                    if (target.ContainsKey("pattern")) throw new Exception("Shared snap regex overlaps a local regex: " + leaf.Name);
-                    target["pattern"] = JsonNode.Parse(leaf.Value.GetProperty("pattern").GetRawText());
+                    foreach (var rule in leaf.Value.EnumerateObject())
+                    {
+                        if (target.ContainsKey(rule.Name)) throw new Exception("Shared snap constraint overlaps a local rule: " + leaf.Name + "." + rule.Name);
+                        target[rule.Name] = JsonNode.Parse(rule.Value.GetRawText());
+                    }
                 }
             }
         }

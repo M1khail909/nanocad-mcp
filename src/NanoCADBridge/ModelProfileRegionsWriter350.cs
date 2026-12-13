@@ -90,7 +90,7 @@ internal static class ModelProfileRegionsWriter350
         var data = new ModelProfileRegionsOutput350(args.OperationId, "committed", false, [body], replaced ? [source] : [], replaced ? [body] : [], [], "not_guaranteed", [mapping]);
         var warnings = binding.Before.Warnings.Concat(after.Warnings).Append(WriteRecovery.Warning)
             .Append("NATIVE_PROFILE_REGIONS_CHANGED: Original Circle sources and existing sketch elements remain retained. Refresh exact profile_region_ids, body/history/variables and inspect the rebuilt engineering result and linked drawings through MCP.")
-            .Concat(projected ? [ModelFeatureReorderState345.ValidityWarning] : Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
+            .Concat(projected ? [ModelFeatureReorderState345.ValidityWarning, ModelProfileRegionsState350.AssocWarning] : Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
         return NanoCAD.Contracts.Result.Ok(job.OriginalRequestId, data, context, warnings);
     }
     static void Budget(Result result, Action cancel)
@@ -107,6 +107,7 @@ internal static class ModelProfileRegionsWriter350
             var fresh = Current(binding, args, state, job.CheckCancellation);
             Need(binding.Before.Representation == fresh.Representation && binding.Before.Contents.ToHashSet().SetEquals(fresh.Contents) &&
                 binding.Before.Construction.ToHashSet().SetEquals(fresh.Construction) && binding.Before.Inventory.SetEquals(fresh.Inventory) &&
+                ModelProfileRegionsState350.Equal(binding.Before.DrawingInventory, fresh.DrawingInventory, job.CheckCancellation) &&
                 binding.Before.Selected.Token == fresh.Selected.Token && ModelProfileRegionsState350.Equal(binding.Before.Parameters, fresh.Parameters, job.CheckCancellation) &&
                 ModelProfileRegionsState350.Equal(binding.Before.Sources, fresh.Sources, job.CheckCancellation) && ModelProfileRegionsState350.Equal(binding.Before.OtherProfiles, fresh.OtherProfiles, job.CheckCancellation) &&
                 binding.Before.DrawingDocument == fresh.DrawingDocument && binding.Before.OwnerDocument == fresh.OwnerDocument &&
@@ -133,6 +134,7 @@ internal static class ModelProfileRegionsWriter350
                 // fallback. HostSolid is readonly and is verified after rebuild.
                 McObjectManager.Add2Document(projection.DbEntity, owner); projection.DbEntity.Update(); added.Add(projection.ID);
             }
+            if (added.Count > 0) sketch.DbEntity.Update();
             McObjectManager.UpdateAll(); profile.TryModify((uint)McDbObject.ObjChangesType.Geom); Trace("clear_selected_native_regions");
             Need(profile.Clear() && profile.IsEmpty, "MODEL_UPDATE_FAILED", "Native profile did not clear its selected region set.");
             var normal = DrawingWorkplane.Normal(binding.Before.Selected.Plane);
@@ -166,6 +168,7 @@ internal static class ModelProfileRegionsWriter350
                     sketch_id = binding?.Edit.ExpectedSketchId,
                     added_projection_ids = added.Select(id => id.ToString()).ToArray(),
                     observed_projection_ids = observed.Select(id => id.ToString()).ToArray(),
+                    verification_details = (error as DomainException)?.Error.details,
                     cleanup_error = cleanup?.GetType().Name
                 })
                 with

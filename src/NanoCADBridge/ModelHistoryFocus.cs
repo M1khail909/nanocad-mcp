@@ -23,20 +23,23 @@ internal sealed class ModelHistoryFocus
     private readonly HashSet<string>? downstream;
     private readonly HashSet<string>? externalDownstream;
     private readonly List<ModelConcentricHole.CreatorLink> placementLinks = new();
-    internal bool Include(string id) => selected.Contains(id) || upstream.Contains(id) || consumers.Contains(id) || downstream?.Contains(id) == true;
+    private readonly HashSet<string>? reviewInputs;
+    internal bool Include(string id) => selected.Contains(id) || upstream.Contains(id) || consumers.Contains(id) ||
+        downstream?.Contains(id) == true || reviewInputs?.Contains(id) == true;
 
     internal IEnumerable<string> DownstreamIds => downstream!.OrderBy(id => id, Identity);
     internal IEnumerable<string> ExternalDownstreamIds => externalDownstream!.OrderBy(id => id, Identity);
 
     internal ModelHistoryFocus(List<McObjectId> contents, string bodyId, string request, bool includeDownstream, Action cancel,
-        IReadOnlySet<string>? driverConsumers = null, IEnumerable<ModelFixedHoleImpact.Support>? fixedSupports = null)
+        IReadOnlySet<string>? driverConsumers = null, IEnumerable<ModelFixedHoleImpact.Support>? fixedSupports = null,
+        ModelChangeReviewReader? review = null)
     {
-        if (request == "issues")
+        if (request == "issues" || review != null)
         {
             issueNodes = new(Identity);
             observedDependencies = new(Identity);
             SketchSupports = new(Identity);
-            IssueEvidence = new(Identity);
+            if (request == "issues") IssueEvidence = new(Identity);
         }
         var graph = new Dictionary<string, string[]>(Identity);
         var activeIssues = new HashSet<string>(Identity);
@@ -75,14 +78,17 @@ internal sealed class ModelHistoryFocus
                         ? new(key, node.Name, node.Status.ToString(), !node.IsSuppressed && !node.IsBeyondEndOfPart, dependencies, problem)
                         : new(key, null, null, true, [], "part_ownership_unverified");
                 }
-                if (includeDownstream && id.GetObjectOfType<HoleFeature>() is { } hole && hole.ID == id &&
-                    Identity.Equals(hole.HostSolidID.ToString(), bodyId) && ModelConcentricHole.ReadCreatorLink(hole, native!) is { } link)
+                review?.Observe(id, node, dependencies, problem);
+                if (includeDownstream && native != null && id.GetObjectOfType<HoleFeature>() is { } hole && hole.ID == id &&
+                    Identity.Equals(hole.HostSolidID.ToString(), bodyId) && ModelConcentricHole.ReadCreatorLink(hole, native) is { } link)
                     placementLinks.Add(link);
                 if (includeDownstream && (driverConsumers?.Contains(key) ?? Identity.Equals(key, request)))
                 {
                     if (node.ID != id || !Identity.Equals(node.HostSolidID.ToString(), bodyId))
                         throw new DomainException("DEPENDENCY_OWNERSHIP_MISMATCH", "The selected history item does not belong to this part.");
-                    var all = node.GetAllDependent(false) ?? throw new DomainException("DEPENDENCY_INVENTORY_UNAVAILABLE", "The native downstream inventory is unavailable.");
+                    var all = review == null
+                        ? node.GetAllDependent(false) ?? throw new DomainException("DEPENDENCY_INVENTORY_UNAVAILABLE", "The native downstream inventory is unavailable.")
+                        : review.ReadConsumers(node);
                     if (driverConsumers != null && all.Any(d => d.IsNull))
                         throw new DomainException("DEPENDENCY_INVENTORY_UNAVAILABLE", "A native downstream history identity is unavailable.");
                     ModelInventoryBudget.Ids(all, cancel);
@@ -151,6 +157,15 @@ internal sealed class ModelHistoryFocus
             foreach (var link in placementLinks) Link(link.creator_id, link.hole_id);
             foreach (var support in fixedSupports ?? [])
                 if (support.support_creator_feature_id is { } creator) Link(creator, support.hole_feature_id);
+            if (review != null)
+            {
+                var trace = review.Trace(request, placementLinks);
+                reviewInputs = trace.input_only_ids.ToHashSet(Identity);
+                downstream.UnionWith(trace.direct_ids);
+                downstream.UnionWith(trace.transitive_ids);
+                downstream.UnionWith(trace.distance_unknown_ids);
+                externalDownstream.UnionWith(trace.external_consumer_ids);
+            }
             downstream.UnionWith(Reachable(selected.Concat(downstream), dependents, cancel));
             downstream.ExceptWith(selected);
             placementLinks.RemoveAll(link => !(selected.Contains(link.creator_id) || downstream.Contains(link.creator_id)));
@@ -193,7 +208,7 @@ internal sealed class ModelHistoryFocus
         return new
         {
             request,
-            issue_diagnosis = issueNodes == null ? null : HistoryIssueDiagnosis.Explain(partId, issueNodes, IssueEvidence!, cancel, charge),
+            issue_diagnosis = IssueEvidence == null ? null : HistoryIssueDiagnosis.Explain(partId, issueNodes!, IssueEvidence, cancel, charge),
             selected_ids = selected.OrderBy(id => id, Identity),
             upstream_ids = upstream.OrderBy(id => id, Identity),
             direct_consumer_ids = consumers.OrderBy(id => id, Identity),

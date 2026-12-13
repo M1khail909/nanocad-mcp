@@ -2,6 +2,8 @@
 
 [Documentation](../../README.md#documentation)
 
+Use the [build 468 installer](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/NanoCAD-MCP-Setup-468.exe) or the [matching Windows ZIP](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/nanocad-mcp-local-468.zip). Keep the server and bridge from the same release.
+
 Choose **the Windows installer** for normal use. Choose **manual ZIP setup** if you want to control the file location and application settings yourself. Both connect the same local MCP server and nanoCAD bridge.
 
 ## Before you start
@@ -24,7 +26,7 @@ Download the installer or release ZIP from the [download section](../../README.m
 ## Install with the Windows installer
 
 1. Save **all** open drawings and close nanoCAD. Close the assistant you want to connect.
-2. Run `NanoCAD-MCP-Setup-466.exe` from the distribution. Published installers are listed on [GitHub Releases](https://github.com/NanocadMCP/nanocad-mcp/releases).
+2. Run `NanoCAD-MCP-Setup-468.exe` from the distribution.
 3. Check the nanoCAD 26 installation folder. It must contain `nCad.exe` and `nCad.ini`.
 4. Select **Codex**, **Claude Desktop**, or both, then click **Install**. For an update, select every assistant connected by the previous installation.
 5. Approve the Windows permission request if it appears.
@@ -34,9 +36,13 @@ Download the installer or release ZIP from the [download section](../../README.m
 
 The installer places the program in `%LOCALAPPDATA%\Programs\NanoCADMCP`, registers the bridge for automatic loading and adds the `nanocad` MCP entry to the selected assistant's settings. It backs up changed settings and retains the previous `nanocad` entry for removal. Other MCP entries are preserved. No manual DLL loading is required after normal installation.
 
-For build 466, installed documentation starts at `%LOCALAPPDATA%\Programs\NanoCADMCP\versions\466\server\README.md`. Keep the accompanying `docs` and `licenses` folders so their links work offline.
+Use the same assistant profile when updating. If you set `CODEX_HOME`, keep it pointed at the original configuration folder. To switch profiles, disconnect the original installation first. The installer in this source tree stops before replacing settings when the target profile has changed or it cannot safely identify the nanoCAD table. Back up your configuration before resolving a conflict.
 
-The connection reports server **0.297.0** and bridge **0.254.0**. This bridge includes the assessed fix for the reported nanoCAD tab accessibility crash with Codex Computer Use active. You do not need to disable Computer Use or change its app permissions. Protection starts after the bridge loads.
+For build 468, installed documentation starts at `%LOCALAPPDATA%\Programs\NanoCADMCP\versions\468\server\README.md`. Keep the accompanying `docs` and `licenses` folders so their links work offline.
+
+The connection reports server **0.301.0**, bridge **0.258.1** and protocol **0.154**. If you see `PROTOCOL_MISMATCH` after updating, save your work and fully exit nanoCAD and both connected assistants. Reopen them and check the versions again. An existing session may still be running the previous server.
+
+This bridge includes the assessed fix for the reported nanoCAD tab accessibility crash with Codex Computer Use active. You do not need to disable Computer Use or change its app permissions. Protection starts after the bridge loads.
 
 ## Manual ZIP setup
 
@@ -147,7 +153,7 @@ Save all drawings and close nanoCAD and connected assistants first. Keep the ser
 2. Open **Windows Settings → Apps → Installed apps**, select **nanoCAD MCP**, then **Uninstall**.
 3. Follow the prompts. If connection settings were changed manually after installation, the uninstaller may preserve them and stop; see [troubleshooting](troubleshooting.md#uninstall-cannot-finish).
 
-The uninstaller removes owned program files and restores the previous connection entries it recorded. Drawings and other applications are preserved. Downloaded packages and diagnostic backups can remain.
+The uninstaller restores the previous connection entries it recorded. The current source build verifies program files against the checksums recorded during installation before removing them. Edited files, user additions and files from older installations without a recorded checksum can remain on disk. Drawings and other applications are preserved.
 
 ### Remove a manual ZIP connection
 

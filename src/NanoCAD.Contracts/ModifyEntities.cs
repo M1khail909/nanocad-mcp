@@ -91,6 +91,8 @@ public sealed record ModifiedEntities(string operation_id, string status, bool r
     public DynamicBlockPropertyChange[]? dynamic_block_changes { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TableCellChange[]? table_cell_changes { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ModelBooleanFeatureChange[]? model_boolean_features { get; init; }
 }
 
 public static partial class ModifyValidation
@@ -268,7 +270,9 @@ public static partial class ModifyValidation
                 case "set_model_shell_thickness": edits.Add(ParseModelShellThickness(item, path, ids)); break;
                 case "set_model_feature_suppressed": edits.Add(ParseModelFeatureSuppression(item, path, ids)); break;
                 case "rebuild_model": edits.Add(ParseModelRebuild419(item, path, ids)); break;
-                case "add_model_boolean_cut": edits.Add(ParseModelBooleanCut(item, path, ids)); break;
+                case "add_model_boolean_cut":
+                case "add_model_boolean_join":
+                case "add_model_boolean_intersect": edits.Add(ParseModelBooleanFeature(item, path, ids)); break;
                 case "add_model_fillet": case "add_model_chamfer": edits.Add(ParseModelEdgeFeature(item, path, ids, kind)); break;
                 case "set_model_sketch_geometry": edits.Add(ParseModelSketch(item, path, ids)); break;
                 case "add_sketch_constraints": edits.Add(ParseSketchConstraints(item, path, ids)); break;
@@ -427,7 +431,7 @@ public static partial class ModifyValidation
         if (edits.Any(edit => edit is SolidReplacement409) && edits.Count != 1) throw Invalid("$.operations", "Native solid replacement must be the sole operation; the source is a read-only input.");
         if (edits.Any(edit => edit is SolidBooleanEditSpec) && edits.Count != 1) throw Invalid("$.operations", "In-place solid boolean must be the sole operation; tool shapes are read-only inputs.");
         if (edits.Any(edit => edit is TableEditingSpec) && edits.Count != 1) throw Invalid("$.operations", "Native table lifecycle/format edit requires one operation and its current table_token; read the next token after commit.");
-        if (edits.Any(edit => edit is ModelManufacturingEdit or ModelFeatureExtrusionSpec or ModelPatternSpec or ModelPatternElementSpec or ModelShellSpec or ModelShellThicknessSpec or ModelFeatureSuppressionSpec or ModelRebuildSpec419 or ModelEdgeFeatureSpec or ModelBooleanCutSpec or ModelPlacementEdit or ModelRevolutionEdit) && edits.Count != 1) throw Invalid("$.operations", "Native history or placement operation must be the only operation in its request.");
+        if (edits.Any(edit => edit is ModelManufacturingEdit or ModelFeatureExtrusionSpec or ModelPatternSpec or ModelPatternElementSpec or ModelShellSpec or ModelShellThicknessSpec or ModelFeatureSuppressionSpec or ModelRebuildSpec419 or ModelEdgeFeatureSpec or ModelBooleanFeatureSpec or ModelPlacementEdit or ModelRevolutionEdit) && edits.Count != 1) throw Invalid("$.operations", "Native history or placement operation must be the only operation in its request.");
         if (edits.Any(edit => edit is ModelSketchEdit) && edits.Any(edit => edit is not ModelSketchEdit))
             throw Invalid("$.operations", "A model sketch batch requires only sketch edits and no other operations.");
         if (edits.Any(edit => edit is SketchConstraintsEdit) && edits.Count != 1) throw Invalid("$.operations", "Sketch constraints must be the only operation in the request.");

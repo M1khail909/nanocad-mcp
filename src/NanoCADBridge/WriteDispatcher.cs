@@ -57,6 +57,7 @@ internal sealed class WriteDispatcher : IDisposable
                 throw new DomainException("HOST_BUSY", "Wait for the active write before checking a new request.", true);
             var arguments = WritePreviewRequest.Parse(request.arguments);
             object? predicted = null;
+            var warnings = new List<string>();
             ReadContext? context;
             switch (arguments)
             {
@@ -67,7 +68,10 @@ internal sealed class WriteDispatcher : IDisposable
                     (context, predicted) = _views.Preview(camera, cancellation.ThrowIfCancellationRequested);
                     break;
                 case IWriteArguments write:
-                    var state = _writer.Preflight(write, false, cancel: cancellation.ThrowIfCancellationRequested, observePlan: value => predicted = value);
+                    if (write is ModifyArguments modification)
+                        warnings.AddRange(NativeOperationLimits.Warnings(modification));
+                    var state = _writer.Preflight(write, false, cancel: cancellation.ThrowIfCancellationRequested,
+                        observePlan: value => predicted = value, observeWarning: warnings.Add);
                     context = _writer.Context(state);
                     break;
                 default:
@@ -75,7 +79,7 @@ internal sealed class WriteDispatcher : IDisposable
             }
             cancellation.ThrowIfCancellationRequested();
             return Result.Ok(request.requestId, new WritePreviewResult(arguments.Operation, "validated", false,
-                predicted is null ? "input_and_available_native_preflight" : "input_native_preflight_and_reported_effects", predicted), context);
+                predicted is null ? "input_and_available_native_preflight" : "input_native_preflight_and_reported_effects", predicted), context, warnings.ToArray());
         }
         catch (DomainException error) { return Result.Fail(request.requestId, error.Error); }
     }
@@ -145,7 +149,7 @@ internal sealed class WriteDispatcher : IDisposable
             var preflightStarted = System.Diagnostics.Stopwatch.StartNew();
             var bound = job.Arguments is DocumentArguments documentArgs
                 ? _documents.PreflightSave(documentArgs, check: job.CheckCancellation)
-                : _writer.Preflight((IWriteArguments)job.Arguments, false, cancel: job.CheckCancellation, libraryAdmissionOnly: true);
+                : _writer.Preflight((IWriteArguments)job.Arguments, false, cancel: job.CheckCancellation, admissionOnly: true);
             Trace(job, "write_preflight_return", elapsedMs: preflightStarted.ElapsedMilliseconds);
             job.CheckCancellation();
             attempt = new(job, bound);

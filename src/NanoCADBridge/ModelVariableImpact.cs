@@ -11,7 +11,8 @@ internal sealed class ModelVariableImpact
     internal object Result { get; }
 
     internal ModelVariableImpact(string variableId, IEnumerable<McObjectId> inventory, Mc3dSolid body,
-        Func<McObjectId, List<McObjectId>?> variables, Func<McObjectId, List<McObjectId>?> objects, Action cancel)
+        Func<McObjectId, List<McObjectId>?> variables, Func<McObjectId, List<McObjectId>?> objects,
+        Func<McObjectId, List<McObjectId>?> constraints, Action cancel)
     {
         var known = inventory.ToHashSet();
         var start = new McObjectId(Guid.Parse(variableId));
@@ -81,9 +82,27 @@ internal sealed class ModelVariableImpact
                 descendants = null;
             }
         }
+        var driverNodes = new List<ModelChangeReview.DriverNode>();
+        var bytes = new ModelInventoryBudget(cancel);
+        foreach (var (id, links) in Reached)
+        {
+            cancel();
+            static string[]? Ids(List<McObjectId>? values) =>
+                values?.Where(value => !value.IsNull).Select(value => value.ToString()).ToArray();
+            List<McObjectId>? related;
+            try { related = constraints(id); }
+            catch (Exception e) when (MissingNativeRead(e)) { related = null; }
+            var item = new ModelChangeReview.DriverNode(id.ToString(), Ids(links.Variables), Ids(links.Objects),
+                related?.Any(x => x.IsNull) == true ? null : Ids(related));
+            bytes.Add(item);
+            driverNodes.Add(item);
+        }
+        var review = ModelChangeReview.DriverImpact(variableId, driverNodes, descendants?.Count(), gaps.Count == 0, cancel);
+        bytes.Add(review);
         Result = new
         {
             variable_id = variableId,
+            driver_review = review,
             part_mc_id = body.ID.ToString(),
             variable_consumer_feature_ids = seeds,
             downstream_history_ids = descendants,

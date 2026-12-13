@@ -12,6 +12,49 @@ public static class DrawingViewsValidation
         var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var p in input.EnumerateObject())
             if (!values.TryAdd(p.Name, p.Value)) throw new DomainException("INVALID_ARGUMENT", "Duplicate argument: " + p.Name);
+        if (values.Remove("drawing_review", out var review))
+        {
+            if (values.Keys.Any(k => k is not ("bridge_instance_id" or "document_id" or "expected_revision" or "layout_handle")) ||
+                !values.Remove("layout_handle", out var sheet))
+                throw new DomainException("INVALID_ARGUMENT", "Request drawing_review separately on one paper layout.");
+            values.Add("handle", sheet);
+            return ModelVariablesValidation.Parse(Wire.Element(values)) with { DrawingReview = DrawingReviewRequest.Parse(review) };
+        }
+        if (values.Remove("dimension_crossings", out var crossings))
+        {
+            if (values.Keys.Any(k => k is not ("bridge_instance_id" or "document_id" or "expected_revision" or "layout_handle")) ||
+                !values.Remove("layout_handle", out var sheet) || crossings.ValueKind != JsonValueKind.Object ||
+                crossings.EnumerateObject().Count() != 1 || !crossings.TryGetProperty("dimension_handles", out var selectedDimensions) ||
+                selectedDimensions.ValueKind != JsonValueKind.Array || selectedDimensions.GetArrayLength() == 0)
+                throw new DomainException("INVALID_ARGUMENT", "Use dimension_crossings with one paper layout, explicit dimension_handles and no other view selection.");
+            var handles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in selectedDimensions.EnumerateArray())
+                if (item.ValueKind != JsonValueKind.String || !handles.Add(Validation.NormalizeHandle(item.GetString()!)))
+                    throw new DomainException("INVALID_ARGUMENT", "Select distinct paper dimension handles.");
+            values.Add("handle", sheet);
+            return ModelVariablesValidation.Parse(Wire.Element(values)) with { DimensionCrossings = handles.ToArray() };
+        }
+        if (values.Remove("section_material_check", out var material))
+        {
+            if (values.Keys.Any(k => k is not ("bridge_instance_id" or "document_id" or "expected_revision" or "layout_handle")) ||
+                !values.Remove("layout_handle", out var sheet))
+                throw new DomainException("INVALID_ARGUMENT", "Use section_material_check with one layout and no other view selection.");
+            values.Add("handle", sheet);
+            return ModelVariablesValidation.Parse(Wire.Element(values)) with { SectionMaterial = SectionMaterialRequest.Parse(material) };
+        }
+        if (values.Remove("dimension_coverage", out var coverage))
+        {
+            if (values.Keys.Any(k => k is not ("bridge_instance_id" or "document_id" or "expected_revision" or "layout_handle" or "geometry_view_handle")) ||
+                !values.Remove("layout_handle", out var sheet) || !values.Remove("geometry_view_handle", out var view) ||
+                view.ValueKind != JsonValueKind.String)
+                throw new DomainException("INVALID_ARGUMENT", "Use dimension_coverage with one layout and geometry_view_handle separately from other view options.");
+            values.Add("handle", sheet);
+            return ModelVariablesValidation.Parse(Wire.Element(values)) with
+            {
+                GeometryViewHandle = Validation.NormalizeHandle(view.GetString()!),
+                DimensionCoverage = DimensionCoverageRequest.Parse(coverage)
+            };
+        }
         string? sourceBody = null;
         if (values.Remove("source_body_handle", out var body))
         {

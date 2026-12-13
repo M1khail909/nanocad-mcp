@@ -12,7 +12,8 @@ namespace NanoCADBridge;
 internal static class ModelDependencyGraph410
 {
     internal static HashSet<string> OwnedClosure(Mc3dSolid body, IEnumerable<McObjectId> roots, Action cancel,
-        ModelViewFollowers.Snapshot? observers = null)
+        ModelViewFollowers.Snapshot? observers = null,
+        IReadOnlyDictionary<McObjectId, ModelParallelDatumGuard.Witness>? datums = null)
     {
         var contents = ModelInventoryBudget.History(body, cancel).ToHashSet();
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -30,6 +31,8 @@ internal static class ModelDependencyGraph410
                 cancel(); if (!contents.Contains(id))
                 {
                     if (observers != null && ModelViewFollowers.OwnsDependent(observers, id)) continue;
+                    if (datums != null && datums.TryGetValue(id, out var datum) && datum.Host.IsNull &&
+                        datum.Body.Body.ID == body.ID) continue;
                     throw new DomainException("DEPENDENCY_OWNERSHIP_MISMATCH", "A native downstream consumer is outside this part and its declared view followers.");
                 }
                 var consumer = id.GetObjectOfType<HistoryItem>();
@@ -117,6 +120,7 @@ internal static class ModelDependencyGraph410
             {
                 string? kind = p["kind"]?.GetValue<string>();
                 if (kind == "hole") ModelConcentricHole.NormalizeAffectedCenter(p, affected);
+                if (kind == "extrusion") ModelExtentGuard.NormalizeThroughReach(p);
                 if (kind is "fillet" or "chamfer")
                 {
                     if (p["edge_ids"] is not JsonArray && p["edge_count"] is not JsonValue) throw new DomainException("HISTORY_UNAVAILABLE", "Retained edge-feature bindings are unavailable.");

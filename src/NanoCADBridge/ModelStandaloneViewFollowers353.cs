@@ -88,30 +88,53 @@ internal static class ModelStandaloneViewFollowers353
         }
         return result;
     }
-    static HashSet<McObjectId> Group(Dictionary<McObjectId, View> all, McObjectId body, HashSet<McObjectId> historyViews, HashSet<string> observations, Action cancel)
+    // Boolean composition cannot retain a known view source. Inspect both operands
+    // together in the caller's read transaction, without opening a second inventory.
+    internal static ViewMembership CheckSources(Mc3dSolid first, Mc3dSolid second, Db.Transaction tx, Action cancel)
+    {
+        var host = Context(first);
+        var drawing = McDocument.ActiveDocument;
+        Need(Context(second, drawing.ID) == host, "The operands belong to different drawings.");
+        var firstId = first.ID;
+        var secondId = second.ID;
+        var coverage = ViewMembership.Absent;
+        foreach (var entry in Inventory(host, drawing, tx, cancel).Values)
+        {
+            cancel();
+            var owner = entry.Native.HostSolidID;
+            if (owner == firstId || owner == secondId) return ViewMembership.Present;
+            var sources = entry.Native.GetTop3dEntitiesInView();
+            var result = DrawingViewSources.Check(sources, firstId, secondId, id => id.IsNull, cancel);
+            if (result == ViewMembership.Present) return result;
+            if (result == ViewMembership.Unknown) coverage = result;
+        }
+        return coverage;
+    }
+
+    static Dictionary<McObjectId, McObjectId> Group(Dictionary<McObjectId, View> all, McObjectId body, HashSet<McObjectId> historyViews, HashSet<string> observations, Action cancel)
     {
         var roots = new HashSet<McObjectId>();
+        DrawingViewIndex<McObjectId>? tree = null;
         foreach (var view in all.Values)
         {
             cancel(); if (historyViews.Contains(view.Id)) continue;
             var sources = view.Native.GetTop3dEntitiesInView();
             if (sources == null) { observations.Add(SelectorWarning); continue; }
             if (!sources.Contains(body)) continue;
-            var current = view; var seen = new HashSet<McObjectId>();
-            while (!current.Native.ParentViewID.IsNull)
-            { cancel(); Need(seen.Add(current.Id) && all.ContainsKey(current.Native.ParentViewID), "Selected view parent chain is incomplete or cyclic."); current = all[current.Native.ParentViewID]; }
-            roots.Add(current.Id);
+            tree ??= new(all.Keys, id => all[id].Native.ParentViewID, id => id.IsNull, cancel);
+            Need(tree.TryRoot(view.Id, out var root), "Selected view parent chain is incomplete or cyclic.");
+            roots.Add(root);
         }
-        var selected = new HashSet<McObjectId>(); var queue = new Queue<McObjectId>(roots);
+        var selected = new Dictionary<McObjectId, McObjectId>();
+        var queue = new Queue<(McObjectId Id, McObjectId Root)>(roots.Select(root => (root, root)));
         while (queue.Count > 0)
         {
-            cancel(); var id = queue.Dequeue(); Need(selected.Add(id) && all.ContainsKey(id), "Selected view child tree is ambiguous or cyclic.");
+            cancel(); var (id, root) = queue.Dequeue(); Need(selected.TryAdd(id, root) && all.ContainsKey(id), "Selected view child tree is ambiguous or cyclic.");
             var view = all[id]; var children = view.Native.ChildViews;
-            Need(children != null && children.Distinct().Count() == children.Count, "Selected view child inventory is unavailable/duplicated.");
-            Need(children.ToHashSet().SetEquals(all.Values.Where(v => v.Native.ParentViewID == id).Select(v => v.Id)), "Selected view child/parent backlinks disagree.");
-            foreach (var child in children) { Need(all.ContainsKey(child), "Selected child is not resident in this drawing."); queue.Enqueue(child); }
+            Need(children != null && tree!.MatchesChildren(id, children), "Selected view children are unavailable, duplicated or disagree with the parent links.");
+            foreach (var child in children) queue.Enqueue((child, root));
         }
-        Need(!selected.Overlaps(historyViews), "A standalone selected-source group overlaps the body's terminal view chain.");
+        Need(!historyViews.Overlaps(selected.Keys), "A standalone selected-source group overlaps the body's terminal view chain.");
         return selected;
     }
     internal static Snapshot Capture(Mc3dSolid body, McObjectId[] historyViews, Action? cancellation = null)
@@ -120,7 +143,7 @@ internal static class ModelStandaloneViewFollowers353
         using var tx = host.Database.TransactionManager.StartTransaction(); var all = Inventory(host, drawing, tx, cancel);
         var observations = new HashSet<string>(StringComparer.Ordinal); var selected = Group(all, body.ID, historyViews.ToHashSet(), observations, cancel); var entries = new List<Entry>();
         var sourceIds = new HashSet<McObjectId>(); var sections = new Dictionary<McObjectId, JsonElement>(); var bytes = new ModelInventoryBudget(cancel);
-        foreach (var id in selected.OrderBy(id => id.ToString(), StringComparer.Ordinal))
+        foreach (var id in selected.Keys.OrderBy(id => id.ToString(), StringComparer.Ordinal))
         {
             cancel(); var value = all[id]; var view = value.Native;
             Need(view.Status.ToString() == "Ok", "Selected follower native state is unhealthy.", "MODEL_NOT_READY");
@@ -134,9 +157,9 @@ internal static class ModelStandaloneViewFollowers353
                     "A claimed follower host is not an actual selected source/history owner.");
             }
             else Need(view.OrderObjBefore.IsNull, "An unhosted follower has an unclassified predecessor link.");
-            var root = value; var seen = new HashSet<McObjectId>(); while (!root.Native.ParentViewID.IsNull)
-            { Need(seen.Add(root.Id), "Selected view root chain contains a cycle."); root = all[root.Native.ParentViewID]; }
-            Need(view.RootViewID == root.Id || view.ID == root.Id && view.RootViewID.IsNull, "Selected view root differs from the observed tree.");
+            var root = selected[id];
+            var rootId = view.RootViewID;
+            Need(rootId == root || view.ID == root && rootId.IsNull, "Selected view root differs from the observed tree.");
             if (!view.SectionID.IsNull)
             {
                 var section = view.SectionID.GetObjectOfType<Section>();

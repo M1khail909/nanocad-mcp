@@ -216,7 +216,11 @@ internal static class ModelFeatureReorderState345
             var profile = id.GetObjectOfType<SketchProfile>();
             if (profile != null)
             {
-                var full = ModelProfileLifecycleState340.Capture(profile, body, state, tx, cancel, allowCircularHoles: true);
+                // A sketch may retain a former one-area profile and its
+                // current multi-area selection. Preserve every actual loop.
+                var full = args.Operations.FirstOrDefault() is SketchConstraintsEdit
+                    ? ModelProfileRebindProfiles414.Capture(profile, body, state, tx, cancel)
+                    : ModelProfileLifecycleState340.Capture(profile, body, state, tx, cancel, allowCircularHoles: true);
                 var value = JsonNode.Parse(full.Stored.GetRawText())!.AsObject(); value.Remove("profile_previous"); value.Remove("sketch_previous");
                 var saved = Wire.Element(value); bytes.Add(saved); profiles.Add(saved);
             }

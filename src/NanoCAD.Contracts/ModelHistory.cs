@@ -23,11 +23,29 @@ public static class ModelHistoryValidation
         if (recoveryPreview != null && (focus is null or "issues"))
             throw new DomainException("INVALID_ARGUMENT", "Select the failed sketch's exact history_focus ID for support_recovery_preview.");
         bool includeDownstream = false;
+        bool review = false;
+        if (values.Remove("include_change_review", out var requestedReview))
+        {
+            if (requestedReview.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new DomainException("INVALID_ARGUMENT", "include_change_review must be boolean.");
+            review = requestedReview.GetBoolean();
+            if (review && focus is null or "issues")
+                throw new DomainException("INVALID_ARGUMENT", "Select one current history_focus identity for a pre-change review.");
+        }
+        string? reviewLayout = null;
+        if (values.Remove("review_layout_handle", out var layout))
+        {
+            if (!review || layout.ValueKind != JsonValueKind.String)
+                throw new DomainException("INVALID_ARGUMENT", "review_layout_handle requires include_change_review=true and one paper layout handle.");
+            reviewLayout = Validation.NormalizeHandle(layout.GetString()!);
+        }
         if (values.Remove("include_downstream_history", out var downstream))
         {
             if (downstream.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new DomainException("INVALID_ARGUMENT", "include_downstream_history must be boolean.");
             includeDownstream = downstream.GetBoolean();
+            if (review && !includeDownstream)
+                throw new DomainException("INVALID_ARGUMENT", "A change review includes downstream history. Omit include_downstream_history or set it to true.");
             if (includeDownstream && (focus == null || focus == "issues"))
                 throw new DomainException("INVALID_ARGUMENT", "Tracing downstream history requires one current history_focus feature or sketch ID.");
         }
@@ -142,7 +160,14 @@ public static class ModelHistoryValidation
         var args = Validation.Parse("inspect_objects", Wire.Element(values));
         if (focus != null && args.Handles?.Length != 1)
             throw new DomainException("INVALID_ARGUMENT", "history_focus selects the history of one identified part.");
-        args = args with { HistoryFocus = focus, IncludeDownstreamHistory = includeDownstream, SupportRecoveryPreview = recoveryPreview };
+        args = args with
+        {
+            HistoryFocus = focus,
+            IncludeDownstreamHistory = includeDownstream || review,
+            IncludeChangeReview = review,
+            ReviewLayoutHandle = reviewLayout,
+            SupportRecoveryPreview = recoveryPreview
+        };
         if (args.BridgeId == null || args.ExpectedRevision == null)
             throw new DomainException("INVALID_ARGUMENT", "Model history requires explicit bridge/document/revision and distinct handles.");
         if (parameterIds != null && (args.Handles!.Length != 1 || nativeSketchIds?.Length != 1))

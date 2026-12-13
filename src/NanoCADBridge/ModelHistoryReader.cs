@@ -99,7 +99,8 @@ internal static class ModelHistoryReader
             Budget();
             if (contents == null) throw new DomainException("HISTORY_UNAVAILABLE", "MultiCAD did not return the part contents; no empty-history claim is made.");
             var nodes = new List<object>();
-            var focus = args.HistoryFocus == null ? null : new ModelHistoryFocus(contents, id.ToString(), args.HistoryFocus, args.IncludeDownstreamHistory, Budget);
+            var review = args.IncludeChangeReview ? new ModelChangeReviewReader(solid, contents, Budget) : null;
+            var focus = args.HistoryFocus == null ? null : new ModelHistoryFocus(contents, id.ToString(), args.HistoryFocus, args.IncludeDownstreamHistory, Budget, review: review);
             var visibilitySketches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool complete = true;
             var nativeSources = NativePathSources.Inspect(contents, Budget, focus?.SketchSupports);
@@ -250,7 +251,10 @@ internal static class ModelHistoryReader
                             angle2_variable_id = Id(revolution.RotationAngle2ParamVarID)
                         } : projection != null
                         ? new { kind = "projection", source_object_id = Id(projection.SrcObjectID), host_sketch_id = Id(projection.HostSketchID), planar_object_id = Id(projection.PlanarObjectID) }
-                        : ModelManufacturingHistory.Parameters(nodeId, Budget, readTwoEdgePlacement: args.IncludeDownstreamHistory) ?? ModelBooleanCutWriter.Parameters(nodeId) ?? ModelEdgeFeatureHistory.Parameters(nodeId) ?? ModelPlacementHistory.Parameters(nodeId) ?? SheetMetalHistory.Read(nodeId, id);
+                        : ModelManufacturingHistory.Parameters(nodeId, Budget, readTwoEdgePlacement: args.IncludeDownstreamHistory) ??
+                          ModelBooleanCutWriter.Parameters(nodeId, args.IncludeDownstreamHistory &&
+                              nodeId.ToString().Equals(args.HistoryFocus, StringComparison.OrdinalIgnoreCase), Budget) ??
+                          ModelEdgeFeatureHistory.Parameters(nodeId) ?? ModelPlacementHistory.Parameters(nodeId) ?? SheetMetalHistory.Read(nodeId, id);
                 }
                 string? nativeReferenceFailure = nativeSources.Failures.TryGetValue(nodeId.ToString(), out var referenceFailure) ? referenceFailure : null;
                 nativeReferenceFailure ??= focus?.DependencyProblem(nodeId.ToString());
@@ -295,6 +299,12 @@ internal static class ModelHistoryReader
             {
                 var detail = System.Text.Json.JsonSerializer.SerializeToNode(body, Wire.Json)!.AsObject();
                 detail["dependency_trace"] = System.Text.Json.JsonSerializer.SerializeToNode(focus.Describe(args.HistoryFocus!, handle, id.ToString(), nodes, Budget, value => byteBudget.Add(value)), Wire.Json);
+                if (review != null)
+                {
+                    var result = review.Describe(focus.SketchSupports!, nativeSources.Failures, args, state, transaction, instance, cancellationToken);
+                    byteBudget.Add(result);
+                    detail["dependency_trace"]!["change_review"] = System.Text.Json.JsonSerializer.SerializeToNode(result, Wire.Json);
+                }
                 if (args.SupportRecoveryPreview != null)
                 {
                     var preview = ModelSketchSupportRecovery440.Preview(handle, args.HistoryFocus!, args.SupportRecoveryPreview, state, transaction, Budget);

@@ -2,6 +2,18 @@
 
 [Documentation](docs/en/index.md)
 
+## Build 468
+
+- Trace a proposed change through variables, shared profiles, sketch constraints and dependent features. Check which views and dimensions it affects on a selected sheet. [Review a parametric part](docs/en/model-change-review.md)
+- Inspect solids without feature history. Find likely features and examine the faces, edges and measurements behind each suggestion. [Recognize solid features](docs/en/solid-recognition.md)
+- Compare two solids to locate added and removed material, even when the total volume stays the same. Sample wall thickness, gaps and passages, or check a winding against its intended helix. [Inspect solids](docs/en/solid-inspection.md)
+- Review drawing links, missing dimensions, redundant chains and text crossings. [Review a drawing](docs/en/drawing-review.md)
+- The assistant now prefers smooth shading for 3D shape review and uses separate sections for hidden geometry. Its engineering instructions cover planning, clarification and verification.
+- Fixed incorrect failure reports when switching a cut to through-all, creating a pattern from a sketch-based cut and resizing the part through its parameters. The bridge checks for formulas and dependent controls before retiring a finite depth.
+- Fixed path-array spacing updates in an open drawing. Verify instance positions after editing. A separate issue with item counts after reopening a DWG remains open.
+
+Build 468 uses server **0.301.0**, bridge **0.258.1** and protocol **0.154**. Close nanoCAD and the connected assistants before updating. The Windows installer is unsigned.
+
 ## Build 466
 
 - Added tangent-circle construction from existing lines, arcs and circles. Specify a radius for two source curves, or let MCP solve the radius from three. The result includes the contact point on each curve.

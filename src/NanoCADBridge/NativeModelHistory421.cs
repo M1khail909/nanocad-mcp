@@ -99,6 +99,15 @@ internal static class NativeModelHistory421
         }
     }
     internal static void EnsureAvailable() => _ = Load();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ReadLibraryMaterialRoles(IntPtr database, IntPtr dictionaryId, ulong dictionaryHandle,
+        out ulong byLayer, out IntPtr byLayerId, out ulong byBlock, out IntPtr byBlockId, out ulong global, out IntPtr globalId);
+    internal static ReadLibraryMaterialRoles LoadLibraryMaterialRoles()
+    {
+        if (!NativeLibrary.TryGetExport(Load().Library, "NanoCAD_ReadLibraryMaterialRolesV1", out var address))
+            throw Unavailable("The native adapter does not expose the DWG library material role reader.");
+        return Marshal.GetDelegateForFunctionPointer<ReadLibraryMaterialRoles>(address);
+    }
     internal static T SectionFrontExport<T>(string name) where T : Delegate
     {
         if (!NativeLibrary.TryGetExport(Load().Library, name, out var address))

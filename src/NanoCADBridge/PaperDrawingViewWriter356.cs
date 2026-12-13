@@ -103,8 +103,49 @@ internal static class PaperDrawingViewWriter356
             for (int index = 0; index < 3; index++) if (Math.Abs(observed.GetProperty(field)[index].GetDouble() - expected.GetProperty(field)[index].GetDouble()) > 1e-8) return false;
         return true;
     }
-    private static void Retained(Scope scope, CadDrawingViewEditState.Snapshot after, McObjectId[] created, Db.Database database, Db.Transaction tx, Action cancel)
+    // A first projection of a plain solid can allocate its first extension
+    // dictionary. Prove the whole new owner tree from this operation's append
+    // events. Never normalize a pre-existing dictionary or a foreign link.
+    static bool FreshSourceStorage(Db.DBObject source, Db.Transaction tx, HashSet<Db.ObjectId> added,
+        JsonElement before, Action cancel, out string? refusal)
     {
+        refusal = null;
+        if (before.GetProperty("extension").ValueKind != JsonValueKind.Null ||
+            before.GetProperty("owned").ValueKind != JsonValueKind.Array || before.GetProperty("owned").GetArrayLength() != 0 ||
+            source.GetType() != typeof(Db.Solid3d) || source.ExtensionDictionary.IsNull) return false;
+        var todo = new Stack<(Db.ObjectId Id, Db.ObjectId Owner)>();
+        todo.Push((source.ExtensionDictionary, source.ObjectId));
+        var seen = new HashSet<Db.ObjectId>();
+        while (todo.Count != 0)
+        {
+            cancel();
+            var (id, owner) = todo.Pop();
+            if (!added.Contains(id) || !seen.Add(id) || CadDrawingViewEditState.Gone(id))
+            { refusal = "source_storage_without_unique_append"; return false; }
+            var item = tx.GetObject(id, Db.OpenMode.ForRead);
+            if (item.OwnerId != owner || item.Database != source.Database || item.HasFields)
+            { refusal = "source_storage_owner_or_fields"; return false; }
+            using var reactors = item.GetPersistentReactorIds();
+            using var xdata = item.XData;
+            if (xdata != null || reactors.Cast<Db.ObjectId>().Any(link => link != owner && !added.Contains(link)))
+            { refusal = "source_storage_external_link"; return false; }
+            if (item.GetType() == typeof(Db.DBDictionary) && item is Db.DBDictionary dictionary)
+            {
+                foreach (Db.DBDictionaryEntry entry in dictionary)
+                {
+                    cancel();
+                    todo.Push((entry.Value, id));
+                }
+            }
+            else if (id == source.ExtensionDictionary || (item.GetType() != typeof(Db.AssocManager) && item.GetType() != typeof(Db.Xrecord)))
+            { refusal = "source_storage_type:" + item.GetType().FullName; return false; }
+            if (!item.ExtensionDictionary.IsNull) todo.Push((item.ExtensionDictionary, id));
+        }
+        return true;
+    }
+    private static bool Retained(Scope scope, CadDrawingViewEditState.Snapshot after, McObjectId[] created, Db.Database database, Db.Transaction tx, Action cancel, HashSet<Db.ObjectId> added)
+    {
+        bool newStorage = false;
         var before = scope.Before; var newSet = created.ToHashSet();
         Need(Same(before.Context, after.Context) && Same(before.Layouts, after.Layouts), "Native view creation changed active scope/layout records.", "DRAWING_VIEW_UPDATE_MISMATCH");
         Need(after.Views.Length == before.Views.Length + created.Length && before.Views.All(old => after.Views.Any(current => current.Id == old.Id && current.Entity == old.Entity && current.Space == old.Space && current.Layout == old.Layout && Same(old.Metadata, current.Metadata))),
@@ -143,16 +184,37 @@ internal static class PaperDrawingViewWriter356
             }
             if (scope.SourceMetadata.TryGetValue(old.Entity, out var metadata))
             {
-                var actual = CadNativeStyleIdentityMetadata352.Metadata(tx.GetObject(old.Entity, Db.OpenMode.ForRead), database, tx, cancel);
+                var source = tx.GetObject(old.Entity, Db.OpenMode.ForRead);
+                var actual = CadNativeStyleIdentityMetadata352.Metadata(source, database, tx, cancel);
                 var expected = JsonNode.Parse(actual.GetRawText())!.AsObject(); var oldReactors = metadata.GetProperty("reactors").EnumerateArray().Select(value => value.GetString()).ToHashSet(StringComparer.Ordinal);
                 var actualReactors = actual.GetProperty("reactors").EnumerateArray().Select(value => value.GetString()).ToHashSet(StringComparer.Ordinal);
                 Need(oldReactors.IsSubsetOf(actualReactors) && actualReactors.Where(id => !oldReactors.Contains(id)).All(id => newHandles.Contains(id!)),
                     "A selected source persistent dependency changed outside the exact new native views.", "DRAWING_VIEW_UPDATE_MISMATCH");
                 expected["reactors"] = JsonNode.Parse(metadata.GetProperty("reactors").GetRawText());
-                Need(Same(metadata, JsonSerializer.SerializeToElement(expected, Wire.Json)), "Selected source readable metadata/ownership changed.", "DRAWING_VIEW_UPDATE_MISMATCH");
+                string? refusal = null;
+                // Readback also verifies the exact source set on every new view.
+                if (scope.Sources.Contains(old.Id) &&
+                    FreshSourceStorage(source, tx, added, metadata, cancel, out refusal))
+                {
+                    expected["extension"] = null;
+                    expected["owned"] = new JsonArray();
+                    newStorage = true;
+                }
+                var verified = JsonSerializer.SerializeToElement(expected, Wire.Json);
+                if (!Same(metadata, verified))
+                    throw new DomainException("DRAWING_VIEW_UPDATE_MISMATCH", "Selected source readable metadata/ownership changed.", false,
+                        new
+                        {
+                            source = old.Entity.Handle.ToString(),
+                            storage_check = refusal,
+                            changed_fields = metadata.EnumerateObject()
+                            .Where(property => !verified.TryGetProperty(property.Name, out var value) || !Same(property.Value, value))
+                            .Select(property => property.Name).ToArray()
+                        });
             }
         }
         CadDrawingViewEditState.Tree(after, cancel);
+        return newStorage;
     }
     internal static Result Execute(StructureWriteArguments args, DocumentState state, WriteJob job, ReadContext context, JsonLog log)
     {
@@ -166,6 +228,8 @@ internal static class PaperDrawingViewWriter356
         {
             Scope scope; using (var tx = state.Document.Database.TransactionManager.StartTransaction()) scope = Prepare(args, state, tx, job.CheckCancellation);
             var spec = (CreateDrawingViewsEdit)args.Operations[0]; var placements = Placements(spec); Current(scope, state, job.CheckCancellation);
+            var db = state.Document.Database;
+            using var monitor = new NativeOperationChanges(db, includeReappended: false);
             tracker = new McUndoPoint(false); tracker.Start(); started = true; var created = new HashSet<McObjectId>(); var views = new List<DrawingView>();
             // Register first; registration cannot reset the assigned source,
             // section/tree link, projection basis, name or final scale later.
@@ -181,10 +245,11 @@ internal static class PaperDrawingViewWriter356
             }
             McObjectManager.UpdateAll(); job.CheckCancellation();
             var viewIds = views.Select(view => view.ID).ToArray(); var rootId = viewIds[0];
-            (StructureChange[] Changes, PaperDrawingViewCreation356[] Details) Readback()
+            (StructureChange[] Changes, PaperDrawingViewCreation356[] Details, bool NewStorage) Readback(HashSet<Db.ObjectId> added)
             {
                 Current(scope, state, job.CheckCancellation); using var tx = state.Document.Database.TransactionManager.StartTransaction();
-                var after = CadDrawingViewLifecycleState345.Capture(state, tx, job.CheckCancellation); Retained(scope, after, viewIds, state.Document.Database, tx, job.CheckCancellation);
+                var after = CadDrawingViewLifecycleState345.Capture(state, tx, job.CheckCancellation);
+                var newStorage = Retained(scope, after, viewIds, db, tx, job.CheckCancellation, added);
                 var changes = new List<StructureChange>(); var details = new List<PaperDrawingViewCreation356>();
                 for (int index = 0; index < viewIds.Length; index++)
                 {
@@ -221,15 +286,18 @@ internal static class PaperDrawingViewWriter356
                 var group = after.Views.Where(view => viewIds.Contains(view.Id)).ToArray();
                 Need(group.Single(view => view.Id == rootId).Native.ChildViews.ToHashSet().SetEquals(viewIds.Skip(1)) &&
                     group.Where(view => view.Id != rootId).All(view => view.Native.ChildViews.Count == 0), "New native group has unexpected children.", "DRAWING_VIEW_UPDATE_MISMATCH");
-                return (changes.ToArray(), details.ToArray());
+                return (changes.ToArray(), details.ToArray(), newStorage);
             }
             var warnings = new[] { WriteRecovery.Warning, "NATIVE_PAPER_VIEW_CREATION: Fresh views belong to the explicit active native Paper sheet; their selected sources remain Model solids. Opaque source internals are unobserved; layout transfer and annotation association are not inferred. Inspect the rendered sheet before relying on projection detail." };
             // Source history can settle after the host finishes the command.
             // Keep the same ownership and terminal checks at that boundary.
             job.CheckCancellation(); job.BeginCommit(); Close();
+            var appended = monitor.Appended.ToHashSet();
             return NativePostCommandVerification422.Defer(job, () =>
             {
-                var value = Readback();
+                var value = Readback(appended);
+                if (value.NewStorage)
+                    warnings = warnings.Append("PAPER_SOURCE_STORAGE_ADDED: A selected solid acquired its first owned extension dictionary during native projection creation. New objects and their local owners were verified. Private contents remain unobserved.").ToArray();
                 var result = Result.Ok(job.OriginalRequestId,
                     new ModifiedStructure(args.OperationId, "committed", false, value.Changes, "not_guaranteed", drawing_view_creation_results: value.Details), context, warnings);
                 Need(JsonSerializer.SerializeToUtf8Bytes(result, Wire.Json).Length <= Wire.PayloadBudget - 8192, "Committed Paper view response exceeds wire bytes.", "RESPONSE_LIMIT_EXCEEDED");

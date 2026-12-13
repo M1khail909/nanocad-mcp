@@ -8,8 +8,13 @@ internal sealed class NativeOperationChanges : IDisposable
 {
     private readonly Database _db;
     private readonly HashSet<ObjectId> _appended = new();
-    public IEnumerable<ObjectId> Appended => _appended.Where(id=>id.IsValid&&!id.IsErased&&!id.IsEffectivelyErased);
-    public NativeOperationChanges(Database db){_db=db;db.ObjectAppended+=Added;db.ObjectReappended+=Added;}
-    private void Added(object? sender,ObjectEventArgs e)=>_appended.Add(e.DBObject.ObjectId);
-    public void Dispose(){_db.ObjectAppended-=Added;_db.ObjectReappended-=Added;}
+    public IEnumerable<ObjectId> Appended => _appended.Where(id => id.IsValid && !id.IsErased && !id.IsEffectivelyErased);
+    public NativeOperationChanges(Database db, bool includeReappended = true)
+    {
+        _db = db;
+        db.ObjectAppended += Added;
+        if (includeReappended) db.ObjectReappended += Added;
+    }
+    private void Added(object? sender, ObjectEventArgs e) => _appended.Add(e.DBObject.ObjectId);
+    public void Dispose() { _db.ObjectAppended -= Added; _db.ObjectReappended -= Added; }
 }

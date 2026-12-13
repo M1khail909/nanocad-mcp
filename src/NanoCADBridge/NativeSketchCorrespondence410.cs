@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Multicad;
 using Multicad.DatabaseServices.Constraints;
+using Multicad.Mc3D;
 using NanoCAD.Contracts;
 
 namespace NanoCADBridge;
@@ -11,7 +12,8 @@ namespace NanoCADBridge;
 internal static class NativeSketchCorrespondence410
 {
     internal sealed record ConstraintWitness(McObjectId Relation, McObjectId Variable, string Type, JsonElement OwnerVariable);
-    internal sealed record Item(McObjectId Original, long Marker, string Kind, bool Construction, ConstraintWitness? Binding = null);
+    internal sealed record BoundaryWitness(McObjectId Body, McObjectId Feature, McObjectId Profile, McObjectId Sketch, McObjectId Member, double Radius);
+    internal sealed record Item(McObjectId Original, long Marker, string Kind, bool Construction, ConstraintWitness? Binding = null, BoundaryWitness? Boundary = null);
     internal sealed record OriginRole(McObjectId Point, McObjectId Relation, JsonElement Intent);
     internal sealed record PointRoleWitness(string Relation, string Field, string ObjectId, string? Selector, int Segment, string? Role);
     internal sealed record Markers(NativeSketchMembers385.Snapshot Before, Item[] Items, JsonElement Relations, OriginRole? Origin, JsonElement OriginAdmission, NativeSketchDimensionPresentation414.Witness[] PresentationWitnesses, PointRoleWitness[]? PointRoles = null);
@@ -27,7 +29,69 @@ internal static class NativeSketchCorrespondence410
     static void Need([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool valid, string message, object details)
     { if (!valid) throw new DomainException("SKETCH_CORRESPONDENCE_UNAVAILABLE", message, false, details); }
 
-    internal static Markers Capture(NativeSketchMembers385.Snapshot before, JsonElement relations, Action cancel)
+    static bool DirectCircle(NativeSketchMembers385.Member member) => member.Id == member.ObjectId &&
+        member.Owned && !member.ReferenceOnly && member.Segment == null && member.NativeType == "kCircArc" && member.Curve.Kind == "circle";
+
+    // The only physical member of an extrusion sketch is sometimes stored
+    // without a GS marker. Its sole closed boundary has a unique native role
+    // in one exact profile and feature. Never choose among multiple inputs
+    // by shape, order, name or proximity.
+    internal static BoundaryWitness? SoleBoundary(NativeSketchConstraintState385.Snapshot before,
+        SketchConstraintSpec[] specs, Action cancel)
+    {
+        if (specs.Length != 1 || specs[0].Kind != "radius" || before.Inputs.Members.Length != 1 ||
+            !DirectCircle(before.Inputs.Members[0]) || before.Sketch.Profiles.GetArrayLength() != 1) return null;
+        var member = before.Inputs.Members.Single();
+        if (!Same(specs[0].First, Key(member.Id)) || specs[0].Value is not double radius ||
+            !ModelParameterSnapshot.Near(member.Curve.Radius, radius)) return null;
+        var id = before.Sketch.Profiles[0].GetProperty("profile_id").GetString();
+        var profile = before.Part.Contents.SingleOrDefault(p => Same(Key(p), id));
+        var owner = profile.IsNull ? null : profile.GetObjectOfType<SketchProfile>();
+        if (owner == null || owner.Dependent3dFeatureID.IsNull ||
+            before.Relations.GetProperty("constraints").EnumerateArray().Any(row =>
+                new[] { "first", "second", "third" }.Any(field => row.GetProperty(field).ValueKind == JsonValueKind.Object &&
+                    Same(row.GetProperty(field).GetProperty("object_id").GetString(), Key(member.Id))))) return null;
+        var witness = new BoundaryWitness(before.Part.Body.ID, owner.Dependent3dFeatureID, profile, before.Inputs.Sketch.ID, member.Id, radius);
+        return BoundaryMember(witness, before.Inputs, cancel) == member.Id ? witness : null;
+    }
+
+    static McObjectId BoundaryMember(BoundaryWitness witness, NativeSketchMembers385.Snapshot inputs, Action cancel)
+    {
+        cancel();
+        var profile = witness.Profile.GetObjectOfType<SketchProfile>();
+        var feature = witness.Feature.GetObjectOfType<ExtrudeFeature>();
+        var sketch = inputs.Sketch;
+        if (sketch.ID != witness.Sketch || sketch.HostSolidID != witness.Body ||
+            profile == null || profile.ID != witness.Profile || profile.HostSolidID != witness.Body ||
+            profile.ParentSketchID != witness.Sketch || profile.Dependent3dFeatureID != witness.Feature ||
+            feature == null || feature.ID != witness.Feature || feature.ProfileID != witness.Profile ||
+            feature.HostSolidID != witness.Body || feature.DbEntity.Document?.ID != sketch.DbEntity.Document?.ID ||
+            profile.DbEntity.Document?.ID != sketch.DbEntity.Document?.ID ||
+            inputs.Members.Length != 1 || !DirectCircle(inputs.Members.Single())) return McObjectId.Null;
+        var member = inputs.Members.Single();
+        if (!sketch.ContainsObject(member.Id) || !ModelParameterSnapshot.Near(member.Curve.Radius, witness.Radius)) return McObjectId.Null;
+        using var actual = sketch.GetItemGeometry(member.Id, false);
+        if (actual == null || actual.GeometryType.ToString() != member.NativeType) return McObjectId.Null;
+        if (!sketch.IsInEditMode)
+        {
+            var areas = profile.GetContours(false);
+            if (areas == null) return McObjectId.Null;
+            try
+            {
+                if (areas.Count != 1 || areas[0] == null) return McObjectId.Null;
+                var holes = areas[0].Internal;
+                try { if (holes == null || holes.Count != 0) return McObjectId.Null; }
+                finally { if (holes != null) foreach (var hole in holes.Distinct(ReferenceEqualityComparer.Instance)) if (hole is IDisposable value) value.Dispose(); }
+                using var outer = areas[0].External;
+                var circle = new ModelCircleLoop350(Key(member.Id), member.Curve.Center!, member.Curve.Radius, Key(member.Id));
+                ModelProfileRegionsReader350.CircleLoop(outer, [circle], inputs.Plane, cancel);
+            }
+            finally { foreach (var area in areas.Distinct(ReferenceEqualityComparer.Instance)) if (area is IDisposable value) value.Dispose(); }
+        }
+        return member.Id;
+    }
+
+    internal static Markers Capture(NativeSketchMembers385.Snapshot before, JsonElement relations, Action cancel, BoundaryWitness? boundary = null)
     {
         var sketch = before.Sketch; Need(!sketch.IsInEditMode, "Capture current native markers before entering the sketch editor.", new { sketch_id = Key(sketch.ID) });
         var items = new List<Item>(); var markers = new HashSet<long>(); var budget = new ModelInventoryBudget(cancel);
@@ -53,6 +117,11 @@ internal static class NativeSketchCorrespondence410
             if (construction && (marker == -1 || reverse != id || markers.Contains(marker))) return;
             if (!construction && marker == -1)
             {
+                if (boundary != null && boundary.Member == id)
+                {
+                    items.Add(new(id, marker, geometry.GeometryType.ToString(), false, Boundary: boundary));
+                    return;
+                }
                 var binding = Binding(id); var fallbackItem = new Item(id, marker, geometry.GeometryType.ToString(), false, binding);
                 budget.Add(new { original_id = Key(id), marker, fallbackItem.Kind, identity_basis = "exact_retained_radial_constraint_and_variable", constraint_id = Key(binding.Relation), variable_id = Key(binding.Variable) }); items.Add(fallbackItem); return;
             }
@@ -76,13 +145,17 @@ internal static class NativeSketchCorrespondence410
     internal static Mapping Resolve(Markers markers, NativeSketchMembers385.Snapshot current, JsonElement currentRelations, Action cancel, string phase, bool preserveGeometry, Constraints2D? observedManager = null)
         => ResolveCore(markers, current, currentRelations, cancel, phase, preserveGeometry, observedManager, false, true);
 
+    internal static Mapping PersistentAfterAdd(Markers markers, Mapping entered, NativeSketchMembers385.Snapshot current,
+        JsonElement currentRelations, Action cancel)
+        => ResolveCore(markers, current, currentRelations, cancel, "persistent_after_solve", false, null, false, true, entered);
+
     // Existing editor editing keeps its exact prior admission. This additional
     // solver route proves ephemeral selectors by their actual native endpoint
     // role only after the complete GS-marker member bijection. Before Apply a
     // requested expression can legitimately leave a pending open contour.
     internal static Mapping ResolveForSolve(Markers markers, NativeSketchMembers385.Snapshot current, JsonElement currentRelations, Action cancel, string phase, bool preserveGeometry, bool solved, Constraints2D? observedManager = null)
         => ResolveCore(markers, current, currentRelations, cancel, phase, preserveGeometry, observedManager, true, solved);
-    static Mapping ResolveCore(Markers markers, NativeSketchMembers385.Snapshot current, JsonElement currentRelations, Action cancel, string phase, bool preserveGeometry, Constraints2D? observedManager, bool solverTransition, bool solved)
+    static Mapping ResolveCore(Markers markers, NativeSketchMembers385.Snapshot current, JsonElement currentRelations, Action cancel, string phase, bool preserveGeometry, Constraints2D? observedManager, bool solverTransition, bool solved, Mapping? entered = null)
     {
         var before = markers.Before; var ids = new Dictionary<McObjectId, McObjectId>(); var actual = new HashSet<McObjectId>(); var rows = new List<object>(); var budget = new ModelInventoryBudget(cancel);
         using var acquiredManager = observedManager == null ? NativeSketchMembers385.Manager(current.Sketch) : null; var manager = observedManager ?? acquiredManager!;
@@ -93,6 +166,26 @@ internal static class NativeSketchCorrespondence410
             "Native correspondence does not use the actual observed sketch manager scope.", new { phase, sketch_id = Key(current.Sketch.ID) });
         foreach (var item in markers.Items)
         {
+            if (item.Boundary is { } witness)
+            {
+                var operand = BoundaryMember(witness, current, cancel);
+                Need(!operand.IsNull && witness.Member == item.Original && actual.Add(operand) &&
+                    DrawingProfileGeometry.Same(before.Members.Single().Curve, current.Members.Single().Curve),
+                    "The sole native circular boundary lost its exact profile, owner, member role or geometry.",
+                    new { phase, sketch_id = Key(witness.Sketch), profile_id = Key(witness.Profile), original_id = Key(item.Original) });
+                ids.Add(item.Original, operand);
+                var observed = new
+                {
+                    original_id = Key(item.Original),
+                    current_id = Key(operand),
+                    profile_id = Key(witness.Profile),
+                    feature_id = Key(witness.Feature),
+                    role = "sole_owned_extrusion_boundary",
+                    identity_basis = "same_native_profile_feature_and_parent_sketch_with_one_owned_circular_boundary"
+                };
+                budget.Add(observed); rows.Add(observed);
+                continue;
+            }
             if (item.Binding is { } binding)
             {
                 // A sketch's stored item can be an abstract GUID and its editor
@@ -134,7 +227,15 @@ internal static class NativeSketchCorrespondence410
             // Optional service construction is not required to retain a draw
             // marker. Its exact retained native Fix relation can witness it.
             if (item.Construction && (resolved.IsNull || !member || geometry == null || geometry.GSMarker != item.Marker || geometry.GeometryType.ToString() != item.Kind)) continue;
-            Need(!resolved.IsNull && member && NativeSketchMembership445.Member(current.Sketch, resolved, geometry, cancel) && geometry != null && geometry.GSMarker == item.Marker && geometry.GeometryType.ToString() == item.Kind && actual.Add(resolved),
+            // On exit an owned circle can lose the geometry's display marker
+            // while GetSketchEntityByGsMarker still returns the same exact ID
+            // previously proved by the editor round trip. Only accept that
+            // stable local identity. Never infer a replacement from a curve.
+            bool enteredCircle = !item.Construction && geometry?.GSMarker == -1 && !current.Sketch.IsInEditMode &&
+                entered != null && entered.Ids.TryGetValue(item.Original, out var entry) && entry == resolved &&
+                before.Members.Count(m => m.Id == item.Original && DirectCircle(m)) == 1 &&
+                current.Members.Count(m => m.Id == resolved && DirectCircle(m)) == 1;
+            Need(!resolved.IsNull && member && NativeSketchMembership445.Member(current.Sketch, resolved, geometry, cancel) && geometry != null && (geometry.GSMarker == item.Marker || enteredCircle) && geometry.GeometryType.ToString() == item.Kind && actual.Add(resolved),
                 "The original native GS marker does not resolve to one exact current item of the same role/type.", new
                 {
                     phase,
@@ -146,7 +247,7 @@ internal static class NativeSketchCorrespondence410
                     current_marker = geometry?.GSMarker,
                     member
                 });
-            ids.Add(item.Original, resolved); var row = new { original_id = Key(item.Original), current_id = Key(resolved), marker = item.Marker, geometry_kind = item.Kind, role = item.Construction ? "construction_anchor" : "owned_input" }; budget.Add(row); rows.Add(row);
+            ids.Add(item.Original, resolved); var row = new { original_id = Key(item.Original), current_id = Key(resolved), marker = item.Marker, geometry_kind = item.Kind, role = item.Construction ? "construction_anchor" : "owned_input", identity_basis = enteredCircle ? "same_verified_editor_ID_and_forward_marker" : "exact_marker_roundtrip" }; budget.Add(row); rows.Add(row);
         }
         foreach (var prior in before.Members)
         {
@@ -245,11 +346,10 @@ internal static class NativeSketchCorrespondence410
             }); budget.Add(pending);
             return new(ids, pending, currentOrigin.Role);
         }
-        var selectors = solverTransition ? new List<ReferenceSelector>() : null;
+        var selectors = new List<ReferenceSelector>();
         var presentations = TransferRelations(markers, current, currentRelations, manager, ids, rows, cancel, phase, budget, currentOrigin.Role, solverTransition, solved, selectors);
-        var receipt = selectors == null ? Wire.Element(new { phase, sketch_id = Key(current.Sketch.ID), identity_basis = "actual_unique_GS_marker_or_full_native_radial_binding; complete_retained_relation_intent; never_coordinate_or_name_search; no_permanent_marker_guarantee", items = rows }) :
-            Wire.Element(new { phase, sketch_id = Key(current.Sketch.ID), identity_basis = "actual_unique_GS_marker_or_full_native_radial_binding; complete_retained_relation_intent; never_coordinate_or_name_search; no_permanent_marker_guarantee", items = rows, endpoint_selector_transfers = selectors.ToArray() }); budget.Add(receipt);
-        return new(ids, receipt, currentOrigin.Role, presentations, selectors?.ToArray());
+        var receipt = Wire.Element(new { phase, sketch_id = Key(current.Sketch.ID), identity_basis = "local_native_marker_radial_control_or_sole_profile_boundary; retained_relation_intent; never_coordinate_or_name_search", items = rows, endpoint_selector_transfers = selectors.ToArray() }); budget.Add(receipt);
+        return new(ids, receipt, currentOrigin.Role, presentations, selectors.ToArray());
     }
 
     static NativeSketchDimensionPresentation414.Transfer[] TransferRelations(Markers markers, NativeSketchMembers385.Snapshot current, JsonElement currentRelations, Constraints2D manager,
@@ -262,7 +362,14 @@ internal static class NativeSketchCorrespondence410
             cancel(); var original = markers.Before.Helpers.Single(id => Same(Key(id), previous.GetProperty("id").GetString()));
             var mapping = new Mapping(ids, Wire.Element(new { })); var mappedInputs = Inputs(markers.Before, mapping, cancel); var expected = Identities(previous, mapping, cancel);
             JsonElement Intent(JsonElement row, NativeSketchMembers385.Snapshot inputs, bool source = false)
-            { var design = JsonNode.Parse((solverTransition ? SolverIntent(row, inputs, cancel, source ? markers : null, source ? previous : (JsonElement?)null) : NativeSketchRelations410.Design(row, inputs)).GetRawText())!.AsObject(); design["dimension"] = row.GetProperty("dimension").ValueKind == JsonValueKind.Null ? null : "$actual_dimension_binding"; return Wire.Element(design); }
+            {
+                var design = JsonNode.Parse((solverTransition ? SolverIntent(row, inputs, cancel, source ? markers : null, source ? previous : (JsonElement?)null) : NativeSketchRelations410.Design(row, inputs)).GetRawText())!.AsObject();
+                if (!solverTransition && design["first"] is JsonObject first &&
+                    inputs.Members.Count(m => DirectCircle(m) && RetainedHistoryChecks.FixedCenter(design, Key(m.Id))) == 1)
+                    first["subentity_id"] = "$fixed_circle_center";
+                design["dimension"] = row.GetProperty("dimension").ValueKind == JsonValueKind.Null ? null : "$actual_dimension_binding";
+                return Wire.Element(design);
+            }
             var intent = Intent(expected, mappedInputs, source: true); var witness = markers.PresentationWitnesses.SingleOrDefault(value => value.Relation == original);
             bool Presentation(JsonElement row) => witness != null && (solverTransition ? NativeSketchDimensionPresentation414.CandidateForSolve(witness, previous, row, current, phase) : NativeSketchDimensionPresentation414.Candidate(witness, previous, row, current, phase)) &&
                 ModelFeatureReorderState345.Equivalent(intent, NativeSketchDimensionPresentation414.WithoutDimension(Intent(row, current)), cancel);
@@ -342,6 +449,20 @@ internal static class NativeSketchCorrespondence410
                 else { Need(!ids.Values.Contains(target), "Native relation/dimension correspondence is not one-to-one.", new { phase, original_id = Key(source), current_id = Key(target) }); ids.Add(source, target); }
             }
             Map(original, actual);
+            if (!solverTransition && intent.GetProperty("first").ValueKind == JsonValueKind.Object &&
+                intent.GetProperty("first").GetProperty("subentity_id").GetString() == "$fixed_circle_center")
+            {
+                var start = previous.GetProperty("first");
+                var end = currentRow.GetProperty("first");
+                Need(info.Type == ConstraintType.GeomFix && !info.FirstObject.SubentId.IsNull &&
+                    Same(Key(info.FirstObject.SubentId), end.GetProperty("subentity_id").GetString()) &&
+                    Same(Key(info.FirstObject.ObjectId), end.GetProperty("object_id").GetString()) &&
+                    ConstraintInfo.GetSubentSubType(info.FirstObject.SubentId) == SubentSubType.Center,
+                    "The current native Fix does not bind the observed circle center.",
+                    new { phase, original_constraint_id = Key(original), current_constraint_id = Key(actual) });
+                selectors!.Add(new(Key(original), Key(actual), "first", start.GetProperty("subentity_id").GetString(),
+                    end.GetProperty("subentity_id").GetString(), "Center", "center"));
+            }
             if (solverTransition)
             {
                 Need(info.VarId.IsNull == (previous.GetProperty("variable").ValueKind == JsonValueKind.Null) &&
@@ -572,7 +693,18 @@ internal static class NativeSketchCorrespondence410
                 "The editor-only radial presentation lacks its strictly restored persistent relation correspondence.", new { stage = "editor_dimension_presentation_exit", original_constraint_id = Key(entry.SourceRelation), editor_constraint_id = Key(entry.TargetRelation), editor_dimension_id = Key(entry.TargetDimension) });
             presentations.Add(new(entry.TargetRelation, to.Map(entry.SourceRelation), entry.TargetDimension, McObjectId.Null, entry.Variable));
         }
-        return new(ids, Wire.Element(new { from = from.Receipt, to = to.Receipt }), to.ServiceOrigin, presentations.ToArray());
+        var selectors = new List<ReferenceSelector>();
+        foreach (var entry in from.ReferenceSelectors ?? [])
+        {
+            var targets = (to.ReferenceSelectors ?? []).Where(next => Same(next.OriginalRelation, entry.OriginalRelation) &&
+                next.Field == entry.Field && next.Role == entry.Role && Same(next.OriginalSelector, entry.OriginalSelector)).ToArray();
+            Need(targets.Length == 1 && Same(targets[0].CurrentRelation, new Mapping(ids, default).Map(entry.CurrentRelation)),
+                "An editor point selector lacks a unique persistent relation transfer.",
+                new { stage = "editor_selector_exit", original_constraint_id = entry.OriginalRelation, entry.Field });
+            selectors.Add(new(entry.CurrentRelation, targets[0].CurrentRelation, entry.Field, entry.CurrentSelector,
+                targets[0].CurrentSelector, targets[0].CurrentSubtype, entry.Role));
+        }
+        return new(ids, Wire.Element(new { from = from.Receipt, to = to.Receipt }), to.ServiceOrigin, presentations.ToArray(), selectors.ToArray());
     }
     internal static JsonElement Relations(JsonElement source, Mapping mapping, Action cancel)
         => NativeSketchDimensionPresentation414.Apply(Identities(source, mapping, cancel), mapping.Presentations ?? [], cancel);
@@ -588,8 +720,8 @@ internal static class NativeSketchCorrespondence410
     internal static JsonElement Identities(JsonElement source, Mapping mapping, Action cancel)
     {
         var root = JsonNode.Parse(source.GetRawText())!;
-        var fields = new HashSet<string>(StringComparer.Ordinal) { "id", "mc_id", "native_id", "source_id", "object_id", "member_id", "element_id", "constraint_id", "variable", "dimension", "host_id", "host_object_id", "source_object_id" };
-        var sets = new HashSet<string>(StringComparer.Ordinal) { "containing_ids", "dependencies", "stable_dependencies", "sketch_dependencies", "native_source_ids", "member_ids", "projection_ids" };
+        var fields = new HashSet<string>(StringComparer.Ordinal) { "id", "mc_id", "native_id", "source_id", "object_id", "member_id", "element_id", "outer_element_id", "constraint_id", "variable", "dimension", "host_id", "host_object_id", "source_object_id" };
+        var sets = new HashSet<string>(StringComparer.Ordinal) { "containing_ids", "dependencies", "stable_dependencies", "sketch_dependencies", "native_source_ids", "member_ids", "projection_ids", "hole_element_ids" };
         var rows = new HashSet<string>(StringComparer.Ordinal) { "members", "objects", "construction", "nodes", "constraint_helpers", "constraints" };
         void Walk(JsonNode node, string? key = null)
         {

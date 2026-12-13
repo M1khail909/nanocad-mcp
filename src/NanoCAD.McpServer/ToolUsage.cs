@@ -4,7 +4,7 @@ namespace NanoCAD.McpServer;
 
 internal static class ToolUsage
 {
-    public const string ModifyEntitiesHostLimits = "The tested host returned NotImplementedYet for transform_faces, remove_faces, extrude_faces_along_path and imprint_solid. Read the selected variant's scope before choosing a route.";
+    public const string ModifyEntitiesHostLimits = NativeOperationLimits.Summary;
 
     public static string Contract(string operation) => operation switch
     {
@@ -32,25 +32,25 @@ internal static class ToolUsage
         "get_document" => "Read or refresh intended document units, space and revision; include camera only when needed.",
         "get_selection" => "Read the user's actual selection when the task refers to it; known handles need no selection.",
         "query_objects" => "Find labeled parts by body_name, or use type, layer, space, WCS bounds, literal text or native block definition. Finish all pages and disambiguate repeated names using the returned objects.",
-        "inspect_objects" => "Read selected actual identities/owners, geometry, appearance or editing tokens using only sections needed for the intended edit.",
+        "inspect_objects" => "Use dimension_coverage for 2D hole sizes and positions from selected datums. Read selected actual identities/owners, geometry, appearance or editing tokens using only sections needed for the intended edit.",
         "inspect_point_cloud" => "Read cloud source metadata, including loaded=false; existing native features require already-loaded data. Choose the measurement from actual source information.",
         "analyze_point_cloud" => "Read actual cloud points or a finite arbitrary section, and measure indexed points or existing native features without changing cloud data.",
         "get_structure" => "Read needed reusable layers, styles, blocks or layouts; viewport_clipping provides native boundary-link tokens. Preserve suitable existing structure.",
         "inspect_block" => "Read a relevant block definition, occurrence and owned attributes before reuse or editing.",
-        "analyze_geometry" => "curve_stations locates points by distance along an open Line, Arc or Polyline in an explicit workplane. Use the incoming or outgoing tangent at corners. Before a guided Loft, loft_guide_contacts checks one guide_handle or all guide_handles against the ordered sections. After creation use solid_section for cut loops and section_material_intervals for material along a finite segment. selected_contours finds gaps and junctions; trace_boundary discovers boundaries around an interior point.",
-        "inspect_model_history" => "Read selected native part history and needed profile, extent or datum metadata. Use include_downstream_history to trace the features affected by a driver. The native owner can differ from the active DWG container.",
+        "analyze_geometry" => "Use section_scan for local wall or gap witnesses and passage_sections with max_station_spacing for channel checks. Use curve_continuity for endpoint gaps, tangent angles and curvature. solid_difference compares material in both directions in WCS. curve_stations locates points by distance along an open Line, Arc or Polyline in an explicit workplane. Use the incoming or outgoing tangent at corners. Before a guided Loft, loft_guide_contacts checks one guide_handle or all guide_handles against the ordered sections. After creation use solid_section for cut loops and section_material_intervals for material along a finite segment. selected_contours finds gaps and junctions; trace_boundary discovers boundaries around an interior point.",
+        "inspect_model_history" => "Use include_change_review with a history_focus ID to inspect downstream effects and review_layout_handle for sheet evidence. Read selected native part history and needed profile, extent or datum metadata. Use include_downstream_history to trace the features affected by a driver. The native owner can differ from the active DWG container.",
         "get_model_variables" => "Read native values, expressions, owners and consumers before choosing a supported parameter editor.",
         "inspect_sketch_constraints" => "Read retained PlanarSketch relations and remaining degrees of freedom. Preview proposed_constraints on actual member IDs, with optional preserve_motion.",
-        "get_drawing_views" => "Read relevant projection/section planes, sources, tree and optional paged geometry before documenting or editing them.",
-        "inspect_solid_topology" => "Read current native face/edge IDs and tokens for a targeted solid edit; refresh after rebuild.",
+        "get_drawing_views" => "Use drawing_review for sheet diagnostics. Use dimension_coverage with include_review for projected hole dimensions and section_material_check for cut and hatch discrepancies. Read relevant projection/section planes, sources, tree and optional paged geometry before documenting or editing them.",
+        "inspect_solid_topology" => "Use recognition_query to find feature candidates, coaxes, repetitions and local quality evidence. Use bore_group_query to compare cylinder and cone stages and check local webs and floors. Read current native face/edge IDs and tokens for a targeted solid edit; refresh after rebuild.",
         "inspect_constraints" => "Read drawing constraints, drivers and remaining degrees of freedom. Preview proposed_constraints on drawing handles in the selected workplane.",
         "create_entities" => "Create the requested native deliverable kind using its specialized branch and current schema; no trial writes or primitive substitutes.",
-        "modify_entities" => "Add native features or revise geometry, annotations or part history through the specialized branch. For Model Space erase, first assess the full set with inspect_objects erase_assessment=true and report each target's task provenance, role and retained consumers. Ordinary Paper erase uses its own space, owner and dependency checks. Rebuild acceptance and observed model health are separate results.",
+        "modify_entities" => "Create middle_plane or face_offset datums and use add_model_boolean_join or add_model_boolean_intersect for editable part history. Add native features or revise geometry, annotations or part history through the specialized branch. For Model Space erase, first assess the full set with inspect_objects erase_assessment=true and report each target's task provenance, role and retained consumers. Ordinary Paper erase uses its own space, owner and dependency checks. Rebuild acceptance and observed model health are separate results.",
         "modify_structure" => "Use native layer/style/block/view/section/layout/viewport operations for the requested structural change, preserving identities and sources.",
         "set_model_parameter" => "Change a supported native sketch or feature driver after reading its units, expression and consumers. Supply observe_dimension_handles when a projected sheet dimension must follow the change.",
         "manage_document" => "Open/activate/create/save the intended drawing. Existing edit requests stay in that document; another destination requires request or agreement.",
         "set_view" => "Frame relevant existing content for a decision or review; it changes display, not part geometry.",
-        "capture_view" => "Inspect the returned DWG image after each design stage. On each affected sheet, check view placement before dimensioning, then inspect annotation groups, corrections and the final whole sheet.",
+        "capture_view" => "Inspect the returned DWG image after each design stage. On current_drawing use drawing_style=inspection and solid_view for isolated native edges or a workplane cut. On each affected sheet, check view placement before dimensioning, then inspect annotation groups, corrections and the final whole sheet.",
         _ => throw new InvalidOperationException("Missing usage guidance for published tool: " + operation)
     };
 }

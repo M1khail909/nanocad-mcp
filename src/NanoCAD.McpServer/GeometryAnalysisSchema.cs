@@ -46,11 +46,42 @@ internal static class GeometryAnalysisSchema
         foreach (var name in new[] { "station_from", "distances", "workplane" }) stations["required"]!.AsArray().Add(name);
         stations["description"] = "Locate distances along one open Line, Arc or lightweight Polyline centerline in an explicit plane. Distances are in drawing units from the chosen end. Results follow input order. Points and unit tangents use WCS; traversal from end reverses tangent directions. A corner has separate incoming and outgoing directions. Distances outside [0,length] have no witness. These positions do not create DWG associations.";
         contours["properties"]!["consumer"] = new JsonObject { ["const"] = "hatch" };
+        var difference = (JsonObject)guideContacts.DeepClone();
+        difference.Remove("oneOf");
+        var fields = difference["properties"]!.AsObject();
+        fields.Remove("guide_handle");
+        fields.Remove("guide_handles");
+        fields["mode"] = new JsonObject { ["const"] = NanoCAD.Contracts.GeometryReview.Difference };
+        fields["handles"]!["minItems"] = 2;
+        fields["handles"]!["maxItems"] = 2;
+        fields["workplane"] = WorkplaneSchema.Input();
+        difference["description"] = "Compare two current Model solid handles in the same WCS, reference first. Report material removed and added on independent transient copies. Supply workplane for sections through each difference. Use include_components to locate separate changed regions by WCS bounds and volume.";
+        var continuity = (JsonObject)difference.DeepClone();
+        fields["include_components"] = new JsonObject { ["type"] = "boolean" };
+        fields = continuity["properties"]!.AsObject();
+        fields.Remove("workplane");
+        fields["handles"]!["minItems"] = 1;
+        fields["handles"]!.AsObject().Remove("maxItems");
+        fields["mode"] = new JsonObject { ["const"] = NanoCAD.Contracts.GeometryReview.Continuity };
+        fields["closed"] = new JsonObject { ["type"] = "boolean" };
+        fields["reverse_handles"] = fields["handles"]!.DeepClone();
+        fields["reverse_handles"]!["minItems"] = 0;
+        fields["gap_tolerance"] = new JsonObject { ["type"] = "number", ["minimum"] = 0 };
+        fields["curvature_tolerance"] = fields["gap_tolerance"]!.DeepClone();
+        fields["angle_tolerance_degrees"] = new JsonObject { ["type"] = "number", ["minimum"] = 0, ["exclusiveMaximum"] = 180 };
+        fields["expectations"] = JsonNode.Parse("""
+        {"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["joint_index","expected"],"properties":{"joint_index":{"type":"integer","minimum":0},"expected":{"enum":["G0","G1","G2","corner"]}}}}
+        """);
+        continuity["allOf"] = JsonNode.Parse("""
+        [{"if":{"required":["expectations"],"properties":{"expectations":{"contains":{"properties":{"expected":{"const":"G2"}}}}}},"then":{"required":["curvature_tolerance"]}}]
+        """);
+        continuity["description"] = "Read WCS endpoint gaps, oriented tangent angles and curvature vectors for ordered lines, arcs, ellipses, splines and lightweight polylines. Reverse selected handles for traversal only. Each polyline segment is a span. Joint 0 follows the first span. closed adds the seam and is automatic on a closed entity. Optional expectations use G0, G1, G2 or intentional corner. Defaults use kernel point and vector tolerances. G2 needs curvature_tolerance in inverse drawing units.";
         return JsonSerializer.SerializeToElement(new JsonObject
         {
             ["type"] = "object",
             ["oneOf"] = new JsonArray(root, BoundaryTraceSchema408.Input(), SolidMeasurementSchema409.Input(),
-            SolidSectionSchema.Input(false), SolidSectionSchema.Input(true), contours, guideContacts, stations)
+            SolidSectionSchema.Input(false), SolidSectionSchema.Input(true), contours, guideContacts, stations, continuity, difference,
+            InspectionSchema.Wall(), InspectionSchema.Passage(), InspectionSchema.Helix(), InspectionSchema.Scan())
         });
     }
 }

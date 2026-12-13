@@ -18,7 +18,7 @@ internal sealed record WriteRequestOptions(JsonElement Arguments, bool ValidateO
 
     internal static async Task<WriteRequestOptions> BindAsync(string operation, JsonElement input,
         Func<string?, Descriptor> choose, Func<Descriptor, CancellationToken, Task<DocumentList>> list,
-        CancellationToken cancellation)
+        Func<Descriptor, string, CancellationToken, Task<bool>> isReserved, CancellationToken cancellation)
     {
         if (input.ValueKind != JsonValueKind.Object) throw InputError.Create("$", "Expected an object.");
         var arguments = new JsonObject();
@@ -52,13 +52,31 @@ internal sealed record WriteRequestOptions(JsonElement Arguments, bool ValidateO
             if (document == null)
             {
                 selected ??= choose(bridge);
-                var open = await list(selected, cancellation).ConfigureAwait(false);
-                if (open.bridge_instance_id != bridge || open.documents.Length != 1 || open.active_document_id == null)
-                    throw new DomainException("AMBIGUOUS_DOCUMENT", "Specify document_id when the bridge does not have exactly one open active drawing.");
-                var active = open.documents[0];
-                if (active.document_id != scope.document_id || !active.is_active || active.revision != scope.revision)
-                    throw new DomainException("STALE_DOCUMENT", "The qualified revision is no longer current for the only active drawing.", true);
-                document = active.document_id;
+                if (selected.bridge_instance_id != bridge)
+                    throw new DomainException("STALE_DOCUMENT", "The qualified revision belongs to another bridge lifetime.", true);
+                try
+                {
+                    var open = await list(selected, cancellation).ConfigureAwait(false);
+                    if (open.bridge_instance_id != bridge)
+                        throw new DomainException("PROTOCOL_MISMATCH", "The document inventory belongs to another bridge lifetime.");
+                    if (open.documents.Length != 1 || open.active_document_id == null)
+                        throw new DomainException("AMBIGUOUS_DOCUMENT", "Specify document_id when the bridge does not have exactly one open active drawing.");
+                    var active = open.documents[0];
+                    if (active.document_id != scope.document_id || open.active_document_id != active.document_id ||
+                        !active.is_active || active.revision != scope.revision)
+                        throw new DomainException("STALE_DOCUMENT", "The qualified revision is no longer current for the only active drawing.", true);
+                }
+                catch (DomainException error) when (!validate && error.Error.code is
+                    "STALE_DOCUMENT" or "AMBIGUOUS_DOCUMENT" or "HOST_BUSY" or "BUSY" or
+                    "UI_DISPATCH_UNAVAILABLE" or "REQUEST_TIMEOUT" or "RESPONSE_LIMIT_EXCEEDED")
+                {
+                    // A write can itself change the revision or occupy the UI. Only a reservation on
+                    // this pinned bridge can reach its non-evicting ledger for full fingerprint validation.
+                    cancellation.ThrowIfCancellationRequested();
+                    if (ReadId("operation_id") is not { } id || !await isReserved(selected, id, cancellation).ConfigureAwait(false))
+                        throw;
+                }
+                document = scope.document_id;
             }
             arguments["expected_revision"] = scope.revision;
         }

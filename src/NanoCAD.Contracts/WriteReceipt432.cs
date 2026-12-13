@@ -13,6 +13,7 @@ public sealed record WriteReceipt432(string operation, string? operation_id, str
 // replaces the bridge-owned ledger Result, its fingerprint or its phase.
 public static class WriteResponseBudget432
 {
+    public const string CommandPendingWarning = "COMMAND_COMPLETION_PENDING: commit is recorded; refresh document state before a new write.";
     public const string SplitMassGuidance = "After slicing or separating a solid, nanoCAD 26 may report the original solid's volume and centroid for a piece, even after reopening the DWG. Continue modeling with the resulting pieces. Verify these values independently if the task requires them.";
     public const string MassWarning = "NATIVE_MASS_PROPERTIES_MAY_BE_STALE: " + SplitMassGuidance;
     public const string PagedWarning = "RESPONSE_DETAILS_PAGED: Preserve this recorded outcome and operation_id. Full returned references and original warning text are available through get_operation_result in this bridge lifetime. Do not infer rollback, atomicity or permission to repeat a write from omitted details.";
@@ -145,10 +146,10 @@ public static class WriteResponseBudget432
         fitted = Candidate(warnings, true, true);
         if (Fits(fitted, budget, measure)) return true;
         // Byte-driven warning selection, not a warning/object-count ceiling.
-        // The mass-properties caveat remains visible even when all other full
-        // warning text must be read in lossless ledger warning pages.
-        var protectedWarnings = warnings.Where(warning => warning == MassWarning).Distinct(StringComparer.Ordinal).Append(PagedWarning).ToArray();
-        var pageable = warnings.Where(warning => warning != MassWarning).ToArray();
+        // Keep transient presentation warnings visible because ledger pages contain only stored warnings.
+        static bool Protected(string warning) => warning is MassWarning or CommandPendingWarning;
+        var protectedWarnings = warnings.Where(Protected).Distinct(StringComparer.Ordinal).Append(PagedWarning).ToArray();
+        var pageable = warnings.Where(warning => !Protected(warning)).ToArray();
         var codes = pageable.Select(warning =>
         {
             int colon = warning.IndexOf(':'); if (colon < 1) return null;

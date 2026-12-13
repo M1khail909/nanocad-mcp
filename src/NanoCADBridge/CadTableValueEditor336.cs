@@ -92,8 +92,12 @@ internal static class CadTableValueEditor336
                     before.Common.GetProperty("table_overrides").EnumerateArray().Any(value => value.GetInt32() == fontOverride);
                 if (ownFont) continue;
                 string name = cell.format.cell_style;
-                Need(style.CellStyles.Contains(name), "The selected TableStyle lacks an inherited native cell-style name used by this table; choose a compatible style.", "STYLE_UNAVAILABLE");
-                var textStyle = style.TextStyle(name);
+                // An empty native cell-style assignment inherits the actual row
+                // role. A named style still requires its exact native identity.
+                var role = table.RowType(cell.row);
+                Need(name.Length == 0 ? role is RowType.TitleRow or RowType.HeaderRow or RowType.DataRow : style.CellStyles.Contains(name),
+                    "The selected TableStyle lacks the cell's inherited row role or named style.", "STYLE_UNAVAILABLE");
+                var textStyle = name.Length == 0 ? style.TextStyle(role) : style.TextStyle(name);
                 // Check the actual required existing glyphs against the new
                 // inherited native font. Explicit per-cell/content fonts stay.
                 if (textStyle.IsNull || textStyle.Handle.ToString() != cell.format.text_style_handle)

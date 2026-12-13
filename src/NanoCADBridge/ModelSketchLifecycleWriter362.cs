@@ -156,6 +156,38 @@ internal static partial class ModelSketchLifecycleWriter362
         if (!ModelProfileSourcePreservation360.Retained(previous, current, identity, new Dictionary<string, string[]>(), owned, new HashSet<string>(), new HashSet<string>(), (a, b) => Equal(a, b, cancel), cancel, out string reason, out var old, out var next))
             throw new DomainException("PROFILE_SOURCE_CHANGED", "Retained native construction owned metadata or unrelated reactors changed.", false, ModelProfileSourcePreservation360.Describe(previous, current, old, next, reason, cancel));
     }
+    // A new loft can acquire its previously unowned sections in the part
+    // sequence immediately after the prior terminal. Follow assigned native
+    // order links through precisely those sketch IDs, once each. The loft's
+    // section order and full profile composition are verified separately.
+    static bool AcquiredLoftOrder(Binding binding, HistoryItem feature, Action cancel)
+    {
+        if (feature is not LoftFeature loft || binding.Edit is not ModelProfileLoft446 ||
+            loft.HostSolidID != binding.Body.ID || !ModelProfileLoftNative446.Profiles(loft, cancel)
+                .SequenceEqual(binding.Sections446.Select(s => s.Profile.Profile.ID))) return false;
+        var existing = binding.Contents.ToHashSet();
+        var remaining = new Dictionary<McObjectId, PlanarSketch>();
+        foreach (var section in binding.Sections446)
+        {
+            cancel();
+            if (section.Sketch.Stored.GetProperty("host_solid_id").ValueKind != JsonValueKind.Null) continue;
+            var parent = section.Sketch.Sketch;
+            var profile = section.Profile.Profile;
+            if (existing.Contains(parent.ID) || profile.ParentSketchID != parent.ID ||
+                parent.HostSolidID != binding.Body.ID || profile.HostSolidID != binding.Body.ID ||
+                parent.DbEntity.Document?.ID != binding.Owner.ID || profile.DbEntity.Document?.ID != binding.Owner.ID ||
+                parent.Status.ToString() != "Ok" || parent.IsSuppressed || parent.IsBeyondEndOfPart) return false;
+            remaining[parent.ID] = parent;
+        }
+        if (remaining.Count == 0) return false;
+        var previous = loft.OrderObjBefore;
+        while (remaining.Remove(previous, out var link))
+        {
+            cancel();
+            previous = link.OrderObjBefore;
+        }
+        return remaining.Count == 0 && previous == binding.Views.LastModelItem;
+    }
     static void RequireSketch(Binding before, ModelSketchLifecycleReader362.Snapshot after, SketchProfile? added, HistoryItem? feature, Action cancel)
     {
         if (before.Sketch == null) return; var fields = new List<string> { "profiles" }; bool acquired = feature != null && before.Sketch.Stored.GetProperty("host_solid_id").ValueKind == JsonValueKind.Null;
@@ -190,7 +222,7 @@ internal static partial class ModelSketchLifecycleWriter362
         string? selectedProfileId = profile == null ? null : Key(profile.ID);
         var actual = after.GetProperty("nodes").EnumerateArray().ToDictionary(node => node.GetProperty("mc_id").GetString()!, StringComparer.OrdinalIgnoreCase);
         string? viewRoot = before.Views.ViewIds.Length == 0 ? null : before.Views.Metadata.EnumerateArray().Single(node => node.GetProperty("previous").GetString() == Key(before.Views.LastModelItem)).GetProperty("id").GetString();
-        JsonElement Normalize(JsonElement node)
+        JsonElement Normalize(JsonElement node, bool isAfter = false)
         {
             var copy = JsonNode.Parse(node.GetRawText())!.AsObject(); string identity = copy["mc_id"]!.GetValue<string>();
             foreach (string dependencyField in new[] { "dependencies", "stable_dependencies" })
@@ -216,10 +248,24 @@ internal static partial class ModelSketchLifecycleWriter362
             // added; all existing axis consumers remain part of the snapshot.
             if (feature is RevolveFeature && before.Axis != null && identity == Key(before.Axis.Native) && copy["parameters"] is JsonObject source && source["revolution_axis_ids"] is JsonArray axes)
                 source["revolution_axis_ids"] = new JsonArray(axes.Where(id => id?.GetValue<string>() != Key(feature.ID)).Select(id => id == null ? null : JsonNode.Parse(id.ToJsonString())).ToArray());
+            // Verify has checked the exact new sweep owner and GetPath order.
+            // Its reused native curves acquire this one consumer. Retain every
+            // prior consumer, source ID, geometry type, role and other field.
+            if (isAfter && feature is ExtrudeAlongPathFeature && before.Edit is ModelProfileSweep362 &&
+                before.Paths.Any(path => Key(path) == identity))
+            {
+                var pathSource = copy["parameters"] as JsonObject;
+                var links = pathSource?["consumer_ids"] as JsonArray;
+                Need(pathSource?["kind"]?.GetValue<string>() == "native_path_source" &&
+                    pathSource["source_id"]?.GetValue<string>() == identity && links != null &&
+                    links.Count(id => id?.GetValue<string>() == Key(feature.ID)) == 1,
+                    "MODEL_DEPENDENCY_CHANGED", "A shared path lacks the exact new sweep consumer.");
+                links.Remove(links.Single(id => id?.GetValue<string>() == Key(feature.ID)));
+            }
             NormalizeAdditionalSections446(copy, before, feature); return Wire.Element(copy);
         }
         foreach (var node in before.Parameters.GetProperty("nodes").EnumerateArray())
-        { cancel(); string id = node.GetProperty("mc_id").GetString()!; Need(actual.TryGetValue(id, out var current) && Equal(Normalize(node), Normalize(current), cancel), "MODEL_STATE_UNAVAILABLE", "An existing history item changed identity, design parameters, consumer or native order."); }
+        { cancel(); string id = node.GetProperty("mc_id").GetString()!; Need(actual.TryGetValue(id, out var current) && Equal(Normalize(node), Normalize(current, true), cancel), "MODEL_STATE_UNAVAILABLE", "An existing history item changed identity, design parameters, consumer or native order."); }
         var variables = after.GetProperty("variables").EnumerateArray().ToDictionary(value => value.GetProperty("mc_id").GetString()!, StringComparer.OrdinalIgnoreCase);
         var addedConsumers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (feature != null) addedConsumers.Add(Key(feature.ID));
@@ -317,7 +363,7 @@ internal static partial class ModelSketchLifecycleWriter362
             {
                 profile = binding.Profile!.Profile; sketch = binding.Profile.Sketch; ModelViewFollowers.PrepareInsertion(binding.Views, false); Trace("consume_exact_profiles_loft");
                 feature = ModelProfileLoftNative446.Append(binding.Body, binding.Sections446.Select(s => s.Profile.Profile).ToArray(), loftRequest, binding.LoftRails446, job.CheckCancellation);
-                if (feature.OrderObjBefore != binding.Views.LastModelItem) Need(feature.SetOrderObjBefore(binding.Views.LastModelItem, false), "MODEL_UPDATE_FAILED", "Native loft rejected its retained predecessor."); ModelViewFollowers.CompleteInsertion(binding.Views, feature.ID);
+                if (feature.OrderObjBefore != binding.Views.LastModelItem && !AcquiredLoftOrder(binding, feature, job.CheckCancellation)) Need(feature.SetOrderObjBefore(binding.Views.LastModelItem, false), "MODEL_UPDATE_FAILED", "Native loft rejected its retained predecessor."); ModelViewFollowers.CompleteInsertion(binding.Views, feature.ID);
             }
             else
             {
@@ -384,7 +430,8 @@ internal static partial class ModelSketchLifecycleWriter362
                     Need(feature.Status.ToString() == "Ok" && !feature.IsSuppressed && !feature.IsBeyondEndOfPart && feature.HostSolidID == binding.Body.ID && feature.DbEntity.Document != null && feature.DbEntity.Document.ID == owner.ID && contents.Contains(feature.ID) &&
                         selected != null && FeatureProfile(feature) == profile!.ID && profile.HostSolidID == binding.Body.ID && sketch.HostSolidID == binding.Body.ID && contents.Contains(profile.ID) && contents.Contains(sketch.ID) &&
                         after.Projections.Ids.All(id => contents.Contains(id) && id.GetObjectOfType<ProjectionSketchEnt>() is { } projection && projection.HostSolidID == binding.Body.ID) &&
-                        dependencies != null && dependencies.Contains(profile.ID) && FeatureReferences(binding).All(dependencies.Contains) && feature.OrderObjBefore == binding.Views.LastModelItem,
+                        dependencies != null && dependencies.Contains(profile.ID) && FeatureReferences(binding).All(dependencies.Contains) &&
+                        (feature.OrderObjBefore == binding.Views.LastModelItem || AcquiredLoftOrder(binding, feature, job.CheckCancellation)),
                         "PROFILE_OWNERSHIP_MISMATCH", "Native feature/profile/sketch/reference composition, ownership, predecessor or forward dependencies differ from the request.");
                     if (feature is ExtrudeAlongPathFeature swept && binding.Edit is ModelProfileSweep362 sweep)
                     {

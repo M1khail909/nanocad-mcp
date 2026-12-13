@@ -112,6 +112,10 @@ public sealed record Arguments(string? BridgeId, string? DocumentId, string? Exp
     public ModelSupportRecoveryPreview? SupportRecoveryPreview { get; init; }
     public string[]? ModelFeatureDeletionIds { get; init; }
     public SheetPlacementRequest? SheetPlacement { get; init; }
+    public SectionMaterialRequest? SectionMaterial { get; init; }
+    public DimensionCoverageRequest? DimensionCoverage { get; init; }
+    public DrawingReviewRequest? DrawingReview { get; init; }
+    public string[]? DimensionCrossings { get; init; }
     public bool IncludeGeometrySources { get; init; }
     public int? HatchContourIndex { get; init; }
     public int? GeometrySourceMarker { get; init; }
@@ -130,8 +134,12 @@ public sealed record Arguments(string? BridgeId, string? DocumentId, string? Exp
     public ModelFaceQuery? FaceQuery { get; init; }
     public ModelEdgeQuery? EdgeQuery { get; init; }
     public BoreQuery? BoreQuery { get; init; }
+    public BoreGroupQuery? BoreGroupQuery { get; init; }
+    public SolidRecognitionQuery? RecognitionQuery { get; init; }
     public string? HistoryFocus { get; init; }
     public bool IncludeDownstreamHistory { get; init; }
+    public bool IncludeChangeReview { get; init; }
+    public string? ReviewLayoutHandle { get; init; }
     public string? VariableFeatureId { get; init; }
     public string? ImpactVariableId { get; init; }
     public QueryBlock407? QueryBlock { get; init; }
@@ -177,7 +185,7 @@ public static class Validation
             allowed.UnionWith(new[] { "document_id", "expected_revision" });
         if (operation is "get_selection" or "query_objects") allowed.UnionWith(new[] { "page_size", "cursor" });
         if (operation == "query_objects") allowed.UnionWith(new[] { "space", "types", "layers", "bounds", "text", "block_definition", "body_name", "summary_only" });
-        if (operation == "inspect_objects") allowed.UnionWith(new[] { "handles", "sections", "erase_assessment" });
+        if (operation == "inspect_objects") allowed.UnionWith(new[] { "handles", "sections", "erase_assessment", "dimension_coverage" });
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in input.EnumerateObject())
             if (!seen.Add(property.Name) || !allowed.Contains(property.Name))
@@ -256,7 +264,10 @@ public static class Validation
             BodyName = ReadString("body_name", Wire.MaxRequestBytes),
             QueryBlock = TargetedRead407.BlockFilter(input),
             DetailSections = TargetedRead407.Sections(input),
-            EraseAssessment = eraseAssessment
+            EraseAssessment = eraseAssessment,
+            DimensionCoverage = input.TryGetProperty("dimension_coverage", out var coverage) ?
+                eraseAssessment ? throw InputError.Create("$.dimension_coverage", "Request coverage separately from erase assessment.") :
+                DimensionCoverageRequest.Parse(coverage, handles) : null
         };
     }
 }

@@ -39,6 +39,77 @@ internal static class LibraryBlockDwgTests
 
     internal static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("library Continuous reuse keeps template comments only with a matching unpatterned native pair and unchanged target", () =>
+        {
+            static JsonElement Line(string description, bool scaled = false, double length = 0, double[]? dashes = null) =>
+                Wire.Element(new
+                {
+                    type = "linetype",
+                    AsciiDescription = description,
+                    Comments = description,
+                    IsScaledToFit = scaled,
+                    PatternLength = length,
+                    dashes = dashes ?? Array.Empty<double>()
+                });
+            var empty = Line(""); var target = Line("Solid line");
+            var preserved = LibraryBlockMetadataComparison.CompareSymbolAppearance(empty, target, target, true);
+            Need(preserved.Difference == null && preserved.PreservedDescription && !preserved.TargetChanged,
+                "An empty source description rejected the unchanged native Continuous template.");
+            Need(LibraryBlockMetadataComparison.CompareSymbolAppearance(empty, target, target, false).Difference?.path == "$/AsciiDescription" &&
+                LibraryBlockMetadataComparison.CompareSymbolAppearance(empty, target, null, true).Difference != null &&
+                LibraryBlockMetadataComparison.CompareSymbolAppearance(Line("Shop note"), target, target, true).Difference != null &&
+                LibraryBlockMetadataComparison.FirstDifference(empty, target)?.path == "$/AsciiDescription",
+                "An ordinary mapped symbol, missing witness, source comment or user metadata inherited the Continuous exception.");
+            var changed = LibraryBlockMetadataComparison.CompareSymbolAppearance(empty, empty, target, true);
+            Need(changed.TargetChanged && changed.Difference?.path == "$/AsciiDescription" &&
+                changed.Difference.expected.value?.GetString() == "Solid line" && changed.Difference.actual.value?.GetString() == "",
+                "Replacing a target-only description with the source value escaped detection.");
+            var scaled = Line("Solid line", true);
+            var altered = LibraryBlockMetadataComparison.CompareSymbolAppearance(empty, scaled, scaled, true);
+            Need(!altered.PreservedDescription && altered.Difference?.path == "$/IsScaledToFit",
+                "A legitimate template description hid changed linetype semantics.");
+            var dashed = Line("Solid line", length: 5, dashes: [3, -2]);
+            Need(LibraryBlockMetadataComparison.CompareSymbolAppearance(Line("", length: 5, dashes: [3, -2]), dashed, dashed, true).Difference != null,
+                "A dashed linetype acquired the unpatterned Continuous rule.");
+            return Task.CompletedTask;
+        });
+        await test("library symbol diagnostics skip accepted numeric noise and point to the changed native field", () =>
+        {
+            var expected = Wire.Element(new { type = "layer", scale = 1d, linetype = "16", material = "20" });
+            var actual = Wire.Element(new { type = "layer", scale = 1d + 1e-13, linetype = "77", material = "20" });
+            var result = LibraryBlockMetadataComparison.CompareSymbolAppearance(expected, actual, null, false);
+            Need(result.Difference?.path == "$/linetype" && result.Difference.expected.value?.GetString() == "16" &&
+                result.Difference.actual.value?.GetString() == "77" && LibraryBlockMetadataComparison.FirstDifference(expected, actual)?.path == "$/scale",
+                "Appearance diagnostics and exact metadata equality used the same numeric policy.");
+            return Task.CompletedTask;
+        });
+        await test("library material roles translate only native display references and never authorize metadata", () =>
+        {
+            // Each database reuses the same numeric handles for different roles.
+            var roles = LibraryBlockMetadataReferences.BuiltInMaterialPairs(
+                (ByLayer: "0021", ByBlock: "22", Global: "20"), (ByLayer: "20", ByBlock: "21", Global: "22"));
+            var ids = new Dictionary<string, string> { ["8B"] = "92" };
+            string Map(string handle, string member = "material", bool metadata = false) =>
+                LibraryBlockMetadataReferences.MapCloneMember(member, handle, metadata, ids, roles);
+            Need(Map("21") == "20" && Map("22") == "21" && Map("20") == "22" && Map("8B") == "92",
+                "Material comparison used matching handle text or ignored an ordinary native clone.");
+            const string mismatch = "NATIVE_BLOCK_LIBRARY_MISMATCH";
+            Reject(() => Map("21", metadata: true), mismatch);
+            foreach (var member in new[] { "layer", "definition", "linetype", "style", "plot_id", "handle" })
+                Reject(() => Map("21", member), mismatch);
+            Reject(() => Map("88"), mismatch);
+            Reject(() => LibraryBlockMetadataReferences.MapCloneMember("material", "21", false, ids), mismatch);
+            Reject(() => LibraryBlockMetadataReferences.MapHandleReference(Wire.Element(new { code = 1005, value = "21" }), ids), mismatch);
+            Need(ids.Count == 1, "A built-in role leaked into the native clone map.");
+            ids["21"] = "22";
+            Reject(() => Map("21"), mismatch);
+            ids["21"] = "20";
+            Need(Map("21") == "20" && Map("21", metadata: true) == "20", "A consistent native IdMapping row was lost.");
+            Reject(() => LibraryBlockMetadataReferences.BuiltInMaterialPairs(("21", "0021", "20"), ("A", "B", "C")), mismatch);
+            Reject(() => LibraryBlockMetadataReferences.BuiltInMaterialPairs(("21", "22", "20"), ("A", "B", "0a")), mismatch);
+            Reject(() => LibraryBlockMetadataReferences.BuiltInMaterialPairs(("21", "0", "20"), ("A", "B", "C")), "INVALID_HANDLE");
+            return Task.CompletedTask;
+        });
         await test("library auxiliary registrations cannot leak into native ID handle or XData application consumers", () =>
         {
             var identifiers = new Dictionary<int, int> { [7] = 70, [8] = 80 };

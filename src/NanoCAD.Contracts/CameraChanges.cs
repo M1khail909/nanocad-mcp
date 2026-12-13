@@ -95,6 +95,31 @@ public static class CameraChangeValidation
             Near(a.width, b.width) && Near(a.height, b.height) && Near(a.twist_radians, b.twist_radians) &&
             Near(a.front_clip_distance, b.front_clip_distance) && Near(a.back_clip_distance, b.back_clip_distance);
     }
+    public static bool MatchesRendererProjection(CameraView stored, CameraView actual, CameraRendererState370 renderer,
+        Point3 viewX, Point3 viewY)
+    {
+        // The editor record may lag one native zoom. Compare the projection
+        // of the retained renderer itself, including its center and scale.
+        if (renderer.perspective || renderer.pixel_size_mm <= 0 || !double.IsFinite(renderer.pixel_size_mm) ||
+            renderer.viewport_pixels.Length != 2 || renderer.viewport_pixels.Any(x => !double.IsFinite(x) || x <= 0) ||
+            renderer.eye_mm.Length != 3 || renderer.target_mm.Length != 3 || renderer.up_direction_wcs.Length != 3)
+            return false;
+        var eye = renderer.eye_mm.Zip(renderer.target_mm, (a, b) => a - b).ToArray();
+        if (eye.All(x => x == 0) || eye.Any(x => !double.IsFinite(x))) return false;
+        var up = renderer.up_direction_wcs;
+        double length = Math.Sqrt(up.Sum(x => x * x));
+        if (!(length > 0) || !double.IsFinite(length) || (up[0] * viewY.X + up[1] * viewY.Y + up[2] * viewY.Z) / length < 1 - 1e-10) return false;
+        var expected = stored with
+        {
+            target_wcs = renderer.target_mm,
+            center_view = new[] { 0d, 0d },
+            direction_wcs = eye,
+            width = renderer.pixel_size_mm * renderer.viewport_pixels[0],
+            height = renderer.pixel_size_mm * renderer.viewport_pixels[1]
+        };
+        return SameUntwistedOrthographicProjection(expected, actual, viewX, viewY);
+    }
+
     public static bool SameUntwistedOrthographicProjection(CameraView a, CameraView b, Point3 viewX, Point3 viewY)
     {
         // This is equality of the projected position of EVERY world point:

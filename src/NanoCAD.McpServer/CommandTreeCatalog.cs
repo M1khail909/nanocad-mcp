@@ -57,14 +57,14 @@ internal static class CommandTreeCatalog
                 Branch("modify_structure", name => !Sheet(name));
                 break;
             case "direct3d":
-                title = "Direct 3D"; purpose = "Solid construction, boolean and supported face/solid finishing; inspect actual topology and result.";
-                foreach (var tool in new[] { "inspect_objects", "analyze_geometry", "inspect_solid_topology" }) Add(tool);
-                Branch("create_entities", name => DirectKinds.Contains(name));
+                title = "Direct 3D"; purpose = "Direct bodies, path and region sources, Boolean and finishing edits. For body reflection use transform_solid or transform_copy. The mirror and explode_native helpers apply to supported profiles.";
+                foreach (var tool in new[] { "query_objects", "inspect_objects", "analyze_geometry", "inspect_solid_topology" }) Add(tool);
+                Branch("create_entities", name => DirectKinds.Contains(name) || name is "Helix" or "Region" or "Spline" or "Circle" or "Polyline" or "Arc" or "Line" or "Ellipse");
                 Branch("modify_entities", name => DirectEdits.Contains(name) || CommonEdits.Contains(name));
                 break;
             case "parametric":
                 title = "Parameters and retained part features"; purpose = "Actual model history, parameters, drawing constraints, supported profiles and dependent features. Catalog routes do not promise every native combination.";
-                foreach (var tool in new[] { "inspect_model_history", "get_model_variables", "inspect_sketch_constraints", "inspect_constraints", "inspect_solid_topology", "set_model_parameter" }) Add(tool);
+                foreach (var tool in new[] { "query_objects", "inspect_model_history", "get_model_variables", "inspect_sketch_constraints", "inspect_constraints", "inspect_solid_topology", "set_model_parameter", "analyze_geometry" }) Add(tool);
                 Branch("create_entities", Model);
                 Branch("modify_entities", name => Model(name) || InternalSketch(name) || DrawingDriver(name));
                 break;
@@ -106,7 +106,21 @@ internal static class CommandTreeCatalog
     {
         if (!ToolCatalog.OperationNames.Contains(tool, StringComparer.Ordinal)) throw new InvalidOperationException("Command-tree route is not a published tool.");
         var route = new JsonObject { ["tool"] = "nanocad." + tool };
-        if (variants is not null) route["variants"] = Strings(variants);
+        if (variants is not null)
+        {
+            var names = variants.ToArray();
+            route["variants"] = Strings(names);
+            if (tool == "modify_entities" && names.Any(name => NanoCAD.Contracts.NativeOperationLimits.Warning(name) != null))
+                route["host_limits"] = ToolUsage.ModifyEntitiesHostLimits;
+        }
+        if (tool == "analyze_geometry")
+        {
+            // Published measurements carry the complete discriminator enum.
+            // The full contract has one separate schema per measurement.
+            var published = ToolCatalog.Tools.Single(t => t.Name == "nanocad.analyze_geometry").InputSchema;
+            route["modes"] = Strings(published.GetProperty("properties").GetProperty("mode").GetProperty("enum")
+                .EnumerateArray().Select(value => value.GetString()!));
+        }
         return route;
     }
     private static IEnumerable<string> Branches(string tool)

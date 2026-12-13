@@ -12,6 +12,9 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
     public const string WindowSource = "windows_graphics_capture";
     public bool NativeGraphics { get; init; }
     public bool ExternalPng { get; init; }
+    public bool InspectionStyle { get; init; }
+    public JsonElement? SolidView { get; init; }
+    public const string Inspection = "inspection";
     public bool ViewportOnly { get; init; }
     public CaptureWorldBounds? Bounds { get; init; }
     public string? CameraToken { get; init; }
@@ -22,13 +25,23 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
         if (input.ValueKind != JsonValueKind.Object) throw new DomainException("INVALID_ARGUMENT", "Capture request must be an object.");
         string? bridge = null, capture = null, cameraToken = null; int edge = 0; bool inline = false, viewportOnly = false;
         CaptureWorldBounds? bounds = null;
-        bool native = false, external = false; string selected = WindowSource;
+        JsonElement? solidView = null;
+        bool native = false, external = false, inspection = false; string selected = WindowSource;
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in input.EnumerateObject())
         {
             if (!names.Add(property.Name)) throw new DomainException("INVALID_ARGUMENT", "Duplicate capture argument.");
             switch (property.Name)
             {
+                case "solid_view":
+                    SolidInspectionView.Parse(property.Value);
+                    solidView = property.Value.Clone();
+                    break;
+                case "drawing_style":
+                    if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() != Inspection)
+                        throw new DomainException("INVALID_ARGUMENT", "Unknown drawing style.");
+                    inspection = true;
+                    break;
                 case "source":
                     if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() is not (SavedDrawing or CurrentDrawing or WindowSource))
                         throw new DomainException("INVALID_ARGUMENT", "Unknown capture source.");
@@ -77,6 +90,10 @@ public sealed record VisualCaptureBridgeArguments(string BridgeId, string Captur
         if (!native && (bounds == null) != (cameraToken == null))
             throw new DomainException("INVALID_ARGUMENT", "A region capture must include bounds and its observed camera token.");
         if (external && !native) throw new DomainException("INVALID_ARGUMENT", "External raster pixels require a drawing-backed capture.");
-        return new(bridge, capture, edge, inline) { ViewportOnly = viewportOnly, Bounds = bounds, CameraToken = cameraToken, NativeGraphics = native, SelectedSource = selected, ExternalPng = external };
+        if (solidView != null && (!inspection || selected != CurrentDrawing || external || viewportOnly))
+            throw new DomainException("INVALID_ARGUMENT", "solid_view requires current_drawing with drawing_style=inspection and no viewport crop.");
+        if (inspection && (!native || external))
+            throw new DomainException("INVALID_ARGUMENT", "Inspection style requires a drawing source without raster_pixels.");
+        return new(bridge, capture, edge, inline) { ViewportOnly = viewportOnly, Bounds = bounds, CameraToken = cameraToken, NativeGraphics = native, SelectedSource = selected, ExternalPng = external, InspectionStyle = inspection, SolidView = solidView };
     }
 }

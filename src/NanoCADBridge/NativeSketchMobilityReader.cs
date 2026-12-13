@@ -11,7 +11,8 @@ internal static class NativeSketchMobilityReader
     // GetAllItemsGeometry includes abstract profile curves that need not be
     // independently editable DbGeometry objects. Read access grants no write token.
     internal static SketchMobilityReport Read(PlanarSketch sketch, Constraints2D manager,
-        NativeConstraintInventory.Result inventory, SketchConstraintSpec[]? proposed, SketchMobilityMotion[]? preserve, Action cancel)
+        NativeConstraintInventory.Result inventory, SketchConstraintSpec[]? proposed, SketchMobilityMotion[]? preserve, Action cancel,
+        Action<int, int?, int, int>? observeCounts = null)
     {
         var frame = DrawingWorkplaneNative.FromSketch(sketch);
         var projections = sketch.GetContainingObjects(false, true, false);
@@ -75,6 +76,7 @@ internal static class NativeSketchMobilityReader
             construction.Add(new(operand.ObjectId, Wire.Element(new { kind = "point", point = new[] { p.X, p.Y, p.Z } })));
         }
         complete &= projected.IsSubsetOf(observed);
+        observeCounts?.Invoke(geometry.GetProperty("elements").GetArrayLength(), projections?.Count, members.Count, construction.Count);
         var inputs = new NativeSketchMembers385.Snapshot(sketch, frame, members.ToArray(), default, "", construction.ToArray(), []);
         return NativeSketchMobility.Plan(inputs, manager, inventory.Ids, complete, proposed, cancel, preserve: preserve, geometryOnly: true);
     }

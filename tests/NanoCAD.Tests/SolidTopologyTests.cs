@@ -1,6 +1,7 @@
 using System.Text.Json;
 using NanoCAD.Contracts;
 using NanoCAD.McpServer;
+using NanoCADBridge;
 
 internal static class SolidTopologyTests
 {
@@ -37,6 +38,30 @@ internal static class SolidTopologyTests
                !tool.OutputSchema!.Value.GetRawText().Contains("model_face_id") ||
                !tool.OutputSchema!.Value.GetRawText().Contains("face_token"))
                 throw new Exception("Native and B-rep face identities were conflated in the contract.");
+            return Task.CompletedTask;
+        });
+        await test("sleeve end planes are distinct from stepped bore shoulders", () =>
+        {
+            var sleeve = new BoreTraversal("inside");
+            if (sleeve.Next() != "inside" ||
+                sleeve.Connect("top", "outside", true) != BoreConnection.EndPlane ||
+                sleeve.Connect("bottom", "outside", true) != BoreConnection.EndPlane ||
+                sleeve.Next() != null || sleeve.ShoulderIds.Length != 0)
+                throw new Exception("An external wall was followed or a sleeve end was counted as a shoulder.");
+            var step = new BoreTraversal("narrow");
+            if (step.Next() != "narrow" || step.Connect("seat", "wide", false) != BoreConnection.Shoulder ||
+                step.Next() != "wide" || step.Connect("seat", "narrow", false) != BoreConnection.Shoulder ||
+                step.Next() != null || !step.ShoulderIds.SequenceEqual(["seat"]))
+                throw new Exception("The reverse incidence must retain one shoulder and visit each stage once.");
+            if (step.Connect("other", "unknown", null) != BoreConnection.Unresolved ||
+                step.Next() != null || !step.ShoulderIds.SequenceEqual(["seat"]))
+                throw new Exception("An unobserved material side was interpreted as a known connection.");
+            if (BoreTraversal.Form(["opening", "opening"], false) != "through" ||
+                BoreTraversal.Form(["flat_bottom", "opening"], false) != "blind" ||
+                BoreTraversal.Form(["flat_bottom", "flat_bottom"], false) != "enclosed" ||
+                BoreTraversal.Form(["unresolved", "opening"], false) != "partial" ||
+                BoreTraversal.Form(["opening", "opening"], true) != "partial")
+                throw new Exception("Bore classification must require two known ends and a resolved traversal.");
             return Task.CompletedTask;
         });
         await test("bore recognition binds its seed to the selected solid snapshot", () =>

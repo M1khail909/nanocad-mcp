@@ -112,7 +112,9 @@ internal static class AuditServerRoutingTests
                             continue;
                         }
                         if (tool.Name is "nanocad.inspect_model_history" or "nanocad.inspect_solid_topology" or "nanocad.set_model_parameter" or "nanocad.analyze_point_cloud" or
-                            "nanocad.get_drawing_views" or "nanocad.query_objects" or "nanocad.inspect_block" or "nanocad.inspect_point_cloud")
+                            "nanocad.get_drawing_views" or "nanocad.query_objects" or "nanocad.inspect_block" or "nanocad.inspect_point_cloud" or
+                            "nanocad.inspect_objects" or "nanocad.get_operation_result" or "nanocad.capture_view" or
+                            "nanocad.get_document" or "nanocad.get_model_variables")
                         {
                             var operationName = tool.Name["nanocad.".Length..];
                             if (!JsonNode.DeepEquals(WithoutDescriptions(tool.InputSchema), WithoutDescriptions(published.InputSchema)) ||
@@ -283,6 +285,30 @@ internal static class AuditServerRoutingTests
                 throw new Exception("Guidance accepted the envelope option " + description + ".");
             }
         });
+        await test("the command index reaches every callable analysis mode through its modes field", async () =>
+        {
+            var discovered = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string section in new[] { "2d", "direct3d", "parametric" })
+            {
+                var query = new Dictionary<string, JsonElement>
+                {
+                    ["topic"] = JsonSerializer.SerializeToElement("commands"),
+                    ["section"] = JsonSerializer.SerializeToElement(section)
+                };
+                var commands = JsonSerializer.Deserialize<JsonElement>(await ReadGuidance(query));
+                var route = commands.GetProperty("routes").EnumerateArray()
+                    .Single(row => row.GetProperty("tool").GetString() == "nanocad.analyze_geometry");
+                var modes = route.GetProperty("modes").EnumerateArray().Select(v => v.GetString()!).ToArray();
+                if (modes.Length == 0 || modes.Distinct(StringComparer.Ordinal).Count() != modes.Length)
+                    throw new Exception("Empty or repeated analysis mode in " + section);
+                discovered.UnionWith(modes);
+            }
+            var published = ToolCatalog.Tools.Single(t => t.Name == "nanocad.analyze_geometry").InputSchema;
+            var accepted = published.GetProperty("properties").GetProperty("mode").GetProperty("enum");
+            if (!discovered.SetEquals(accepted.EnumerateArray().Select(m => m.GetString()!)) ||
+                !discovered.SetEquals(NanoCAD.Contracts.GeometryAnalysisValidation.Modes))
+                throw new Exception("Published modes, command routes and parser differ.");
+        });
         await test("focused geometry guidance selects every analysis mode accepted by the parser", async () =>
         {
             var request = new Dictionary<string, JsonElement>
@@ -370,6 +396,35 @@ internal static class AuditServerRoutingTests
                     .Single(route => route.GetProperty("tool").GetString() == "nanocad." + operation)
                     .GetProperty("variants").EnumerateArray().Select(value => value.GetString()!).ToHashSet(StringComparer.Ordinal);
             }
+        });
+        await test("direct modeling discovery carries the host limits through both focused schemas and operation help", async () =>
+        {
+            static Task<string> Read(object input) => ReadGuidance(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(input))!);
+            var tree = JsonSerializer.Deserialize<JsonElement>(await Read(new { topic = "commands", section = "direct3d" }));
+            var routes = tree.GetProperty("routes").EnumerateArray().ToDictionary(route => route.GetProperty("tool").GetString()!);
+            if (!routes.ContainsKey("nanocad.query_objects") ||
+                !routes["nanocad.create_entities"].GetProperty("variants").EnumerateArray().Any(n => n.GetString() == "Helix") ||
+                !routes["nanocad.analyze_geometry"].GetProperty("modes").EnumerateArray().Any(n => n.GetString() == "minimum_wall"))
+                throw new Exception("A path, target or measurement is undiscoverable in direct modeling.");
+            string[] limits = ["transform_faces", "remove_faces", "extrude_faces_along_path", "imprint_solid"];
+            foreach (string variant in limits)
+            {
+                var treeLimits = routes["nanocad.modify_entities"].GetProperty("host_limits").GetString()!;
+                if (!treeLimits.Contains(variant)) throw new Exception("Missing tree warning for " + variant);
+                foreach (bool include_envelope in new[] { true, false })
+                {
+                    string raw = await Read(new { topic = "schema", operation = "modify_entities", variant, include_envelope });
+                    var focused = JsonSerializer.Deserialize<JsonElement>(raw);
+                    var item = include_envelope ? focused.GetProperty("properties").GetProperty("operations").GetProperty("items") : focused.GetProperty("item_schema");
+                    string description = item.GetProperty("description").GetString()!;
+                    var help = await Read(new { topic = "operation", operation = "modify_entities", variant, include_envelope });
+                    if (!description.Contains("NotImplementedYet") || !description.Contains(variant) || !help.Contains("NotImplementedYet"))
+                        throw new Exception("Missing focused host limitation for " + variant);
+                }
+            }
+            var valid = await Read(new { topic = "operation", operation = "modify_entities", variant = "extrude_faces" });
+            if (valid.Contains("NotImplementedYet") || !valid.Contains("snapshot_token") || !valid.Contains("topology_token"))
+                throw new Exception("A supported face route lost its token mapping or absorbed another operation's warning.");
         });
         await test("server historical result declares the optional qualified write revision", () =>
         {

@@ -38,7 +38,8 @@ internal static class CadProjectedDimensionAssociationReader
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static object? ReadLoaded(Db.Dimension source, EntitySummary summary, Action cancel, bool includeDesignSource = true, bool viewAnchorsOnly = false)
+    internal static object? ReadLoaded(Db.Dimension source, EntitySummary summary, Action cancel, bool includeDesignSource = true,
+        bool viewAnchorsOnly = false, bool reportMissingAnchors = false)
     {
         bool recognized = false;
         bool storedAvailable = false;
@@ -110,7 +111,7 @@ internal static class CadProjectedDimensionAssociationReader
             int status = read(owner.ID.ToString(), dimensionId, state, flags, markers, parameters, data,
                 points, lengths, text, 0, out int requiredText);
             recognized = state[0] == 1;
-            if (viewAnchorsOnly && status == 1 && !recognized && state[4] == 0 &&
+            if ((viewAnchorsOnly || reportMissingAnchors) && status == 1 && !recognized && state[4] == 0 &&
                 flags[0] == 1 && flags[4] == 1 && flags[8] == 1)
             {
                 storedAvailable = true;

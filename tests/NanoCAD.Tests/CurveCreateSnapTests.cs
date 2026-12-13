@@ -119,6 +119,29 @@ internal static class CurveCreateSnapTests
                 "Focused Circle help is missing the tangent option.");
             return Task.CompletedTask;
         });
+        await test("a repeated tangent root stays unique between two separated contacts and no contact", () =>
+        {
+            foreach (double halfWidth in new[] { 10, 20, 40, 50, 60, 100 })
+                foreach (int radius in Enumerable.Range(1, 12))
+                    foreach (int sourceRadius in Enumerable.Range(1, 10))
+                    {
+                        var line = new TangentCircleGeometry.Line(new(-halfWidth, 0), new(halfWidth, 0));
+                        var source = new TangentCircleGeometry.Round(new(0, 2 * radius + sourceRadius), sourceRadius);
+                        var solution = TangentCircleGeometry.Solve([line, source], radius).Single();
+                        Check(Math.Abs(solution.Center.X) < 1e-10 && Math.Abs(solution.Center.Y - radius) < 1e-10
+                            && Math.Abs(solution.Radius - radius) < 1e-10, "The repeated root lost its exact contact.");
+                    }
+            TangentCircleGeometry.Solution[] At(double y) => TangentCircleGeometry.Solve(
+                [new TangentCircleGeometry.Round(new(0, y), 5), new TangentCircleGeometry.Line(new(20, 0), new(-20, 0))],
+                2).OrderBy(s => s.Center.X).ToArray();
+            Check(At(9 + 1e-8).Length == 0 && At(9).Length == 1, "An unreachable circle was snapped into contact.");
+            double lower = 9 - 1e-8;
+            var pair = At(lower);
+            double x = Math.Sqrt(49 - (lower - 2) * (lower - 2));
+            Check(pair.Length == 2 && Math.Abs(pair[0].Center.X + x) < 1e-9 && Math.Abs(pair[1].Center.X - x) < 1e-9,
+                "Nearby distinct contacts were merged.");
+            return Task.CompletedTask;
+        });
         await test("tangent branch solver covers lines, internal circles and three circular supports", () =>
         {
             var x = new TangentCircleGeometry.Line(new(-60, 0), new(60, 0));

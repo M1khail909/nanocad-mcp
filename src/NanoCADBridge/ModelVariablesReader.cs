@@ -7,7 +7,7 @@ namespace NanoCADBridge;
 
 internal static class ModelVariablesReader
 {
-    public static object Read(Arguments args, DocumentState state, Transaction transaction, ObjectId modelId, string instance, CancellationToken cancellationToken, Action? cancel = null)
+    public static object Read(Arguments args, DocumentState state, Transaction transaction, ObjectId modelId, string instance, CancellationToken cancellationToken, Action? cancel = null, bool reportMissingMetadata = false)
     {
         var loaded = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetName().Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!loaded.Contains("mapimgd") || !loaded.Contains("MapiBaseTypes"))
@@ -18,11 +18,11 @@ internal static class ModelVariablesReader
         if (id.IsErased || id.IsEffectivelyErased) throw new DomainException("OBJECT_ERASED", "The variable source body was erased.");
         if (transaction.GetObject(id, OpenMode.ForRead) is not Entity entity || entity.OwnerId != modelId)
             throw new DomainException("OUT_OF_SCOPE", "Variable source must be a top-level Model Space body.");
-        return ReadMultiCad(state, bits, new EntityRef(instance, state.Id, args.Handles[0]), cancellationToken, cancel, args.VariableFeatureId, args.ImpactVariableId);
+        return ReadMultiCad(state, bits, new EntityRef(instance, state.Id, args.Handles[0]), cancellationToken, cancel, args.VariableFeatureId, args.ImpactVariableId, reportMissingMetadata);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static object ReadMultiCad(DocumentState state, long handle, EntityRef source, CancellationToken cancellationToken, Action? cancel, string? featureId, string? variableId)
+    private static object ReadMultiCad(DocumentState state, long handle, EntityRef source, CancellationToken cancellationToken, Action? cancel, string? featureId, string? variableId, bool reportMissingMetadata)
     {
         void Budget()
         {
@@ -47,7 +47,7 @@ internal static class ModelVariablesReader
         HashSet<Multicad.McObjectId>? relevant = null;
         var unknownConsumers = new List<string>();
         var impact = variableId == null ? null : new ModelVariableImpact(variableId, ids, body,
-            manager.GetDependentOnVariables, manager.GetDependentOn3dObjects, Budget);
+            manager.GetDependentOnVariables, manager.GetDependentOn3dObjects, manager.GetDependentOn2dConstraints, Budget);
         if (featureId != null)
         {
             var members = ModelInventoryBudget.History(body, Budget);
@@ -87,6 +87,7 @@ internal static class ModelVariablesReader
         var featureBindings = new Dictionary<Multicad.McObjectId, Dictionary<Multicad.McObjectId, (string Role, string Unit, double Value)>>();
         var nativeHoleBindings = new Dictionary<Multicad.McObjectId, ModelHoleNativeControl.Binding>();
         var bindingNotes = new List<object>();
+        var missing = new List<string>();
         foreach (var id in ids)
         {
             Budget();
@@ -94,7 +95,17 @@ internal static class ModelVariablesReader
             ModelVariableImpact.Links? traced = null;
             if (impact != null && !impact.Reached.TryGetValue(id, out traced)) continue;
             var info = manager.GetVariableInfo(id);
-            if (info == null) throw new DomainException("VARIABLES_UNAVAILABLE", "Variable metadata is unavailable.");
+            // The SDK allows GetVariableInfo to return null even for an ID just
+            // enumerated by GetAllVariables. Only public observation can be partial.
+            if (info == null)
+            {
+                string key = id.ToString();
+                if (!reportMissingMetadata)
+                    throw new DomainException("VARIABLES_UNAVAILABLE", "The current MCS inventory lacks variable metadata required to verify an edit.", false, new { variable_id = key });
+                bytes.Add(key);
+                missing.Add(key);
+                continue;
+            }
             bool available = manager.GetVariableValue(id, out double value);
             if (available && !double.IsFinite(value)) throw new DomainException("INVALID_GEOMETRY", "Variable value is non-finite.");
             var host = manager.GetVariableHostObjectId(id); string unit = "native_variable_units";
@@ -188,6 +199,8 @@ internal static class ModelVariablesReader
             mc_document_id = document.ID.ToString(),
             source_ref = source,
             focused_feature_id = featureId,
+            selected_metadata_complete = missing.Count == 0,
+            unavailable_variable_ids = missing,
             unavailable_consumer_inventories = unknownConsumers,
             variables,
             parameter_binding_notes = bindingNotes

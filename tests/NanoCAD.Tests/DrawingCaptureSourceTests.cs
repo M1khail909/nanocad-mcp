@@ -39,6 +39,17 @@ internal static class DrawingCaptureSourceTests
             catch (DomainException error) when (error.Error.code == "CAPTURE_CONTEXT_CHANGED") { return; }
             throw new Exception("An unverified drawing receipt was accepted.");
         }
+        await test("detached GS field accepts rounding of the minor pixel axis but rejects a displaced zoom", () =>
+        {
+            double corrected = 765d * 960 / 439;
+            if (!CaptureViewportPixels.RetainsField(960, 439, 1671, 765, corrected, 765) ||
+                !CaptureViewportPixels.RetainsField(439, 960, 765, 1671, 765, corrected) ||
+                CaptureViewportPixels.RetainsField(960, 439, 1671, 765, corrected + 1, 765) ||
+                CaptureViewportPixels.RetainsField(960, 439, 1671, 765, corrected * 1.05, 765 * 1.05) ||
+                CaptureViewportPixels.RetainsField(960, 437, 1671, 765, 765d * 960 / 437, 765))
+                throw new Exception("Bitmap aspect and camera field agreement are different checks.");
+            return Task.CompletedTask;
+        });
         await test("drawing sources imply a viewport and maintain separate saved and current geometry provenance", () =>
         {
             foreach (var source in new[] { "saved_drawing", "current_drawing" })

@@ -27,20 +27,22 @@ Each operation has its own requirements. Read [capabilities and limits](docs/en/
 
 The release includes the MCP server runtime. You do not need Python, a compiler or the nanoCAD SDK to use the packaged application. The integration runs locally; your AI client may send drawing information and images to its provider. Read [data and privacy](docs/en/privacy.md).
 
-## What's new in 466
+## What's new in build 468
 
-MCP can construct tangent circles and create associative stepped sections. Sketch cuts can be located from two boundary edges, and Boolean cuts retain an editable cutting body. Bore inspection measures connected cylindrical stages and identifies openings, flat bottoms and side passages in solids without feature history. [Release notes](RELEASE-NOTES.md#build-466)
+Before changing a dimension, trace the features and drawing views it controls. After the edit, compare the solids, inspect a smooth 3D view or a section, and check dimensions on the sheet. The new guides cover [parametric changes](docs/en/model-change-review.md), [feature recognition](docs/en/solid-recognition.md), [wall thickness and clearance](docs/en/solid-inspection.md) and [drawing review](docs/en/drawing-review.md).
 
 ## Download
 
-Published installers and ready-to-run archives are available on [GitHub Releases](https://github.com/NanocadMCP/nanocad-mcp/releases).
+**[Download nanoCAD MCP 468 for Windows x64](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/NanoCAD-MCP-Setup-468.exe)** · [Release notes](RELEASE-NOTES.md#build-468) · [All releases](https://github.com/NanocadMCP/nanocad-mcp/releases)
 
 | File | Use it for |
 |---|---|
-| `NanoCAD-MCP-Setup-466.exe` | Guided installation and assistant configuration |
-| `nanocad-mcp-local-466.zip` | Manual setup, or installation from an extracted folder |
+| [Windows installer](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/NanoCAD-MCP-Setup-468.exe) | Guided installation and setup for Codex, Claude Desktop or both |
+| [Windows ZIP](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/nanocad-mcp-local-468.zip) | Manual installation with the bundled runtime |
+| [Offline documentation](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/nanocad-mcp-docs-468.zip) | Read the guides and examples without installing the software |
+| [Source code](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/nanocad-mcp-source-468.zip) | Build the project from the release sources |
 
-Checksums for this build are listed in `SHA256SUMS-466.txt`.
+Use the [SHA-256 checksums](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/SHA256SUMS-468.txt) to verify your download. The Windows installer is unsigned.
 
 ## Get started
 

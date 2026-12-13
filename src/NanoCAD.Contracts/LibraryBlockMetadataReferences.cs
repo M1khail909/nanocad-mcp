@@ -8,6 +8,42 @@ namespace NanoCAD.Contracts;
 // Same-looking DXF1000 text is literal data, never a cross-database alias.
 public static class LibraryBlockMetadataReferences
 {
+    // Only the caller's verified database-local role IDs may enter this
+    // separate table. In particular these pairs are never IdMapping rows.
+    public static IReadOnlyDictionary<string, string> BuiltInMaterialPairs(
+        (string ByLayer, string ByBlock, string Global) source,
+        (string ByLayer, string ByBlock, string Global) target)
+    {
+        var pairs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Pair(string from, string to)
+        {
+            string destination = Validation.NormalizeHandle(to);
+            if (!pairs.TryAdd(Validation.NormalizeHandle(from), destination) || !destinations.Add(destination))
+                throw new DomainException("NATIVE_BLOCK_LIBRARY_MISMATCH", "The native database material roles are not distinct.");
+        }
+        Pair(source.ByLayer, target.ByLayer);
+        Pair(source.ByBlock, target.ByBlock);
+        Pair(source.Global, target.Global);
+        return pairs;
+    }
+
+    public static string MapCloneMember(string member, string sourceHandle, bool metadata,
+        IReadOnlyDictionary<string, string> ids, IReadOnlyDictionary<string, string>? builtInMaterials = null)
+    {
+        bool mapped = ids.TryGetValue(sourceHandle, out var target);
+        if (!metadata && member == "material" && builtInMaterials != null && builtInMaterials.TryGetValue(sourceHandle, out var role))
+        {
+            if (mapped && !string.Equals(target, role, StringComparison.OrdinalIgnoreCase))
+                throw new DomainException("NATIVE_BLOCK_LIBRARY_MISMATCH", "A native clone mapping conflicts with the actual database material role.",
+                    false, new { member, source_handle = sourceHandle, mapped_handle = target, role_handle = role });
+            return role;
+        }
+        if (mapped) return target!;
+        throw new DomainException("NATIVE_BLOCK_LIBRARY_MISMATCH", "The native clone omitted a referenced source identifier mapping.", false,
+            new { member, source_handle = sourceHandle, metadata });
+    }
+
     // Native map rows outside the consumed graph cannot authorize later ID,
     // handle or application-name translations. Classification stays with the
     // native owner/table checks; this only removes the proved auxiliary pair.

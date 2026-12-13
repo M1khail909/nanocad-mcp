@@ -178,12 +178,18 @@ internal static class NativeSketchConstraintWriter385
         return result.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray();
     }
     static void Bytes(Result result, Action cancel) { cancel(); Need(JsonSerializer.SerializeToUtf8Bytes(result, Wire.Json).Length <= Wire.PayloadBudget, "RESPONSE_LIMIT_EXCEEDED", "The actual native sketch receipt exceeds transport bytes."); }
-    // Persistent Auto.Add(false) returned no ID for this exact request on412.
-    // The SDK sample's editor/MCS route remains a different native path; enter
-    // it once and witness the actual editable sketch instead of retrying Auto.
-    static bool EditorCircleCenterFix(SketchConstraintSpec[] specs, NativeSketchMembers385.Snapshot inputs) => specs.Any(spec =>
-        spec.Kind == "fix_point" && spec.FirstPoint == "center" && inputs.Members.Any(member => Key(member.Id).Equals(spec.First, StringComparison.OrdinalIgnoreCase) &&
-            member.Owned && !member.ReferenceOnly && member.Id == member.ObjectId && member.Segment == null && member.NativeType == "kCircArc" && member.Curve.Kind == "circle"));
+    // 3DCore.h get2dConstraintsManager: Auto outside the editor selects
+    // the internal pseudo-network. On this host it returns no new ID for
+    // these circle constraints. Choose the managed sample's MCS route
+    // before any setter and never submit a failed add to another network.
+    static bool EditorCircle(SketchConstraintSpec[] specs, NativeSketchMembers385.Snapshot inputs)
+    {
+        bool Circle(string? id) => inputs.Members.Any(member => Key(member.Id).Equals(id, StringComparison.OrdinalIgnoreCase) &&
+            member.Owned && !member.ReferenceOnly && member.Id == member.ObjectId && member.Segment == null &&
+            member.NativeType == "kCircArc" && member.Curve.Kind == "circle");
+        return specs.Any(spec => Circle(spec.First) && (spec.Kind == "radius" ||
+            spec.Kind == "fix_point" && spec.FirstPoint == "center" || spec.Kind == "concentric" && Circle(spec.Second)));
+    }
     // SDK3DCore: Auto outside editing returns the internal sketch network.
     // Existing owned inputs already have that complete network. Submit their
     // relation-only change there, without imposing the geometry sample's
@@ -273,8 +279,19 @@ internal static class NativeSketchConstraintWriter385
             var reserve = specs.Select(s => new SketchConstraintChange(Sketch(args), "{FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF}", s.Kind, s.First, s.Second, "{FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF}", s.Value, s.Third)).ToArray(); Bytes(Outcome(before, reserve, project: true), job.CheckCancellation);
             if (selected == null)
             {
-                writeBaseline = EditorCircleCenterFix(specs, before.Inputs) ? null : PersistentBaseline(before, job.CheckCancellation); persistentAdd = writeBaseline != null;
-                if (!persistentAdd) { Trace("native_marker_capture_before"); nativeMarkers = NativeSketchCorrespondence410.Capture(before.Inputs, before.Relations, job.CheckCancellation); }
+                writeBaseline = EditorCircle(specs, before.Inputs) ? null : PersistentBaseline(before, job.CheckCancellation); persistentAdd = writeBaseline != null;
+                if (!persistentAdd)
+                {
+                    Trace("native_marker_capture_before");
+                    before = NativeSketchConstraintState385.EditorBaseline(before, job.CheckCancellation);
+                    nativeMarkers = NativeSketchCorrespondence410.Capture(before.Inputs, before.Relations, job.CheckCancellation,
+                        NativeSketchCorrespondence410.SoleBoundary(before, specs, job.CheckCancellation));
+                    if (before.BodyTransparency == null)
+                    {
+                        using var tx = state.Document.Database.TransactionManager.StartTransaction();
+                        before = before with { BodyTransparency = NativeBodyTransparency445.Capture(before.Part.Body, state, tx, job.CheckCancellation) };
+                    }
+                }
             }
             // Exact current inputs/relations/owner/part state are checked before
             // tracking. No new relation is guessed from a prior failed ID.
@@ -389,6 +406,8 @@ internal static class NativeSketchConstraintWriter385
             }
             if (pendingLiteralSolve == null)
             { before.Sketch.Sketch.DbEntity.Update(); McObjectManager.UpdateAll(); Trace("native_rebuild_before"); Need(before.Part.Body.RebuildPart(), "MODEL_UPDATE_FAILED", "Native retained part rebuild failed."); McObjectManager.UpdateAll(); Trace("native_rebuild_returned"); }
+            if (enteredMapping != null && before.BodyTransparency is { } originalTransparency)
+                NativeBodyTransparency445.Preserve(originalTransparency, state, job.CheckCancellation);
             (NativeSketchConstraintState385.Snapshot State, SketchConstraintChange[] Changes, bool Storage, object? Details) Verify()
             {
                 var comparisonBefore = literalExpectedBefore ?? before!;
@@ -404,7 +423,8 @@ internal static class NativeSketchConstraintWriter385
                 if (selected == null && !persistentAdd)
                 {
                     Need(nativeMarkers != null && enteredMapping != null, "SKETCH_CORRESPONDENCE_UNAVAILABLE", "Native editor identity receipts are unavailable.");
-                    persistentMapping = NativeSketchCorrespondence410.Resolve(nativeMarkers, after.Inputs, after.Relations, job.CheckCancellation, "persistent_after_solve", preserveGeometry: false);
+                    if (comparisonBefore.BodyTransparency is { } original) NativeBodyTransparency445.Verify(original, state, job.CheckCancellation);
+                    persistentMapping = NativeSketchCorrespondence410.PersistentAfterAdd(nativeMarkers, enteredMapping, after.Inputs, after.Relations, job.CheckCancellation);
                     correspondenceReceipt = Wire.Element(new { entered = enteredMapping.Receipt, persistent = persistentMapping.Receipt });
                     expectedBefore = before with { Inputs = NativeSketchCorrespondence410.Inputs(comparisonBefore.Inputs, persistentMapping, job.CheckCancellation), Relations = NativeSketchCorrespondence410.Relations(comparisonBefore.Relations, persistentMapping, job.CheckCancellation) };
                     currentSpecs = specs.Select(spec => NativeSketchCorrespondence410.Spec(spec, persistentMapping)).ToArray();
@@ -474,11 +494,24 @@ internal static class NativeSketchConstraintWriter385
                 if (selected == null) using (var tx = state.Document.Database.TransactionManager.StartTransaction())
                 { var owner = ModelProfileDiscovery348.OwnerDocument(after.Part.Body, state); var drawingOwner = ModelProfileDiscovery348.DrawingDocument(state); actualBindings = actualBindings.Concat(ModelSketchConstraintMetadata379.Bind(actualCreated, after.Part.Representation, owner, drawingOwner, state, tx, job.CheckCancellation)).DistinctBy(b => b.native_id, StringComparer.OrdinalIgnoreCase).ToArray(); }
                 var expectedBindings = persistentMapping == null ? comparisonBefore.Storage : comparisonBefore.Storage.Select(binding => binding with { native_id = persistentMapping.Map(binding.native_id) }).ToArray();
-                var storage = ModelSketchConstraintMetadata379.Compare(oldDesign, newDesign, comparisonBefore.Part.BodyMetadata, after.Part.BodyMetadata, expectedBindings, actualBindings, job.CheckCancellation);
-                bool intent = ModelFeatureReorderState345.Equivalent(NativeSketchConstraintState385.Intent(expectedBefore.Relations, selected == null ? null : Key(selected.Constraint), inputs: expectedBefore.Inputs), NativeSketchConstraintState385.Intent(after.Relations, selected == null ? null : Key(selected.Constraint), addedIds.Concat(systemIds).ToArray(), after.Inputs), job.CheckCancellation);
-                bool design = storage.retained && ModelFeatureReorderState345.Equivalent(oldDesign, storage.design, job.CheckCancellation) && ModelFeatureReorderState345.Equivalent(comparisonBefore.Part.BodyMetadata, storage.body, job.CheckCancellation);
+                var newDriverSketch = selected == null && persistentMapping != null && comparisonBefore.ModelSpaceSketch is { } local &&
+                    local == after.ModelSpaceSketch && newVariables.Any(variable =>
+                        variable.GetProperty("host_object_id").GetString() == local.Sketch &&
+                        variable.GetProperty("sketch_id").GetString() == local.Sketch &&
+                        variable.GetProperty("owner_kind").GetString() == "sketch_dimension" &&
+                        changes.Any(change => change.constraint_id == variable.GetProperty("constraint_id").GetString() &&
+                            change.variable_id == variable.GetProperty("mc_id").GetString())) ? local : null;
+                var storage = ModelSketchConstraintMetadata379.Compare(oldDesign, newDesign, comparisonBefore.Part.BodyMetadata, after.Part.BodyMetadata, expectedBindings, actualBindings, job.CheckCancellation, newDriverSketch);
+                var priorIntent = NativeSketchConstraintState385.Intent(expectedBefore.Relations, selected == null ? null : Key(selected.Constraint), inputs: expectedBefore.Inputs);
+                var currentIntent = NativeSketchConstraintState385.Intent(after.Relations, selected == null ? null : Key(selected.Constraint), addedIds.Concat(systemIds).ToArray(), after.Inputs);
+                bool intent = ModelFeatureReorderState345.Equivalent(priorIntent, currentIntent, job.CheckCancellation);
+                bool designFields = ModelFeatureReorderState345.Equivalent(oldDesign, storage.design, job.CheckCancellation);
+                bool bodyFields = ModelFeatureReorderState345.Equivalent(comparisonBefore.Part.BodyMetadata, storage.body, job.CheckCancellation);
+                bool design = storage.retained && designFields && bodyFields;
                 bool identities = comparisonBefore.Part.Body.ID == after.Part.Body.ID && comparisonBefore.Part.NativeDocument == after.Part.NativeDocument && expectedContents.All(after.Part.Contents.Contains) && after.Part.Contents.Except(expectedContents).All(id => newObjects.Contains(Key(id))) && expectedBefore.Inputs.Members.Select(m => m.Id).ToHashSet().SetEquals(after.Inputs.Members.Select(m => m.Id));
-                bool order = comparisonBefore.Part.Features.SequenceEqual(after.Part.Features) && after.Part.Previous.Keys.Except(comparisonBefore.Part.Previous.Keys, StringComparer.OrdinalIgnoreCase).All(newObjects.Contains) && comparisonBefore.Part.Previous.All(p => after.Part.Previous.TryGetValue(p.Key, out var v) && p.Value == v);
+                var priorOrder = comparisonBefore.Part.Previous.ToDictionary(pair => persistentMapping?.Map(pair.Key) ?? pair.Key,
+                    pair => pair.Value == null ? null : persistentMapping?.Map(pair.Value) ?? pair.Value, StringComparer.OrdinalIgnoreCase);
+                bool order = comparisonBefore.Part.Features.SequenceEqual(after.Part.Features) && after.Part.Previous.Keys.Except(priorOrder.Keys, StringComparer.OrdinalIgnoreCase).All(newObjects.Contains) && priorOrder.All(p => after.Part.Previous.TryGetValue(p.Key, out var v) && p.Value == v);
                 bool IsCreatedRaw(Db.ObjectId raw)
                 {
                     if (selected != null) return false; using var tx = state.Document.Database.TransactionManager.StartTransaction(); var drawingOwner = ModelProfileDiscovery348.DrawingDocument(state); var owner = ModelProfileDiscovery348.OwnerDocument(after.Part.Body, state);
@@ -498,8 +531,49 @@ internal static class NativeSketchConstraintWriter385
                 }
                 object Diagnostic()
                 {
+                    string storageReason = storage.reason;
+                    if (!storage.retained && selected == null)
+                    {
+                        var metadata = after.Sketch.Stored.GetProperty("native_metadata");
+                        if (metadata.TryGetProperty("metadata", out var raw))
+                        {
+                            var records = raw.GetProperty("owned");
+                            string Links(JsonElement ids) => ids.ValueKind != JsonValueKind.Array ? "unobserved" :
+                                ids.GetArrayLength() + "[" + string.Join(",", ids.EnumerateArray().Take(4).Select(id => id.GetString() ?? "null")) + "]";
+                            string Reactors(JsonElement source) => source.TryGetProperty("reactor_observation", out var observed)
+                                ? Links(observed.GetProperty("native_reactor_ids")) : "unobserved";
+                            storageReason += $"; matched_driver_sketch={newDriverSketch != null}; records={records.GetArrayLength()}" +
+                                $"; native_reactors={Reactors(comparisonBefore.Sketch.Stored.GetProperty("native_metadata"))}->{Reactors(metadata)}";
+                            // Retain the identity and ownership of each new
+                            // anchor before the general changed-leaf budget
+                            // can be spent on an entire missing dictionary.
+                            foreach (var record in records.EnumerateArray().Take(4))
+                            {
+                                var common = record.GetProperty("common");
+                                storageReason += $"; {common.GetProperty("runtime_type").GetString()} handle={common.GetProperty("handle").GetString()}" +
+                                    $" owner={common.GetProperty("owner_handle").GetString()} extension={common.GetProperty("extension_handle").GetString() ?? "none"}" +
+                                    $" xdata={common.GetProperty("xdata").ValueKind} reactors={Links(common.GetProperty("reactors"))}";
+                                if (record.TryGetProperty("entries", out var entries))
+                                    storageReason += $" entries={entries.GetArrayLength()}[" + string.Join(",", entries.EnumerateArray().Take(4)
+                                        .Select(entry => entry.GetProperty("handle").GetString() + "/" + entry.GetProperty("owned").GetBoolean())) + "]";
+                            }
+                        }
+                    }
                     var identity = new ModelRepresentationDiagnostics377.Identity(args.Operations[0].Operation, Key(comparisonBefore.Part.Body.ID), comparisonBefore.Part.Representation.Handle.ToString(), after.Part.Representation.Handle.ToString(), comparisonBefore.Part.NativeDocument, after.Part.NativeDocument, comparisonBefore.Part.Preserved.GetProperty("variables_owner").GetString(), after.Part.Preserved.GetProperty("variables_owner").GetString(), null, null, comparisonBefore.Part.BodyMetadata.GetProperty("owned").GetArrayLength(), after.Part.BodyMetadata.GetProperty("owned").GetArrayLength());
-                    return ModelRepresentationDiagnostics377.Describe(identity, [new("retained_design", design, "intended internal motion; exact topology/ID/source/formula/foreign data", oldDesign, newDesign), new("body_metadata", storage.retained, "prior user data/foreign links; exact typed native storage warning boundary", comparisonBefore.Part.BodyMetadata, after.Part.BodyMetadata), new("native_inputs", identities, "same native object/member/segment IDs; intended numeric geometry motion", comparisonBefore.Inputs.Stored, after.Inputs.Stored), new("relation_intent", intent && peers, "selected control/new actual relations only; all old member/peer/fixed intent retained", comparisonBefore.Relations, after.Relations), new("body_display", display, "exact", comparisonBefore.Part.Properties, after.Part.Properties), new("forming_order", order, "all old forming order/assigned predecessors exact", Wire.Element(comparisonBefore.Part.Features), Wire.Element(after.Part.Features)), new("drawing_inventory", drawing, "actual body replacement or returned native relation/dimension only", null, null), new("selected_storage_bindings", storage.retained, storage.reason, Wire.Element(comparisonBefore.Storage), Wire.Element(actualBindings))], job.CheckCancellation);
+                    ModelRepresentationDiagnostics377.Comparison[] checks =
+                    [
+                        new("retained_design", designFields, "topology/ID/source/formula/foreign data", oldDesign, storage.changed && designFields ? newDesign : storage.design),
+                        new("body_metadata", bodyFields, "typed native storage and retained foreign links", comparisonBefore.Part.BodyMetadata, storage.changed && bodyFields ? after.Part.BodyMetadata : storage.body),
+                        new("native_inputs", identities, "native identities after verified correspondence", expectedBefore.Inputs.Stored, after.Inputs.Stored),
+                        new("relation_intent", intent, "retained operands and controls", priorIntent, currentIntent),
+                        new("peer_constraints", peers, "retained peer observations", null, null),
+                        new("body_display", display, "exact", comparisonBefore.Part.Properties, after.Part.Properties),
+                        new("forming_order", order, "forming order and predecessors", Wire.Element(new { comparisonBefore.Part.Features, previous = priorOrder }), Wire.Element(new { after.Part.Features, previous = after.Part.Previous })),
+                        new("drawing_inventory", drawing, "body and returned native helpers", Wire.Element(comparisonBefore.Part.Inventory.Select(id => id.Handle.ToString()).OrderBy(id => id)), Wire.Element(after.Part.Inventory.Select(id => id.Handle.ToString()).OrderBy(id => id))),
+                        new("selected_storage_bindings", storage.retained, storageReason, Wire.Element(expectedBindings), Wire.Element(actualBindings))
+                    ];
+                    var failed = checks.Where(check => check.retained == false).ToArray();
+                    return ModelRepresentationDiagnostics377.Describe(identity, failed.Length > 0 ? failed : checks, job.CheckCancellation);
                 }
                 // Bounded snapshots are emitted by the shared error adapter;
                 // existing user/source data and links are never masked wholesale.

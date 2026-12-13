@@ -225,14 +225,21 @@ public sealed class WriteQueue : IDisposable
             return (job, false);
         }
     }
+    private static Result PendingForCaller(Result committed, string requestId, bool replay)
+    {
+        // The pending marker belongs to this observation. Keep the ledger receipt intact.
+        var warnings = committed.warnings;
+        if (!warnings.Contains(WriteResponseBudget432.CommandPendingWarning, StringComparer.Ordinal))
+            warnings = warnings.Append(WriteResponseBudget432.CommandPendingWarning).ToArray();
+        return WriteJob.ForCaller(committed with { warnings = warnings }, requestId, replay);
+    }
     public async Task<Result> SubmitAsync(Request request, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(Math.Min(request.timeoutMs, ResponseWaitMilliseconds));
         var (job, replay) = Enqueue(request, cancellationToken, deadline.Token);
         if (job.Completion.IsCompleted) return WriteJob.ForCaller(await job.Completion.ConfigureAwait(false), request.requestId, replay);
-        if (replay && job.CommittedResult is { } known) return WriteJob.ForCaller(known with
-        { warnings = new[] { "COMMAND_COMPLETION_PENDING: commit is recorded; refresh document state before a new write." } }, request.requestId, true);
+        if (replay && job.CommittedResult is { } known) return PendingForCaller(known, request.requestId, true);
         using var registration = replay ? default : deadline.Token.Register(job.ResponseWaitExpired);
         try { return WriteJob.ForCaller(await job.Completion.WaitAsync(deadline.Token).ConfigureAwait(false), request.requestId, replay); }
         catch (OperationCanceledException)
@@ -246,8 +253,7 @@ public sealed class WriteQueue : IDisposable
             // Cancellation callbacks and completion may race; preserve a result
             // if already available, otherwise ask for a replay of this same ID.
             if (job.Completion.IsCompleted) return WriteJob.ForCaller(await job.Completion.ConfigureAwait(false), request.requestId, replay);
-            if (job.CommittedResult is { } committed) return WriteJob.ForCaller(committed with
-            { warnings = new[] { "COMMAND_COMPLETION_PENDING: commit is recorded; refresh document state before a new write." } }, request.requestId, replay);
+            if (job.CommittedResult is { } committed) return PendingForCaller(committed, request.requestId, replay);
             return WriteJob.ForCaller(job.Error("WRITE_OUTCOME_PENDING", "Native execution is still pending; the response wait does not cancel already-started work. Repeat exactly the same operation_id and payload in this bridge lifetime to retrieve the result. Do not start dependent edits or restart nanoCAD.", "unknown", cause: job.ExecutionState()), request.requestId, replay);
         }
     }

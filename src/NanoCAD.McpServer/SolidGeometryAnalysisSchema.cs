@@ -46,5 +46,6 @@ internal static class SolidGeometryAnalysisSchema
         interference["distance_evaluated"] = new JsonObject { ["const"] = false }; interference["warning"] = Text();
         var alternatives = (JsonArray)schema["oneOf"]!;
         alternatives.Add(BasicModelingSchema.Obj(containment)); alternatives.Add(BasicModelingSchema.Obj(interference));
+        InspectionSchema.Outputs(alternatives);
     }
 }

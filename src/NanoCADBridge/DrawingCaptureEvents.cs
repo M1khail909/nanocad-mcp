@@ -71,7 +71,7 @@ internal sealed class DrawingCaptureEvents : IDisposable
         Reading(false);
     }
 
-    public bool Finish(bool unchanged) => pairs.Finish(unchanged, sidePointer);
+    public bool Finish(bool unchanged, bool projection) => pairs.Finish(unchanged, sidePointer, projection);
 
     public void Dispose()
     {

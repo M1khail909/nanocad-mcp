@@ -220,6 +220,25 @@ internal static class ModelSketchSupportState396
                         (after.Datum.Plane.OrderObjBefore.IsNull || ModelInventoryBudget.History(body, cancel).Contains(after.Datum.Plane.OrderObjBefore)), "DATUM_HOST_MISMATCH", "Native WorkPlane acquisition lacks exact selected-part composition/assigned-predecessor proof.");
                     prior = AcquiredRepresentation(prior, actual, target, after.Datum.Document, state, tx, cancel);
                 }
+                else if (before.Datum.Read.parallel_relationship != null && after.Datum.Read.parallel_relationship != null &&
+                    before.Datum.Read.host_solid_id == Key(before.Datum.Body) && after.Datum.Read.host_solid_id == Key(before.Datum.Body) &&
+                    !ModelProfileRebindState349.Equivalent(prior.GetProperty("representation"), actual.GetProperty("representation"), cancel))
+                {
+                    // A face-bound WorkPlane is already part-owned. Attaching
+                    // the first sketch hides the auxiliary representation and
+                    // adds the very same resident sketch as a reactor.
+                    var target = ModelSketchLifecycleReader362.Resolve(newSketch, after.Datum.Document, cancel);
+                    var body = after.Datum.Body.GetObjectOfType<Mc3dSolid>();
+                    Need(body != null && body.ID == before.Datum.Body && before.Datum.Read.in_selected_body_contents &&
+                        after.Datum.Read.in_selected_body_contents && target.HostSolidID == body.ID &&
+                        target.PlanarEntityID == after.Support && target.DbEntity.Document?.ID == after.Datum.Document.ID &&
+                        ModelInventoryBudget.History(body, cancel).Contains(target.ID) && SamePhysical(Frame(target), after.Plane) &&
+                        !before.Datum.Read.direct_consumer_ids.Contains(newSketch, StringComparer.OrdinalIgnoreCase) &&
+                        after.Datum.Read.direct_consumer_ids.Contains(newSketch, StringComparer.OrdinalIgnoreCase) &&
+                        after.Datum.Read.downstream_consumer_ids.Contains(newSketch, StringComparer.OrdinalIgnoreCase),
+                        "SUPPORT_SCOPE_MISMATCH", "A part-owned datum display change lacks the newly attached resident sketch on this exact physical workplane.");
+                    prior = AcquiredRepresentation(prior, actual, target, after.Datum.Document, state, tx, cancel, requireNewSketchReactor: true);
+                }
                 else if (before.Datum.Read.host_solid_id == null && after.Datum.Read.host_solid_id == null &&
                     !ModelProfileRebindState349.Equivalent(prior.GetProperty("representation"), actual.GetProperty("representation"), cancel))
                 {

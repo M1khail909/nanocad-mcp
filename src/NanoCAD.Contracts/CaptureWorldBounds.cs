@@ -36,6 +36,23 @@ public sealed record CaptureWorldBounds(double MinX, double MinY, double MaxX, d
 
 public readonly record struct CaptureViewportPixels(int Width, int Height, double Scale)
 {
+    // A rounded minor raster dimension can change the other field by more
+    // than a pixel on a wide viewport. Accept that exact aspect correction
+    // only when one axis is fixed and the other matches the bitmap ratio.
+    public static bool RetainsField(int width, int height, double requestedWidth, double requestedHeight,
+        double renderedWidth, double renderedHeight)
+    {
+        if (width <= 0 || height <= 0 || !(requestedWidth > 0 && requestedHeight > 0 && renderedWidth > 0 && renderedHeight > 0)
+            || !double.IsFinite(requestedWidth) || !double.IsFinite(requestedHeight)
+            || !double.IsFinite(renderedWidth) || !double.IsFinite(renderedHeight)) return false;
+        if (Math.Abs(renderedWidth - requestedWidth) <= requestedWidth / width &&
+            Math.Abs(renderedHeight - requestedHeight) <= requestedHeight / height) return true;
+        double expectedMinor = width >= height ? width * (requestedHeight / requestedWidth) : height * (requestedWidth / requestedHeight);
+        return Math.Abs(expectedMinor - Math.Min(width, height)) <= .5 + 1e-9 &&
+            (Math.Abs(renderedWidth / requestedWidth - 1) < 1e-9 || Math.Abs(renderedHeight / requestedHeight - 1) < 1e-9) &&
+            Math.Abs(renderedWidth / renderedHeight * height / width - 1) < 1e-9;
+    }
+
     public static CaptureViewportPixels Whole(int viewportWidth, int viewportHeight, int logicalWidth, int logicalHeight,
         int physicalWidth, int physicalHeight)
     {

@@ -1,6 +1,6 @@
 ﻿function Register-Uninstaller {
     $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $script=Join-Path $productRoot 'Maintenance\Setup.ps1'
+    $script=Join-Path $maintenance 'Setup.ps1'
     $command='"'+$powershell+'" -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$script+'" -Mode UninstallGui'
     New-Item -Path $RegistrationKey -Force|Out-Null
     foreach($pair in @{
@@ -10,21 +10,73 @@
     foreach($name in @('NoModify','NoRepair')){New-ItemProperty -LiteralPath $RegistrationKey -Name $name -Value 1 -PropertyType DWord -Force|Out-Null}
 }
 
-function Get-OwnedPaths($State) {
-    if(!$State.PSObject.Properties['owned_files']){throw 'Run the latest installer once before uninstalling.'}
+$maintenanceNames=@('Setup.ps1','Install.Common.ps1','Maintenance.ps1','Register-Bridge.ps1')
+
+function Assert-ProductPath([string]$File) {
     $root=[IO.Path]::GetFullPath($productRoot).TrimEnd('\')
     # Never follow junctions or accept a path outside this user's installed product.
-    foreach($file in $State.owned_files){
-        $path=[IO.Path]::GetFullPath([string]$file)
-        if(!$path.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Uninstall path validation failed.'}
-        $cursor=$path
-        while($cursor){
-            if(Test-Path -LiteralPath $cursor){
-                if((Get-Item -LiteralPath $cursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Uninstall path validation failed.'}
-            }
-            $cursor=[IO.Path]::GetDirectoryName($cursor)
+    $path=[IO.Path]::GetFullPath($File)
+    if(!$path.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Uninstall path validation failed.'}
+    $cursor=$path
+    while($cursor){
+        try {
+            if([IO.File]::GetAttributes($cursor) -band [IO.FileAttributes]::ReparsePoint){throw 'Uninstall path validation failed.'}
+        }catch [IO.FileNotFoundException],[IO.DirectoryNotFoundException]{
+            # A new target can have missing components. Still check its parents.
         }
-        $path
+        $cursor=[IO.Path]::GetDirectoryName($cursor)
+    }
+}
+
+function Get-OwnershipRecords($State) {
+    if(!$State.PSObject.Properties['owned_files']){return}
+    $root=[IO.Path]::GetFullPath($productRoot).TrimEnd('\')
+    foreach($file in $State.owned_files){
+        # Earlier installers recorded every file in Maintenance. A path alone
+        # cannot establish that a file was shipped or that it is unchanged.
+        if($file -is [string]){continue}
+        $path=[IO.Path]::GetFullPath([string]$file.path)
+        Assert-ProductPath $path
+        $relative=$path.Substring($root.Length+1)
+        $scriptFile=$relative -match '^(versions\\[0-9]+\\)?Maintenance\\[^\\]+$' -and
+            [IO.Path]::GetFileName($relative) -in $maintenanceNames
+        if(!$scriptFile -and $relative -notmatch '^versions\\[0-9]+\\(server|bridge)\\.+$'){continue}
+        if($file.sha256 -notmatch '^[A-Fa-f0-9]{64}$'){throw 'Uninstall path validation failed.'}
+        [pscustomobject]@{path=$path;sha256=$file.sha256}
+    }
+}
+
+function Test-MaintenanceDestination([string]$Path,$Records) {
+    Assert-ProductPath $Path
+    if(!(Test-Path -LiteralPath $Path)){return $true}
+    return $Records.ContainsKey($Path) -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Records[$Path].sha256
+}
+
+function Find-MaintenanceDirectory([string]$Target,$Records) {
+    # On upgrade leave unverifiable legacy scripts and edited copies intact.
+    # The registered uninstaller always points to the newly verified scripts.
+    foreach($parent in @($productRoot,$Target)){
+        $directory=Join-Path $parent 'Maintenance'
+        $available=$true
+        foreach($name in $maintenanceNames){
+            $path=Join-Path $directory $name
+            if(!(Test-MaintenanceDestination $path $Records)){
+                $available=$false;break
+            }
+        }
+        if($available){return $directory}
+    }
+    throw 'Existing version differs. Maintenance files were preserved.'
+}
+
+function Get-OwnedPaths($State) {
+    if(!$State.PSObject.Properties['owned_files']){throw 'Run the latest installer once before uninstalling.'}
+    Get-OwnershipRecords $State | ForEach-Object {
+        $file=$_
+        if(!(Test-Path -LiteralPath $file.path -PathType Leaf)){return}
+        try {$hash=(Get-FileHash -LiteralPath $file.path -Algorithm SHA256 -ErrorAction Stop).Hash}
+        catch {throw 'Close nanoCAD and your AI assistants before uninstalling. Save your drawings first, then try again.'}
+        if($hash -eq $file.sha256){$file.path}
     }
 }
 
@@ -38,9 +90,10 @@ function Assert-UninstallFiles($State) {
 }
 
 function Remove-InstalledFiles($State) {
-    $files=@(Get-OwnedPaths $State)
-    # Exact owned files only. No recursive deletion; user-added files are preserved.
-    foreach($path in $files){if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path -Force}}
+    # Stream the hash checks so each file is checked immediately before removal.
+    $files=@(Get-OwnedPaths $State | ForEach-Object {
+        if(Test-Path -LiteralPath $_ -PathType Leaf){Remove-Item -LiteralPath $_ -Force;$_}
+    })
     $directories=@($files|ForEach-Object {
         $directory=[IO.Path]::GetDirectoryName($_)
         while($directory.Length -gt $productRoot.Length){$directory;$directory=[IO.Path]::GetDirectoryName($directory)}

@@ -55,7 +55,7 @@ public static class SolidSectionAnalysis
         return new(args, mode, null, frame) { Section = new(frame, segment, window, segments) };
     }
 
-    private static Point2[] Segment(JsonElement value)
+    internal static Point2[] Segment(JsonElement value)
     {
         var endpoints = Pair(value, "segment");
         if (endpoints[0] == endpoints[1]) throw Invalid("A measurement segment requires two distinct local endpoints.");

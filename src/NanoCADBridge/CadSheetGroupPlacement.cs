@@ -19,9 +19,10 @@ internal static partial class CadSheetPlacement
         var rows = objects.ToDictionary(o => o.Handle);
         if (selected != null) rows.Add(selected.Handle, selected);
         var root = views.Single(v => v.Entity.Handle.ToString() == request.View);
-        if (!root.View.ParentViewID.IsNull && root.View.AlignOnParent) reasons.Add("select_the_parent_of_this_aligned_view");
         var group = new List<GroupView>();
         var byId = views.ToDictionary(v => v.Id);
+        var tree = new DrawingViewIndex<McObjectId>(byId.Keys, id => byId[id].View.ParentViewID, id => id.IsNull, check);
+        if (!tree.Parent(root.Id).IsNull && root.View.AlignOnParent) reasons.Add("select_the_parent_of_this_aligned_view");
         var seen = new HashSet<McObjectId>();
         var pending = new Queue<(McObjectId Id, int Parent)>();
         pending.Enqueue((root.Id, -1));
@@ -53,14 +54,15 @@ internal static partial class CadSheetPlacement
             group.Add(new(entry.Entity, entry.Id, entry.View, footprint, next.Parent, side));
             var children = entry.View.ChildViews;
             if (children == null) { reasons.Add("child_inventory_unavailable:" + handle); continue; }
+            var linkedIds = new HashSet<McObjectId>();
             foreach (var child in children)
             {
                 check();
-                if (!byId.TryGetValue(child, out var linked) || linked.View.ParentViewID != entry.Id)
+                if (!linkedIds.Add(child) || !byId.TryGetValue(child, out var linked) || tree.Parent(child) != entry.Id)
                 { reasons.Add("child_inventory_inconsistent:" + handle); continue; }
                 if (linked.View.AlignOnParent) pending.Enqueue((child, index));
             }
-            if (views.Any(v => v.View.ParentViewID == entry.Id && v.View.AlignOnParent && !children.Contains(v.Id)))
+            if (tree.Children(entry.Id).Any(id => !linkedIds.Contains(id) && byId[id].View.AlignOnParent))
                 reasons.Add("child_inventory_inconsistent:" + handle);
         }
         foreach (string h in request.MemberSides.Keys)

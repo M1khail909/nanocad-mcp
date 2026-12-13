@@ -16,7 +16,7 @@ internal sealed class CadWriter
     private readonly int _uiThread = Environment.CurrentManagedThreadId;
     public CadWriter(string instance, DocumentRegistry documents, JsonLog log) { _instance = instance; _documents = documents; _log = log; }
     public DocumentState Preflight(IWriteArguments args, bool insideCommand, DocumentState? bound = null, Action? cancel = null,
-        Action<object?>? observePlan = null, bool libraryAdmissionOnly = false)
+        Action<object?>? observePlan = null, bool admissionOnly = false, Action<string>? observeWarning = null)
     {
         if (Environment.CurrentManagedThreadId != _uiThread) throw new DomainException("UI_THREAD_MISMATCH", "Write access requires the host UI thread.");
         if (args.BridgeId != _instance) throw new DomainException("BRIDGE_UNAVAILABLE", "Request addresses another bridge lifetime.");
@@ -75,14 +75,20 @@ internal sealed class CadWriter
             else if (CadHatchBoundaryWriter349.Handles(modify)) CadHatchBoundaryWriter349.Preflight(modify, state, tr, cancel);
             else if (ModelFeatureRevolutionWriter.Handles(modify)) ModelFeatureRevolutionWriter.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (ModelSketchSupportWriter411.Handles(modify)) ModelSketchSupportWriter411.Preflight(modify, state, tr, cancel);
-            else if (ModelManufacturingWriter.Handles(modify)) ModelManufacturingWriter.Preflight(modify, state, tr, cancel);
+            else if (ModelManufacturingWriter.Handles(modify)) ModelManufacturingWriter.Preflight(modify, state, tr, cancel, admissionOnly);
             else if (ModelPatternWriter.Handles(modify)) ModelPatternWriter.Preflight(modify, state, tr, cancel);
             else if (ModelPatternElementWriter.Handles(modify)) ModelPatternElementWriter.Preflight(modify, state, tr, cancel);
             else if (ModelShellWriter.Handles(modify)) ModelShellWriter.Preflight(modify, state, tr, cancel);
             else if (ModelShellThicknessWriter.Handles(modify)) ModelShellThicknessWriter.Preflight(modify, state, tr, cancel);
             else if (ModelRebuildWriter419.Handles(modify)) ModelRebuildWriter419.Preflight(modify, state, tr, cancel);
             else if (ModelFeatureSuppressionWriter.Handles(modify)) ModelFeatureSuppressionWriter.Preflight(modify, state, tr, cancel);
-            else if (modify.Operations.Any(op => op is ModelBooleanCutSpec)) ModelBooleanCutWriter.Preflight(modify, state, tr, cancel);
+            else if (modify.Operations.Any(op => op is ModelBooleanFeatureSpec))
+            {
+                // Execute performs the full operand check in its own transaction
+                // immediately before native work. Preview has no subsequent Execute.
+                if (!insideCommand)
+                    ModelBooleanCutWriter.Preflight(modify, state, tr, cancel, admissionOnly, observeWarning);
+            }
             else if (ModelEdgeFeatureWriter.Handles(modify)) ModelEdgeFeatureWriter.Preflight(modify, state, tr, cancel);
             else if (ModelSketchWriter.Handles(modify)) ModelSketchWriter.Preflight(modify, state, tr, cancel);
             else if (SketchConstraintWriter.Handles(modify)) SketchConstraintWriter.Preflight(modify, state, tr, cancel);
@@ -120,7 +126,7 @@ internal sealed class CadWriter
                         {
                             phase,
                             inside_command = insideCommand,
-                            admission_only = libraryAdmissionOnly,
+                            admission_only = admissionOnly,
                             expected_revision = args.ExpectedRevision,
                             current_revision = state.Revision
                         }, Wire.Json), operationId: args.OperationId);
@@ -128,7 +134,7 @@ internal sealed class CadWriter
                     catch (System.Exception) {/* Diagnostics cannot alter write admission. */}
                 }
                 Checkpoint("target_admission_before");
-                if (libraryAdmissionOnly) CadLibraryBlockDwg.Admit(structure, state, tr, cancel ?? (() => { }));
+                if (admissionOnly) CadLibraryBlockDwg.Admit(structure, state, tr, cancel ?? (() => { }));
                 else CadLibraryBlockDwg.Preflight(structure, state, tr, cancel ?? (() => { }), Checkpoint);
                 Checkpoint("target_admission_after");
             }
@@ -421,7 +427,7 @@ internal sealed class CadWriter
             var args = (IWriteArguments)job.Arguments;
             referenceStages = args is StructureWriteArguments referenceArguments && referenceArguments.Operations.Any(value => value is ExternalReferenceEdit385);
             if (referenceStages) Trace("reference_context_preflight_before");
-            var state = Preflight(args, true, bound, job.CheckCancellation, libraryAdmissionOnly: true); context = Context(state);
+            var state = Preflight(args, true, bound, job.CheckCancellation, admissionOnly: true); context = Context(state);
             if (referenceStages) Trace("reference_context_preflight_returned");
             if (args is ModifyArguments replacementArgs && CadSolidReplacement409.Handles(replacementArgs))
                 return CadSolidReplacement409.Execute(replacementArgs, state, job, context, _log);
@@ -481,7 +487,7 @@ internal sealed class CadWriter
             if (args is ModifyArguments shellThicknessArgs && ModelShellThicknessWriter.Handles(shellThicknessArgs)) return ModelShellThicknessWriter.Execute(shellThicknessArgs, state, job, context, _log);
             if (args is ModifyArguments rebuildModelArgs && ModelRebuildWriter419.Handles(rebuildModelArgs)) return ModelRebuildWriter419.Execute(rebuildModelArgs, state, job, context, _log);
             if (args is ModifyArguments featureStateArgs && ModelFeatureSuppressionWriter.Handles(featureStateArgs)) return ModelFeatureSuppressionWriter.Execute(featureStateArgs, state, job, context, _log);
-            if (args is ModifyArguments boolArgs && boolArgs.Operations.Any(op => op is ModelBooleanCutSpec)) return ModelBooleanCutWriter.Execute(boolArgs, state, job, context);
+            if (args is ModifyArguments boolArgs && boolArgs.Operations.Any(op => op is ModelBooleanFeatureSpec)) return ModelBooleanCutWriter.Execute(boolArgs, state, job, context);
             if (args is ModifyArguments edgeArgs && ModelEdgeFeatureWriter.Handles(edgeArgs)) return ModelEdgeFeatureWriter.Execute(edgeArgs, state, job, context, _log);
             if (args is ModifyArguments sketchGeometryArgs && ModelSketchWriter.Handles(sketchGeometryArgs)) return ModelSketchWriter.Execute(sketchGeometryArgs, state, job, context, _log);
             if (args is ModifyArguments sketchArgs && SketchConstraintWriter.Handles(sketchArgs)) return SketchConstraintWriter.Execute(sketchArgs, state, job, context, _log);

@@ -6,6 +6,22 @@ nanoCAD MCP connects an AI assistant to a running nanoCAD session. You describe 
 
 See [installation](installation.md) for requirements and connection instructions, and the [user guide](user-guide.md) for the working process.
 
+## Engineering review in build 468
+
+Before an edit, [trace drivers, history and sketch constraints](model-change-review.md). For an existing solid, [recognize features](solid-recognition.md) and inspect the supporting measurements. Use [isolated projections and section scans](solid-inspection.md) to examine hidden material and local clearances. For handoff, [review the sheet](drawing-review.md) and read the rendered dimensions. These operations report evidence, coverage and unresolved observations. Confirm the changed part and its drawing after the edit.
+
+## Geometry checks
+
+Use `get_guidance` with topic `schema`, operation `analyze_geometry` and the selected variant. `minimum_wall` reports the shortest observed material chord with its endpoints. `passage_sections` distinguishes enclosed, blocked and side-open sections at sampled stations. Both depend on the chosen samples. `helix_deviation` compares a curve with its intended helix. For clearer solid shading use `capture_view` with `drawing_style=inspection`. Check exact edges with `inspect_solid_topology`.
+
+Inspect profile consumers before editing shared sections. Review `get_drawing_views` dimension crossings for possible drafting conflicts. For path arrays compare the observed item positions with the requested pitch. The host can retain the previous placement. On the tested nanoCAD 26 host, treat `transform_faces`, `remove_faces`, `extrude_faces_along_path` and `imprint_solid` as host-limited. Successful validation alone does not establish execution.
+
+## Part and drawing checks in the development build
+
+Use [hole coordinates and dimension coverage](dimension-coverage.md) to check a selected set of hole positions against explicit datums, both on a projection and in ordinary 2D. Check the paper image separately for overlapping leaders, text or lines. A missing association does not rule out a dimension supplied by a note, symmetry or a table.
+
+[Geometry review](geometry-review.md) describes how to check a straight or stepped section against a local solid, measure curve joints and locate added or removed material between two solids. [Bore inspection](bore-inspection.md) covers conical ends, local interruptions and sampled wall and floor thickness. [Dependent planes and Booleans](dependent-planes-and-booleans.md) covers native supports and feature history within a part.
+
 ## Sketch degrees of freedom
 
 Part sketches and ordinary drawing geometry can report their remaining local degrees of freedom with driving dimensions held fixed. Preview a group of proposed constraints to see which conditions are independent, already implied or in conflict. Each decision identifies the affected proposal and its reason. A sliding direction can be protected explicitly. An additional geometric condition already implied by the current set is omitted. An overlapping driving dimension requires a decision about which dimension should control the geometry.
@@ -16,7 +32,7 @@ The calculation uses the actual selected geometry, its relations and the sketch 
 
 ## Drawing layout and part inspection
 
-Use `inspect_solid_topology` with `bore_query` to measure a hole in a solid without a modeling history. Select one cylindrical wall by its current B-rep face ID and snapshot token. The result gives the diameter and depth of each connected cylindrical stage, the shared shoulder faces, planar openings or flat bottoms, and intersecting cylindrical passages that can be identified from their material boundaries. A conical end or an unclassified neighbor remains unresolved. Measured stages require two complete circular rims. Request the `brep.bore_query` result schema for the field definitions.
+Use `inspect_solid_topology` with `bore_query` to measure cylindrical stages, conical entrances and bottoms, shoulders and side passages on a solid. Choose `bore_group_query` to compare selected profiles or check the material between channels and beyond blind bottoms on native sections. Both queries use current B-rep wall IDs and the solid's snapshot token. See [Bore profiles and material checks](bore-inspection.md) for selection, evidence and limits.
 
 `sheet_placement` can check a single dimension label against the actual lines and circular arcs of an ordinary projection. Supply the view and label handles plus the clearance in paper units. An optional label position previews the translated text envelope. A projected diameter can be positioned when it is created. For an existing associated projected diameter with effective DIMTMOVE=2, `set_dimension_text_position` moves its text in paper coordinates and verifies the diameter measurement, both original anchors and its new position. In this movement mode the text can sit away from the arrows without a leader. Inspect the regenerated sheet for legibility.
 

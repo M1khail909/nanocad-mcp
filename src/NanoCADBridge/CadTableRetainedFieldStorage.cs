@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using NanoCAD.Contracts;
 using static NanoCADBridge.CadTableEditingReader;
+using static NanoCADBridge.CadTableFieldStorageChain;
 
 namespace NanoCADBridge;
 
@@ -9,45 +10,6 @@ namespace NanoCADBridge;
 // The original inventories and the returned current DWG identities stay intact.
 internal static class CadTableRetainedFieldStorage
 {
-    sealed record Link(string Id, string Owner, string Child, JsonElement Record);
-    static bool Exact(JsonElement left, JsonElement right) => left.GetRawText() == right.GetRawText();
-    static string Id(JsonElement record) => record.GetProperty("common").GetProperty("handle").GetString()!;
-    static List<Link>? Chain(string carrier, string? extension, string field, Dictionary<string, JsonElement> records, Action cancel)
-    {
-        if (extension == null) return null;
-        var chain = new List<Link>(); var seen = new HashSet<string>(); string owner = carrier, id = extension;
-        while (id != field)
-        {
-            cancel(); if (!seen.Add(id) || !records.TryGetValue(id, out var record)) return null;
-            var common = record.GetProperty("common");
-            if (common.GetProperty("runtime_type").GetString() != "Teigha.DatabaseServices.DBDictionary" ||
-                common.GetProperty("owner_handle").GetString() != owner || common.GetProperty("extension_handle").ValueKind != JsonValueKind.Null ||
-                common.GetProperty("xdata").ValueKind != JsonValueKind.Null || record.GetProperty("dictionary_hard_owned").ValueKind != JsonValueKind.True) return null;
-            var reactors = common.GetProperty("reactors");
-            if (reactors.GetArrayLength() != 0 && (owner == carrier || reactors.GetArrayLength() != 1 || reactors[0].GetString() != owner)) return null;
-            var entries = record.GetProperty("entries"); if (entries.GetArrayLength() != 1) return null;
-            var edge = entries[0]; string child = edge.GetProperty("handle").GetString()!;
-            if (!edge.GetProperty("owned").GetBoolean() || edge.GetProperty("owner_handle").GetString() != id ||
-                !records.TryGetValue(child, out var next) || next.GetProperty("common").GetProperty("owner_handle").GetString() != id ||
-                !Exact(edge.GetProperty("runtime_type"), next.GetProperty("common").GetProperty("runtime_type"))) return null;
-            chain.Add(new(id, owner, child, record)); owner = id; id = child;
-        }
-        return chain.Count > 0 && records[field].TryGetProperty("table_formula_field", out _) ? chain : null;
-    }
-
-    static JsonObject Copy(JsonElement item) => JsonNode.Parse(item.GetRawText())!.AsObject();
-    static void MoveOwner(JsonObject record, string actual, string prior)
-    {
-        var common = record["common"]!.AsObject(); common["owner_handle"] = prior;
-        var reactors = common["reactors"]!.AsArray();
-        // Only the reciprocal link to the proved hard owner may change.
-        // Preserve and compare every other persistent reactor as an exact ID.
-        if (actual == prior) return;
-        for (int i = 0; i < reactors.Count; i++) if (reactors[i]!.GetValue<string>() == actual) reactors[i] = prior;
-        var sorted = reactors.Select(value => value!.GetValue<string>()).OrderBy(value => value, StringComparer.Ordinal).ToArray();
-        common["reactors"] = JsonSerializer.SerializeToNode(sorted, Wire.Json);
-    }
-
     internal static (JsonElement After, Snapshot PriorCells) Compare(JsonElement before, JsonElement after, Snapshot original, List<string> warnings, Action cancel,
         IReadOnlyList<CadTableFormulaStructuralBindings.Slot>? fieldPlan = null)
     {
@@ -87,17 +49,8 @@ internal static class CadTableRetainedFieldStorage
             if (oldRoot == newRoot && (slots == null || field == finalField && Exact(old[field], current[field]))) continue;
             var left = Chain(carrier, oldRoot, field, old, cancel); right ??= Chain(Id(b), newRoot, finalField, current, cancel);
             if (left == null || right == null || left.Count != right.Count) continue;
-            var staged = new Dictionary<string, JsonElement>(); bool equivalent = true;
-            foreach (var (prior, actual) in left.Zip(right))
-            {
-                cancel(); if (prior.Id != actual.Id && (old.ContainsKey(actual.Id) || current.ContainsKey(prior.Id))) { equivalent = false; break; }
-                var record = Copy(actual.Record); MoveOwner(record, actual.Owner, prior.Owner);
-                record["common"]!["handle"] = prior.Id;
-                var edge = record["entries"]![0]!; edge["handle"] = prior.Child; edge["owner_handle"] = prior.Id;
-                if (!Exact(Wire.Element(record), prior.Record)) { equivalent = false; break; }
-                staged.Add(actual.Id, prior.Record);
-            }
-            if (!equivalent) continue;
+            var staged = CompareContainers(left, right, old, current, cancel);
+            if (staged == null) continue;
             string from = left[^1].Id, to = right[^1].Id;
             var oldField = old[field]; var newField = current[finalField];
             var definition = newField.GetProperty("table_formula_field");

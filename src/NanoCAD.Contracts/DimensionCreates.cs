@@ -11,6 +11,10 @@ public sealed record ProjectedAlignedDimensionSpec(string ViewHandle, int LineIn
 public sealed record ProjectedCircleCentersSpec(string ViewHandle, int FirstMarker, int SecondMarker, Point2 DimLinePoint, string LayerName)
     : EntitySpec("Dimension", LayerName)
 { public string Kind => "projected_aligned"; }
+public sealed record ProjectedCoordinateDimensionSpec(string ViewHandle, string Direction, string Axes,
+    int? LineIndex, string? Endpoint, int? FirstCenterMarker, int SecondCenterMarker, Point2 DimLinePoint, string LayerName)
+    : EntitySpec("Dimension", LayerName)
+{ public string Kind => "projected_aligned"; }
 public sealed record ProjectedDiametricDimensionSpec(string ViewHandle, int ArcIndex, Point2 DimLinePoint, string LayerName)
     : EntitySpec("Dimension", LayerName)
 { public string Kind => "projected_diametric"; }
@@ -61,6 +65,30 @@ public static partial class CreateValidation
         string kind = Text(item, "kind", path, 24);
         if (kind is "projected_aligned" or "projected_diametric" or "projected_radial" or "projected_arc_length" or "projected_angular")
         {
+            if (kind == "projected_aligned" && item.TryGetProperty("direction", out _))
+            {
+                string direction = Text(item, "direction", path, 10), axes = Text(item, "axes", path, 5);
+                if (direction is not ("horizontal" or "vertical") || axes is not ("sheet" or "view"))
+                    throw Invalid(path, "Choose horizontal or vertical in explicit sheet or view axes.");
+                string handle = Validation.NormalizeHandle(Text(item, "view_handle", path, 16));
+                int Index(JsonElement value, string key) => value.ValueKind == JsonValueKind.Number &&
+                    value.TryGetInt32(out int number) && number >= 0 ? number :
+                    throw Invalid(path + "." + key, "Expected a nonnegative current projection index or marker.");
+                if (item.TryGetProperty("circle_center_markers", out var markers))
+                {
+                    Shape(item, path, "type", "kind", "layer", "view_handle", "circle_center_markers", "dimline_point", "direction", "axes");
+                    if (markers.ValueKind != JsonValueKind.Array || markers.GetArrayLength() != 2)
+                        throw Invalid(path + ".circle_center_markers", "Select two projected circle markers.");
+                    int markerA = Index(markers[0], "circle_center_markers"), markerB = Index(markers[1], "circle_center_markers");
+                    if (markerA == markerB) throw Invalid(path + ".circle_center_markers", "Select two distinct projected circles.");
+                    return new ProjectedCoordinateDimensionSpec(handle, direction, axes, null, null, markerA, markerB, Point(item, "dimline_point", path), layer);
+                }
+                Shape(item, path, "type", "kind", "layer", "view_handle", "line_index", "endpoint", "circle_center_marker", "dimline_point", "direction", "axes");
+                string endpoint = Text(item, "endpoint", path, 5);
+                if (endpoint is not ("start" or "end")) throw Invalid(path + ".endpoint", "Choose the projected line start or end.");
+                return new ProjectedCoordinateDimensionSpec(handle, direction, axes, Index(Required(item, "line_index", path), "line_index"),
+                    endpoint, null, Index(Required(item, "circle_center_marker", path), "circle_center_marker"), Point(item, "dimline_point", path), layer);
+            }
             if (kind == "projected_aligned" && item.TryGetProperty("circle_center_markers", out var circles))
             {
                 Shape(item, path, "type", "kind", "layer", "view_handle", "circle_center_markers", "dimline_point");

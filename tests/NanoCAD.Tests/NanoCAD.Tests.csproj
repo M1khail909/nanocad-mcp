@@ -1,14 +1,32 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/NanoCAD.McpServer/NanoCAD.McpServer.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/NanoCADBridge/ModelExtentGuard.cs" Link="ModelExtentGuard.cs" />
+    <Compile Include="../../src/NanoCADBridge/ModelPatternSeedOrder.cs" Link="ModelPatternSeedOrder.cs" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/ForeignHeaderPairs.cs" Link="ForeignHeaderPairs.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/DrawingViewIndex.cs" Link="DrawingViewIndex.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/GdiFontCoverage.cs" Link="GdiFontCoverage.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/CadHatchOriginXData348.cs" Link="CadHatchOriginXData348.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/ArrayPlacement.cs" Link="ArrayPlacement.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/CadDimensionDStyleXData349.cs" Link="CadDimensionDStyleXData349.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/CadTableFieldStorageChain.cs" Link="CadTableFieldStorageChain.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/ModelSketchBodyStorage364.cs" Link="ModelSketchBodyStorage364.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/RetainedHistoryChecks.cs" Link="RetainedHistoryChecks.cs" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/NanoCADBridge/ModelProfileDrawingMembership360.cs" Link="ModelProfileDrawingMembership360.cs" />
+    <Compile Include="../../src/NanoCADBridge/ModelRepresentationDiagnostics377.cs" Link="ModelRepresentationDiagnostics377.cs" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/ModelOrderReactors.cs" Link="ModelOrderReactors.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/CadCurveCopyGeometry417.cs" Link="CadCurveCopyGeometry417.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/ModelPatternAxisOrder439.cs" Link="ModelPatternAxisOrder439.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/NativeSolidReplacement409.cs" Link="NativeSolidReplacement409.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/ModelParameterDimensionBinding.cs" Link="ModelParameterDimensionBinding.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/DimensionAssociationSourcePlan.cs" Link="DimensionAssociationSourcePlan.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/ModelHolePlacementSlots.cs" Link="ModelHolePlacementSlots.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/ModelParameterDimensionReceipt.cs" Link="ModelParameterDimensionReceipt.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/NativeTransactionCompletion.cs" Link="NativeTransactionCompletion.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/BoreTraversal.cs" Link="BoreTraversal.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/NanoCADBridge/BoreProfile.cs" Link="BoreProfile.cs" /></ItemGroup>
 </Project>

@@ -221,7 +221,10 @@ internal static class CadHatchAssociationGeometry362
                 storedEdges = edges.ToArray();
                 // Associated native curves may retain individual source directions even without the Derived bit.
                 match = source!.Kind == "Line_Arc_chain" ? Chain(source.Edges, storedEdges, cancel, individuallyStored: true) :
-                    source.Vertices.Length > 0 ? Segments(source.Edges, storedEdges, cancel) : FullConic(source.Edges[0], storedEdges, cancel);
+                    // A single Polyline may return individually directed native
+                    // edges in reverse storage order, also for External, Derived.
+                    source.Vertices.Length > 0 ? Segments(source.Edges, storedEdges, cancel) ||
+                        SameAssociatedPieces(source.Edges, storedEdges, cancel) : FullConic(source.Edges[0], storedEdges, cancel);
             }
             if (!match)
                 throw new DomainException("NATIVE_HATCH_ASSOCIATION_MISMATCH", "Stored native loop geometry differs from its unchanged source primitive inventory.", false,

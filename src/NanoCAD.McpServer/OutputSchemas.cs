@@ -46,6 +46,13 @@ internal static class OutputSchemas
         return new() { ["type"] = "object", ["additionalProperties"] = false, ["properties"] = properties, ["required"] = required };
     }
     private static JsonObject AnyObject() => new() { ["type"] = "object" };
+    private static JsonObject DimensionCoverage() => Object(
+        ("scope", Text()), ("axes", Text()), ("axis_x", Point(2)), ("axis_y", Point(2)),
+        ("view_handle", Nullable(Text())), ("scale_denominator", Number()), ("units", Text()),
+        ("x_datum", Text()), ("y_datum", Text()), ("candidate_scope", Text()), ("unclassified_count", Integer()),
+        ("start_index", Integer()), ("next_index", Nullable(Integer())), ("page_complete", Bool()),
+        ("position_count", Integer()), ("dimension_count", Integer()), ("confirmed_count", Integer()),
+        ("positions", Array(AnyObject())), ("dimensions", Array(AnyObject())));
     private static JsonObject RegionWithOptionalBooleanGeometry()
     {
         var result = Object(("area", Number()), ("normal", Point()));
@@ -158,6 +165,7 @@ internal static class OutputSchemas
         data["properties"]!["model_profile_elements"] = Array(ModelProfileElementsSchema358.ChangeOutput(Ref("ref")));
         data["properties"]!["model_extrusion_extents"] = Array(ModelExtrusionExtentsSchema351.ChangeOutput(Ref("ref")));
         var datumChange = Object(("operation_index", Integer()), ("body_ref", Ref("ref")), ("body_mc_id", Text()), ("last_item_id", Text()), ("datum", ModelDatumPlaneSchema353.Read()), ("native_representations", Array(Ref("ref"))), ("requested_native_angle_radians", Nullable(Number())), ("created_variable_ids", Nullable(Array(Text()))));
+        datumChange["properties"]!["requested_offset"] = Number();
         var pointRecord = Object(("X", Number()), ("Y", Number()), ("Z", Number()));
         var originalFrame = Object(("Origin", (JsonObject)pointRecord.DeepClone()), ("XAxis", (JsonObject)pointRecord.DeepClone()), ("YAxis", (JsonObject)pointRecord.DeepClone()));
         var recoveryPreparation = Object(("sketch_id", Text()), ("retained_support_id", Text()),
@@ -185,6 +193,9 @@ internal static class OutputSchemas
             ("volume_before", Number()), ("volume_after", Number()), ("source_representation_replaced", Bool())));
         data["properties"]!["model_boolean_cuts"] = Array(Object(("target", Ref("ref")), ("tool", Ref("ref")), ("result", Ref("ref")), ("feature_id", Text()),
             ("first_body_id", Text()), ("tool_body_id", Text()), ("result_body_id", Text()), ("volume_before", Number()), ("volume_after", Number())));
+        data["properties"]!["model_boolean_features"] = Array(Object(("operation", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("Join", "Intersect") }),
+            ("target", Ref("ref")), ("tool", Ref("ref")), ("result", Ref("ref")), ("feature_id", Text()),
+            ("first_body_id", Text()), ("tool_body_id", Text()), ("result_body_id", Text()), ("volume_before", Number()), ("tool_volume", Number()), ("volume_after", Number())));
         data["properties"]!["model_edge_features"] = Array(Object(("source", Ref("ref")), ("body_ref", Ref("ref")), ("body_mc_id", Text()),
             ("feature_id", Text()), ("variable_id", Text()), ("kind", Text()), ("edge_ids", Array(Text())), ("size", Number()),
             ("volume_before", Number()), ("volume_after", Number()), ("source_representation_replaced", Bool())));
@@ -326,22 +337,59 @@ internal static class OutputSchemas
             ("snapshot_token", Text()), ("native_change_count", Nullable(Integer())), ("coordinate_system", Text()), ("boundary_of_face_id", Text()), ("curve", Nullable(Text())),
             ("boundary_edges", Integer()), ("total_matches", Integer()), ("start_index", Integer()), ("next_index", Nullable(Integer())),
             ("complete", Bool()), ("edges", Array(directEdge)));
-        var bore = Object(("source_ref", Ref("ref")), ("identity_space", Text()), ("snapshot_token", Text()), ("coordinate_system", Text()),
+        var bore = Object(
             ("selected_face_id", Text()), ("axis_origin", Point()), ("axis_direction", Point()), ("form", Text()), ("complete", Bool()),
             ("stages", Array(Object(("face_id", Text()), ("diameter", Number()), ("start_station", Number()), ("end_station", Number()), ("depth", Number())))),
-            ("shoulder_face_ids", Array(Text())), ("ends", Array(Object(("kind", Text()), ("station", Number()), ("face_id", Nullable(Text())), ("edge_ids", Array(Text()))))),
-            ("side_passages", Array(Object(("stage_face_id", Text()), ("face_id", Text()), ("edge_ids", Array(Text())), ("diameter", Number()), ("axis_origin", Point()), ("axis_direction", Point())))),
-            ("unresolved", Array(Object(("stage_face_id", Text()), ("neighbor_face_id", Nullable(Text())), ("edge_ids", Array(Text())), ("reason", Text())))), ("result_scope", Text()));
+            ("conical_sections", Array(Object(("face_id", Text()), ("kind", Text()), ("start_station", Number()), ("end_station", Number()),
+                ("start_diameter", Number()), ("end_diameter", Number()), ("depth", Number()), ("included_angle_degrees", Number()), ("supporting_apex_wcs", Point())))),
+            ("cylindrical_depth", Number()), ("total_depth", Nullable(Number())),
+            ("shoulder_face_ids", Array(Text())), ("ends", Array(Object(("kind", Text()), ("station", Number()), ("face_id", Nullable(Text())),
+                ("edge_ids", Array(Text())), ("center_wcs", Point())))),
+            ("side_passages", Array(Object(("stage_face_id", Text()), ("face_id", Text()), ("edge_ids", Array(Text())), ("diameter", Number()),
+                ("axis_origin", Point()), ("axis_direction", Point()), ("station", Number()), ("axis_anchor_wcs", Point()),
+                ("rim_center_wcs", Nullable(Point())), ("rim_kind", Nullable(Text())), ("profile_complete", Bool())))),
+            ("unresolved", Array(Object(("stage_face_id", Text()), ("neighbor_face_id", Nullable(Text())), ("edge_ids", Array(Text())), ("reason", Text())))));
+        var group = Object(("units", Text()), ("point_tolerance", Number()), ("vector_tolerance", Number()),
+            ("selections", Array(Object(("requested_face_id", Text()), ("profile_face_id", Text())))),
+            ("profiles", Array(bore.DeepClone().AsObject())), ("groups", Array(Object(("member_face_ids", Array(Text())), ("count", Integer())))),
+            ("unresolved", Array(Object(("face_id", Text()), ("code", Text()), ("reason", Text())))),
+            ("material_check", Nullable(BoreMaterialSchema())), ("complete", Bool()));
+        foreach (var inspection in new[] { bore, group })
+        {
+            inspection["properties"]!["source_ref"] = Ref("ref");
+            inspection["required"]!.AsArray().Add("source_ref");
+            foreach (var name in new[] { "identity_space", "snapshot_token", "coordinate_system", "result_scope" })
+            {
+                inspection["properties"]![name] = Text();
+                inspection["required"]!.AsArray().Add(name);
+            }
+        }
         return variant switch
         {
-            null => new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct, directBoundary, bore) },
+            null => new JsonObject { ["oneOf"] = new JsonArray(result, focused, boundary, direct, directBoundary, bore, group, SolidTopologySchema.RecognitionOutput()) },
             "brep.bore_query" => bore,
+            "brep.bore_group_query" => group,
+            "brep.recognition_query" => SolidTopologySchema.RecognitionOutput(),
             "brep.face_query" => direct,
             "brep.edge_query" => directBoundary,
             "model.face_query" => focused,
             "model.edge_query" => boundary,
             _ => null
         };
+    }
+    private static JsonObject BoreMaterialSchema()
+    {
+        var interval = Object(("classification", Text()), ("start_distance", Number()), ("end_distance", Number()),
+            ("length", Number()), ("start_wcs", Point()), ("end_wcs", Point()));
+        var verdict = Object(("condition", Text()), ("measured_material", Nullable(Number())), ("breakthrough", Nullable(Bool())),
+            ("threshold_status", Text()), ("unavailable_reason", Nullable(Text())));
+        var probe = Object(("kind", Text()), ("selected_face_id", Text()), ("wall_face_id", Text()),
+            ("other_selected_face_id", Nullable(Text())), ("other_face_id", Nullable(Text())), ("station", Number()),
+            ("other_station", Nullable(Number())), ("from_wcs", Point()), ("to_wcs", Point()), ("section_normal", Nullable(Point())),
+            ("intervals", Array(interval)), ("result", verdict));
+        var gap = Object(("selected_face_id", Text()), ("other_face_id", Nullable(Text())), ("section_point", Nullable(Point())), ("reason", Text()));
+        return Object(("minimum_material", Number()), ("probes", Array(probe)), ("unmeasured", Array(gap)),
+            ("all_samples_resolved", Bool()), ("coverage", Text()));
     }
     private static JsonObject DrawingViews()
     {
@@ -385,6 +433,16 @@ internal static class OutputSchemas
             ("clear_of_selected_projection", Nullable(Bool())), ("unavailable_reason", Nullable(Text())),
             ("effective_text_movement", Integer()), ("scope", Text()));
         AddOptional(result, "sheet_placement", placement);
+        var material = Object(("view_handle", Text()), ("status", Text()), ("scope", Text()));
+        foreach (var key in new[] { "source_handle", "reason" }) AddOptional(material, key, Text());
+        foreach (var key in new[] { "material_area", "missing_area", "excess_area", "model_scale" }) AddOptional(material, key, Number());
+        foreach (var key in new[] { "legs", "possible_seams" }) AddOptional(material, key, Array(AnyObject()));
+        AddOptional(material, "projected_hatches", Integer());
+        AddOptional(material, "paper_hatch_handles", Array(Text()));
+        AddOptional(result, "section_material_check", material);
+        AddOptional(result, "dimension_crossings", DimensionCrossingSchema.Output());
+        AddOptional(result, "dimension_coverage", DimensionCoverage());
+        AddOptional(result, "drawing_review", DrawingReviewSchema.Output());
         AddOptional(result, "marker_dimensions", Object(("view_ref", Ref("ref")), ("marker", Integer()), ("scope", Text()),
             ("start_index", Integer()), ("total_dimensions", Integer()), ("examined_count", Integer()),
             ("next_index", Nullable(Integer())), ("page_complete", Bool()),
@@ -482,7 +540,10 @@ internal static class OutputSchemas
                     ("support_normal_wcs", Nullable(Array(Number()))), ("position_unavailable_reason", Nullable(Text())),
                     ("parameter_path", Text())))),
                 ("unclassified_features", Array(Object(("feature_id", Text()), ("reason", Text())))))));
+        schema["properties"]!["parameter_impact"]!["properties"]!["driver_review"] = ModelVariablesSchema.DriverReview();
         schema["properties"]!["unavailable_consumer_inventories"] = Array(Text());
+        schema["properties"]!["selected_metadata_complete"] = Bool();
+        schema["properties"]!["unavailable_variable_ids"] = Array(Text());
         schema["properties"]!["parameter_binding_notes"] = Array(Object(("host_object_id", Text()), ("code", Text()), ("reason", Text())));
         return schema;
     }
@@ -517,6 +578,7 @@ internal static class OutputSchemas
         var diagnosis = Object(("part_id", Text()), ("state", Text()), ("issues", Array(issue)), ("error_links", Array(issueLink)),
             ("unresolved_edges", Array(boundary)), ("unknown_status_ids", Array(Text())));
         body["properties"]!["dependency_trace"] = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject { ["issue_diagnosis"] = Nullable(diagnosis) } };
+        body["properties"]!["dependency_trace"]!["properties"]!["change_review"] = ModelHistorySchema.ChangeReview();
         body["properties"]!["reference_planes"] = Array(Object(("name", Text()), ("plane_id", Text()), ("scope", Text())));
         var result = Object(("identity_scope", Text()), ("graph_scope", Text()), ("items", Array(body)));
         result["properties"]!["document_sketch_inventory"] = Nullable(ModelSketchLifecycleSchema362.InventoryOutput());
@@ -589,6 +651,36 @@ internal static class OutputSchemas
         };
         Add(stations, "stations", Array(station));
         result["oneOf"]!.AsArray().Add(stations);
+        var continuity = Common(NanoCAD.Contracts.GeometryReview.Continuity);
+        Add(continuity, "closed", Bool());
+        Add(continuity, "gap_tolerance", Number());
+        Add(continuity, "angle_tolerance_degrees", Number());
+        Add(continuity, "curvature_tolerance", Nullable(Number()));
+        JsonObject Side() => Object(("source", Ref("ref")), ("segment_index", Nullable(Integer())), ("endpoint", Text()),
+            ("point", Point()), ("tangent", Nullable(Point())), ("curvature_vector", Nullable(Point())));
+        Add(continuity, "joints", Array(Object(("joint_index", Integer()), ("incoming", Side()), ("outgoing", Side()),
+            ("measurement", Object(("gap", Number()), ("angle_degrees", Nullable(Number())),
+                ("curvature_vector_difference", Nullable(Number())), ("connected", Bool()), ("tangent_continuous", Nullable(Bool())),
+                ("curvature_continuous", Nullable(Bool())), ("expected", Nullable(Text())), ("status", Text()))))));
+        result["oneOf"]!.AsArray().Add(continuity);
+        var difference = Common(NanoCAD.Contracts.GeometryReview.Difference);
+        Add(difference, "reference", Ref("ref"));
+        Add(difference, "compared", Ref("ref"));
+        JsonObject Difference()
+        {
+            var change = Object(("status", new JsonObject { ["enum"] = new JsonArray("empty", "material", "unavailable") }),
+                ("volume", Nullable(Number())), ("min", Nullable(Point())), ("max", Nullable(Point())),
+                ("section", Nullable(AnyObject())), ("unavailable_reason", Nullable(Text())));
+            change["properties"]!["component_review"] = Object(("status", Text()), ("reason", Nullable(Text())),
+                ("regions", Array(Object(("min", Point()), ("max", Point()), ("volume", Number())))));
+            return change;
+        }
+        Add(difference, "removed", Difference());
+        Add(difference, "added", Difference());
+        Add(difference, "source_volumes", Array(Number()));
+        Add(difference, "comparison", Text());
+        Add(difference, "result_scope", Text());
+        result["oneOf"]!.AsArray().Add(difference);
         result["oneOf"]!.AsArray().Add(BoundaryTraceSchema408.Output());
         result["oneOf"]!.AsArray().Add(SolidMeasurementSchema409.Output());
         result["oneOf"]!.AsArray().Add(SolidSectionSchema.Output(false));
@@ -749,7 +841,8 @@ internal static class OutputSchemas
             ["descriptor"] = Object(("protocol_version", Text()), ("bridge_instance_id", Text()), ("pipe_name", Text()), ("process_id", Integer()),
                 ("process_start_utc_ticks", Integer()), ("session_id", Integer()), ("host_version", Text()), ("bridge_version", Text()), ("created_at_utc", Text())),
             ["line"] = Object(("start", Point()), ("end", Point()), ("normal", Point()), ("thickness", Number())),
-            ["point"] = Object(("position", Point()), ("normal", Point()), ("thickness", Number())),
+            ["point"] = Object(("coordinate_frame", new JsonObject { ["const"] = "WCS" }), ("position", Point()),
+                ("normal", Point()), ("thickness", Number()), ("ecs_rotation", Number())),
             ["ray"] = Object(("base_point", Point()), ("unit_direction", Point()), ("extent", new JsonObject { ["const"] = "half_infinite" })),
             ["xline"] = Object(("base_point", Point()), ("unit_direction", Point()), ("extent", new JsonObject { ["const"] = "infinite_both_directions" })),
             ["circle"] = Object(("center", Point()), ("radius", Number()), ("normal", Point()), ("thickness", Number())),
@@ -770,9 +863,12 @@ internal static class OutputSchemas
                 ("vertex_count", Integer()), ("vertices", Array(Object(("point_wcs", Point()), ("point_ocs", Point(2)), ("bulge", Number()), ("start_width", Number()), ("end_width", Number()))))),
             ["polyline2d"] = Object(("representation", new JsonObject { ["const"] = "legacy_native_polyline2d" }), ("polyline_type", Text()),
                 ("closed", Bool()), ("elevation", Number()), ("normal", Point()), ("thickness", Number()), ("constant_width", Number()),
+                ("default_start_width", Number()), ("default_end_width", Number()),
                 ("vertex_count", Integer()), ("vertices", Array(Object(("handle", Text()), ("point_wcs", Point()), ("stored_position_ocs", Point()),
                     ("vertex_type", Text()), ("bulge", Number()), ("start_width", Number()), ("end_width", Number())))),
-                ("vertex_semantics", Text()), ("editing_scope", Text())),
+                ("vertex_semantics", Text()), ("editing_scope", Text()),
+                ("editing", Nullable(Object(("polyline_token", Nullable(Text())), ("editable", Bool()),
+                    ("unavailable_reason", Nullable(Text())), ("coordinate_frame", Text()), ("scope", Text()))))),
             ["text_formatting"] = TextFormatSchema442.ExtendRead(Object(("text_style_ref", Ref("ref")), ("oblique", Number()), ("thickness", Number()), ("mirrored_in_x", Bool()), ("mirrored_in_y", Bool()))),
             ["text"] = Object(("text", Text()), ("position", Point()), ("alignment_point", Point()), ("height", Number()), ("width_factor", Number()),
                 ("rotation", Number()), ("normal", Point()), ("horizontal_mode", Text()), ("vertical_mode", Text()), ("text_style", Text()), ("formatting", Ref("text_formatting"))),
@@ -914,6 +1010,7 @@ internal static class OutputSchemas
             data = new JsonObject { ["anyOf"] = new JsonArray(data, TargetedReadSchema407.SummaryOutput()) };
         }
         if (operation == "inspect_objects") data["properties"]!["erase_assessment"] = EraseAssessmentSchema444.Output();
+        if (operation == "inspect_objects") data["properties"]!["dimension_coverage"] = DimensionCoverage();
         definitions["context"]!["properties"]!["write_revision"] = Nullable(Text());
         bool write = NanoCAD.Contracts.Wire.WriteOperations.Contains(operation);
         var preview = Object(("operation", Text()), ("status", new JsonObject { ["const"] = "validated" }),

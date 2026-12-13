@@ -61,13 +61,17 @@ internal sealed class ForeignHeaderPairs : IDisposable
         return true;
     }
 
-    public bool Finish(bool unchanged, IntPtr actualSide)
+    public bool Finish(bool unchanged, IntPtr actualSide, bool projection = false)
     {
         if (done) throw new InvalidOperationException("The offscreen observation has already ended.");
         done = true;
         active = null;
-        bool accepted = unchanged && !conflict && pending == null && actualSide != IntPtr.Zero &&
-            actualSide != original && (observedOwner == IntPtr.Zero || observedOwner == actualSide);
+        // Projection reads have no clone. Any side database or deferred event
+        // invalidates them. Layout captures still require the observed clone.
+        bool expectedSource = projection
+            ? actualSide == IntPtr.Zero && observedOwner == IntPtr.Zero && !reading && deferred.Count == 0
+            : actualSide != IntPtr.Zero && actualSide != original && (observedOwner == IntPtr.Zero || observedOwner == actualSide);
+        bool accepted = unchanged && !conflict && pending == null && expectedSource;
         if (!accepted) foreach (var item in deferred) item.Invalidate(item.Name);
         return accepted;
     }

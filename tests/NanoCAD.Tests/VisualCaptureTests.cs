@@ -21,6 +21,55 @@ internal static class VisualCaptureTests
             var overflow = valid.DeepClone(); overflow["expected_revision"] = "18446744073709551616"; Deny(() => VisualCaptureSchema.Parse(Wire.Element(overflow)));
             var fraction = valid.DeepClone(); fraction["max_edge"] = 512.5; Deny(() => VisualCaptureSchema.Parse(Wire.Element(fraction))); return Task.CompletedTask;
         });
+        await test("inspection shading stays opt-in, drawing-only and bound to the reported rendering style", () =>
+        {
+            var request = JsonSerializer.SerializeToNode(Input())!.AsObject();
+            request["drawing_style"] = "inspection";
+            Deny(() => VisualCaptureSchema.Parse(Wire.Element(request)), "INVALID_ARGUMENT");
+            request["source"] = "current_drawing";
+            var args = VisualCaptureSchema.Parse(Wire.Element(request));
+            var worker = JsonSerializer.SerializeToNode(new
+            {
+                bridge_instance_id = bridge,
+                capture_id = Guid.NewGuid().ToString("N"),
+                source = "current_drawing",
+                max_edge = 1024,
+                expected_camera_token = new string('D', 64),
+                inline_image = true,
+                drawing_style = "inspection"
+            })!.AsObject();
+            if (!args.InspectionStyle || !VisualCaptureBridgeArguments.Parse(Wire.Element(worker)).InspectionStyle)
+                throw new Exception("Lost inspection request.");
+            var view = new { camera_token = new string('D', 64) };
+            var before = Wire.Element(new { view });
+            JsonElement Receipt(string? style) => Wire.Element(new
+            {
+                offscreen_observation = new
+                {
+                    source_kind = args.SelectedSource,
+                    renderer = "native_layout_bitmap",
+                    document_id = document,
+                    revision = args.Revision,
+                    camera = view,
+                    rendered_bytes_sha256 = (string?)null,
+                    rendered_bytes_length = (int?)null,
+                    drawing_style = style
+                }
+            });
+            VisualCaptureService.ReadDrawingObservation(args, Receipt("inspection"), before);
+            Deny(() => VisualCaptureService.ReadDrawingObservation(args, Receipt(null), before), "CAPTURE_CONTEXT_CHANGED");
+            Deny(() => VisualCaptureService.ReadDrawingObservation(args with { InspectionStyle = false }, Receipt("inspection"), before), "CAPTURE_CONTEXT_CHANGED");
+            foreach (var field in new[] { "raster_pixels", "drawing_style" })
+            {
+                var value = field == "raster_pixels" ? "external_png" : "arbitrary";
+                worker[field] = value;
+                request[field] = value;
+                Deny(() => VisualCaptureSchema.Parse(Wire.Element(request)), "INVALID_ARGUMENT");
+                Deny(() => VisualCaptureBridgeArguments.Parse(Wire.Element(worker)), "INVALID_ARGUMENT");
+                request.Remove(field); worker.Remove(field);
+            }
+            return Task.CompletedTask;
+        });
         await test("visual capture identifies incomplete bridge frames and preserves identity checks", () =>
         {
             var reply = new { capture_id = "current", process_id = 12, width = 40, height = 20, source_width = 80, source_height = 40 };

@@ -168,11 +168,31 @@ internal static class CadAssociativeArray441
         return new(edit, space, [], targetPath, targetGeometry, root, before);
     }
     internal static void Preflight(ModifyArguments args, DocumentState state, Transaction tr, Action cancel) => _ = Resolve(args, state, tr, cancel);
+    // This is a translation witness for the group, never a source-identity mapping.
+    // The native action assigns the acquired source IDs and may change their order.
+    static Point3d PolarWitness(IEnumerable<ObjectId> sources, Transaction tr, Action cancel)
+    {
+        double x = double.PositiveInfinity, y = double.PositiveInfinity;
+        foreach (var id in sources)
+        {
+            cancel();
+            var curve = (Curve)tr.GetObject(id, OpenMode.ForRead);
+            var p = curve switch { Circle c => c.Center, Arc a => a.Center, Ellipse e => e.Center, _ => curve.StartPoint };
+            x = Math.Min(x, p.X);
+            y = Math.Min(y, p.Y);
+        }
+        Need(double.IsFinite(x) && double.IsFinite(y), "Cannot verify native polar source placement.", "NATIVE_ARRAY_MISMATCH");
+        return new Point3d(x, y, 0);
+    }
     static Entity Create(Plan plan, Database db, Transaction tr, Action cancel, Action begin, Action<string> at)
     {
         var anchor = plan.Edit is CreateAssociativePolarArray441 p ? p.BasePoint : ((CreateAssociativePathArray441)plan.Edit).BasePoint;
         at("native_source_collection"); using var sources = new ObjectIdCollection(plan.Sources);
-        at("native_source_anchor"); using var basePoint = new VertexRef(new Point3d(anchor.X, anchor.Y, 0));
+        // nanoCAD 26 retained WCS source coordinates in a polar definition even
+        // with a nonzero factory basePoint. Supply local polar sources and a zero
+        // factory anchor. The path factory already localizes its own sources.
+        bool localize = plan.Edit is CreateAssociativePolarArray441;
+        at("native_source_anchor"); using var basePoint = new VertexRef(localize ? Point3d.Origin : new Point3d(anchor.X, anchor.Y, 0));
         at(plan.Edit is CreateAssociativePolarArray441 ? "native_polar_parameters_constructor" : "native_path_parameters_constructor");
         using AssocArrayCommonParameters parameters = plan.Edit is CreateAssociativePolarArray441 polar ?
             new AssocArrayPolarParameters(Math.Abs(polar.AngleStepDegrees), 1, 1, polar.Count, 1, 1, 0) :
@@ -205,6 +225,18 @@ internal static class CadAssociativeArray441
             at("native_path_direction"); path.PathDirection = true;
         }
         at("native_sources_write_open"); foreach (var id in plan.Sources) { cancel(); tr.GetObject(id, OpenMode.ForWrite); }
+        if (localize && (anchor.X != 0 || anchor.Y != 0))
+        {
+            at("native_polar_source_localization");
+            var move = Matrix3d.Displacement(new Vector3d(-anchor.X, -anchor.Y, 0));
+            foreach (var id in plan.Sources)
+            {
+                cancel();
+                var source = (Entity)tr.GetObject(id, OpenMode.ForWrite);
+                begin();
+                source.TransformBy(move);
+            }
+        }
         at("native_array_factory"); begin(); var array = AssocArray.CreateArray(sources, basePoint, parameters);
         Need(array != null && Live(array.EntityId), "Native factory did not return a live polar/path array.", "NATIVE_ARRAY_CREATION_FAILED");
         at("native_array_root_acquisition");
@@ -212,15 +244,23 @@ internal static class CadAssociativeArray441
         // Source geometry is localized about the explicit source anchor. Polar
         // item frames are radius/start-angle offsets about this actual root;
         // path item frames follow the retained WCS path with an identity root.
-        at("native_array_root_position"); root.Position = plan.Edit is CreateAssociativePolarArray441 c ? new Point3d(c.Center.X, c.Center.Y, 0) : Point3d.Origin;
+        at("native_array_root_position");
+        if (plan.Edit is CreateAssociativePolarArray441 c)
+            root.Position = new Point3d(c.Center.X, c.Center.Y, 0);
+        else if (root.Position != Point3d.Origin)
+            root.Position = Point3d.Origin;
         if (plan.Edit is CreateAssociativePathArray441)
         {
-            // Geometry parameters prepared before the factory may be cached.
-            // Bind the same observed resident path on the actual owned native
-            // parameters before the ordinary evaluation and strict readback.
+            // CreateArray already receives the resident edge. Keep its native
+            // dependency intact when it identifies this exact path. Reassigning
+            // Path is an edit even when the edge geometry has not changed.
             at("native_owned_path_parameters_acquisition"); using var owned = array.GetParameters();
             Need(owned is AssocArrayPathParameters && owned.Owner != null && owned.Owner.EntityId == array.EntityId,
                 "The native path parameters must belong to this newly created array action.", "NATIVE_ARRAY_PATH_DEPENDENCY_UNAVAILABLE");
+            at("native_owned_path_identity");
+            var existing = ReadPathBinding441((AssocArrayPathParameters)owned, root, tr, cancel);
+            if (existing.Handle == Id(plan.Path!.ObjectId)) return root;
+            Need(existing.Handle == null, "The factory selected a different live path.", "NATIVE_ARRAY_PATH_DEPENDENCY_UNAVAILABLE");
             at("native_owned_path_reference_constructor"); using var reference = new EdgeRef(plan.Path!);
             at("native_owned_path_reference_verification"); using var identity = reference.Entity; using var curve = reference.Curve;
             Need(identity.IsSimpleObjectId && !identity.IsExternal && Live(identity.LeafId) && identity.LeafId == plan.Path!.ObjectId && plan.Path.Database == db && plan.Path.OwnerId == plan.Space && curve != null,
@@ -365,7 +405,13 @@ internal static class CadAssociativeArray441
             stage = "native_plan_resolution"; var plan = Resolve(args, state, tr, job.CheckCancellation);
             void At(string value) { stage = value; job.CheckCancellation(); }
             void Begin() { job.CheckCancellation(); started = true; }
-            var root = Creates(plan.Edit) ? Create(plan, db, tr, job.CheckCancellation, Begin, At) : plan.Root!; if (!Creates(plan.Edit)) Set(root, plan, Begin, At);
+            Point3d? expectedPolar = plan.Edit is CreateAssociativePolarArray441 polar
+                ? PolarWitness(plan.Sources, tr, job.CheckCancellation) - new Vector3d(polar.BasePoint.X, polar.BasePoint.Y, 0)
+                : null;
+            var root = Creates(plan.Edit) ? Create(plan, db, tr, job.CheckCancellation, Begin, At) : plan.Root!;
+            if (!Creates(plan.Edit)) Set(root, plan, Begin, At);
+            // ResetItems discards overrides and did not refresh physical pitch on
+            // this host. Keep native evaluation and observe its actual result.
             string? controllerWarning = Creates(plan.Edit) ? null : MarkExistingController441(root, tr, job.CheckCancellation, Begin, At);
             bool pathLifecycle446 = plan.Edit is SetAssociativePathArray441;
             string[] ancestorWarnings446 = pathLifecycle446 ? CadArrayAncestorRequest446.Apply(root, tr, job.CheckCancellation, Begin, At) : [];
@@ -394,19 +440,30 @@ internal static class CadAssociativeArray441
             tr = tr ?? throw new DomainException("NATIVE_ARRAY_UNAVAILABLE", "Native array readback requires the reopened transaction.");
             stage = "native_array_readback"; var actual = CadAssociativeArray431.Read(root, tr, job.CheckCancellation); Need(actual != null, "Native array disappeared after evaluation.", "NATIVE_ARRAY_MISMATCH");
             stage = "native_array_verification"; Verify(plan, actual, tr, job.CheckCancellation);
+            if (expectedPolar is { } expected)
+            {
+                stage = "native_polar_source_verification";
+                using var sources = AssocArray.GetAssociativeArray(root.ObjectId).SourceEntities;
+                var current = PolarWitness(sources.Cast<ObjectId>(), tr, job.CheckCancellation);
+                Need(Near(current.X, expected.X) && Near(current.Y, expected.Y),
+                    "Acquired native polar sources do not retain the requested local anchor.", "NATIVE_ARRAY_MISMATCH");
+                CadArrayItemGeometry446.CheckPolar((BlockReference)root, (AssociativePolarArrayObservation441)actual, tr, job.CheckCancellation);
+            }
             string? itemWarning446 = null;
             if (plan.Edit is SetAssociativePathArray441 && actual is AssociativePathArrayObservation441 actualPath446)
             {
                 stage = "native_array_item_observation446";
                 try
                 {
-                    var items446 = CadArrayItemGeometry446.Read(AssocArray.GetAssociativeArray(root.ObjectId), (BlockReference)root, tr, job.CheckCancellation);
+                    var items446 = CadArrayItemGeometry446.Read(AssocArray.GetAssociativeArray(root.ObjectId), (BlockReference)root, actualPath446, tr, job.CheckCancellation);
                     actual = actualPath446 with { item_geometry_observation = items446 };
                     var expected446 = (System.Numerics.BigInteger)actualPath446.count * actualPath446.rows * actualPath446.levels;
                     if (expected446 != items446.native_item_count)
                         itemWarning446 = "NATIVE_ARRAY_ITEM_REGENERATION_UNCONFIRMED: Actual native item storage contains " +
                             items446.native_item_count + " locators while stored count/rows/levels request " + expected446 +
                             ". This is a current observation, not a rollback or successful rendered-regeneration claim. Inspect the actual image.";
+                    else itemWarning446 = ArrayPlacement.PitchWarning(items446.pitch_observation,
+                        plan.Edit is SetAssociativePathArray441 { ItemSpacing: not null });
                 }
                 catch (Teigha.Runtime.Exception error)
                 { job.CheckCancellation(); itemWarning446 = "NATIVE_ARRAY_ITEM_OBSERVATION_UNAVAILABLE: Current native item storage could not be observed: " + error.ErrorStatus + "; no zero/empty result is inferred. Inspect the actual image."; }

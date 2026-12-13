@@ -309,3 +309,46 @@ extern "C" __declspec(dllexport) HRESULT __cdecl NanoCAD_SolidReplacement409(
     *output = report;
     return status;
 }
+
+// Read-only DWG library support. The source may be a separate database,
+// so the working drawing cannot stand in for the supplied live dictionary.
+// SDK 26 objectid.h and database.h:654,666-668. No database is attached,
+// detached or switched and no role is inferred from a material name.
+extern "C" __declspec(dllexport) HRESULT __cdecl
+NanoCAD_ReadLibraryMaterialRolesV1(void* expectedDatabase, LONG_PTR dictionaryOldId,
+    std::uint64_t dictionaryHandle, std::uint64_t* byLayer, LONG_PTR* byLayerId,
+    std::uint64_t* byBlock, LONG_PTR* byBlockId, std::uint64_t* global, LONG_PTR* globalId)
+{
+    if (!expectedDatabase || !dictionaryOldId || !dictionaryHandle ||
+        !byLayer || !byLayerId || !byBlock || !byBlockId || !global || !globalId)
+        return E_INVALIDARG;
+    try
+    {
+        NcDbObjectId anchor;
+        anchor.setFromOldId(dictionaryOldId);
+        if (anchor.isNull() || anchor.asOldId() != dictionaryOldId || !anchor.isValid()) return E_INVALIDARG;
+        auto* database = anchor.database();
+        NcDbObjectId resolved;
+        if (!database || static_cast<void*>(database->native()) != expectedDatabase ||
+            FAILED(Resolve(database, dictionaryHandle, resolved)) || resolved != anchor ||
+            database->materialDictionaryId() != anchor) return E_INVALIDARG;
+
+        const auto layer = database->byLayerMaterial();
+        const auto block = database->byBlockMaterial();
+        const auto common = database->globalMaterial();
+        const auto verified = [database](const NcDbObjectId& id)
+        {
+            NcDbObjectId check;
+            return !id.isNull() && id.isValid() && id.asOldId() &&
+                SUCCEEDED(Resolve(database, Handle(id), check)) && check == id;
+        };
+        if (!verified(layer) || !verified(block) || !verified(common) ||
+            layer == block || layer == common || block == common)
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        *byLayer = Handle(layer); *byLayerId = layer.asOldId();
+        *byBlock = Handle(block); *byBlockId = block.asOldId();
+        *global = Handle(common); *globalId = common.asOldId();
+        return S_OK;
+    }
+    catch (...) { return E_UNEXPECTED; }
+}

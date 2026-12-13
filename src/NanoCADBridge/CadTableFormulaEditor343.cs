@@ -138,7 +138,12 @@ internal static class CadTableFormulaEditor343
         table.GenerateLayout(); cancel(); table.RecomputeTableBlock(true); cancel(); var after = Read(table, cancel); var warnings = new List<string>();
         var selected = edit.Cells.Select(cell => (cell.Row, cell.Column)).ToArray();
         after = CadTableFormulaEvaluation.AfterWrite(table, tr, after, selected, warnings, cancel);
-        CadTableFormulaField358.Verify(metadata, CadTableValueEditor336.Metadata(table, tr, cancel), before, after, selected, selected, cancel);
+        // GenerateLayout can rebuild the exclusive carrier dictionaries for an
+        // unchanged formula in another cell. Use the same proved owner-chain
+        // comparison as a scalar edit. The original snapshots still feed the
+        // receipt, and the unselected expression and Field ID must stay exact.
+        var priorCells = CadTableFormulaField358.Verify(metadata, CadTableValueEditor336.Metadata(table, tr, cancel),
+            before, after, selected, selected, cancel, retainedCarrierWarnings: warnings);
         if (before.Values.Any(value => value?.native_formula_field != null) || after.Values.Any(value => value?.native_formula_field != null)) warnings.Add(CadTableFormulaField358.Warning);
         Need(table.ObjectId == id && table.OwnerId == owner,
             "Native formula editing changed table identity/owner or retained owned metadata.", "NATIVE_TABLE_MISMATCH");
@@ -147,7 +152,7 @@ internal static class CadTableFormulaEditor343
         var requests = edit.Cells.ToDictionary(c => (c.Row, c.Column));
         for (int index = 0; index < before.Cells.Length; index++)
         {
-            cancel(); var old = before.Cells[index]; var cell = after.Cells[index]; var oldValue = before.Values[index]; var value = after.Values[index];
+            cancel(); var old = before.Cells[index]; var cell = after.Cells[index]; var oldValue = priorCells.Values[index]; var value = after.Values[index];
             if (!requests.TryGetValue((old.row, old.column), out var request))
             {
                 Need(Exact(old with { text = oldValue?.formula != null ? cell.text : old.text }, cell) && Exact(before.CellOverrides[index], after.CellOverrides[index]) &&
