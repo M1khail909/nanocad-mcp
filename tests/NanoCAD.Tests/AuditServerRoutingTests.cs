@@ -373,6 +373,71 @@ internal static class AuditServerRoutingTests
             catch (McpProtocolException) { return; }
             throw new Exception("Result help accepted a geometry variant on a document operation.");
         });
+        await test("command groups cover the canonical selectors once and preserve edit identity", async () =>
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var group in CommandGroups.All)
+            {
+                var tree = JsonSerializer.Deserialize<JsonElement>(await ReadGuidance(
+                    JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(new { topic = "commands", group = group.Name }))!));
+                var names = new HashSet<string>();
+                foreach (var route in tree.GetProperty("routes").EnumerateArray())
+                {
+                    if (!ToolCatalog.TryResolveOperation(route.GetProperty("tool").GetString()!, out _))
+                        throw new Exception("Group names an unavailable tool.");
+                    if (route.TryGetProperty("variants", out var items) || route.TryGetProperty("modes", out items))
+                        foreach (var value in items.EnumerateArray())
+                        {
+                            string name = value.GetString()!;
+                            if (!names.Add(name) || !seen.Add(name)) throw new Exception("Ambiguous group for " + name);
+                        }
+                }
+                if (!names.SetEquals(group.Selectors)) throw new Exception("Unpublished selectors in " + group.Name);
+            }
+            foreach (var operation in new[] { "create_entities", "modify_entities", "modify_structure", "analyze_geometry" })
+            {
+                var schema = JsonSerializer.Deserialize<JsonElement>(GuidanceCatalog.ReadSchema(operation, null));
+                var options = operation == "analyze_geometry"
+                    ? ToolCatalog.Tools.Single(t => t.Name == "nanocad.analyze_geometry").InputSchema.GetProperty("properties").GetProperty("mode").GetProperty("enum")
+                    : schema.GetProperty("variants");
+                foreach (var name in options.EnumerateArray().Select(n => n.GetString()!))
+                    if (name != "transform_point_cloud" && !seen.Remove(name)) throw new Exception("Missing group for " + name);
+            }
+            if (seen.Count != 0 || CommandGroups.For("fillet_solid") == CommandGroups.For("add_model_fillet") ||
+                CommandGroups.For("set_sketch_constraint_parameter") == CommandGroups.For("set_drawing_dimension"))
+                throw new Exception("Groups mix distinct target representations.");
+        });
+        await test("group scopes, compact write help and complete operating manuals remain distinct", async () =>
+        {
+            static Task<string> Help(object input) => ReadGuidance(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(input))!);
+            foreach (string operation in new[] { "create_entities", "modify_entities", "modify_structure" })
+            {
+                var index = await Help(new { topic = "operation", operation });
+                var notes = await Help(new { topic = "manual", operation });
+                if (!index.Contains("\"groups\"") || !index.Contains("topic=manual") ||
+                    !notes.Contains(OperationGuidance357.Read(operation)) || index.Contains(notes))
+                    throw new Exception("The index hides or repeats the manual for " + operation);
+            }
+            foreach (var bad in new object[] {
+                new { topic = "operation", operation = "modify_entities", group = "curves" },
+                new { topic = "manual", operation = "modify_entities", variant = "move" },
+                new { topic = "commands", section = "direct3d", group = "part_finishing" },
+                new { topic = "commands", group = "unknown" }, new { topic = "commands", group = 1 } })
+            {
+                try { await Help(bad); }
+                catch (McpProtocolException) { continue; }
+                throw new Exception("Accepted invalid navigation arguments.");
+            }
+            var card = JsonSerializer.Deserialize<JsonElement>(await Help(new
+            {
+                topic = "schema",
+                operation = "modify_structure",
+                variant = "set_viewport_clipping",
+                include_envelope = false
+            })).GetProperty("item_schema");
+            if (!card.TryGetProperty("description", out _) || card.GetProperty("oneOf").EnumerateArray().Any(c => c.TryGetProperty("description", out _)))
+                throw new Exception("Clipping guidance must appear once and apply to every action.");
+        });
         await test("server command tree classifies drawing-driven solids and model rebuild as 3D routes", async () =>
         {
             var planar = await Variants("2d", "modify_entities");

@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup>
   <ItemGroup><ProjectReference Include="../../src/NanoCAD.McpServer/NanoCAD.McpServer.csproj" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="WriteAlternatives.json" LogicalName="WriteAlternatives.json" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/NanoCADBridge/ModelExtentGuard.cs" Link="ModelExtentGuard.cs" />
     <Compile Include="../../src/NanoCADBridge/ModelPatternSeedOrder.cs" Link="ModelPatternSeedOrder.cs" />
+    <Compile Include="../../src/NanoCADBridge/RetainedDatumMetadata.cs" Link="RetainedDatumMetadata.cs" />
   </ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/ForeignHeaderPairs.cs" Link="ForeignHeaderPairs.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/NanoCADBridge/DrawingViewIndex.cs" Link="DrawingViewIndex.cs" /></ItemGroup>

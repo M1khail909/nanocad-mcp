@@ -6,6 +6,12 @@ nanoCAD MCP connects an AI assistant to a running nanoCAD session. You describe 
 
 See [installation](installation.md) for requirements and connection instructions, and the [user guide](user-guide.md) for the working process.
 
+## Editing in build 469
+
+[Command groups](command-navigation.md) separate direct modeling from retained features and sketch controls. The assistant can reuse a second profile on a shared sketch and revise a plane driving a mirror when the native history and ownership checks pass. A protected whole-drawing capture can be replaced by a current section or edge projection.
+
+When changing the pitch or count of an associative path array, retain the existing path unless a new curve is intended. Check distinct positions and the number of underlying insertions separately after opening the DWG. Duplicate insertions can persist.
+
 ## Engineering review in build 468
 
 Before an edit, [trace drivers, history and sketch constraints](model-change-review.md). For an existing solid, [recognize features](solid-recognition.md) and inspect the supporting measurements. Use [isolated projections and section scans](solid-inspection.md) to examine hidden material and local clearances. For handoff, [review the sheet](drawing-review.md) and read the rendered dimensions. These operations report evidence, coverage and unresolved observations. Confirm the changed part and its drawing after the edit.
@@ -17,6 +23,8 @@ Use `get_guidance` with topic `schema`, operation `analyze_geometry` and the sel
 Inspect profile consumers before editing shared sections. Review `get_drawing_views` dimension crossings for possible drafting conflicts. For path arrays compare the observed item positions with the requested pitch. The host can retain the previous placement. On the tested nanoCAD 26 host, treat `transform_faces`, `remove_faces`, `extrude_faces_along_path` and `imprint_solid` as host-limited. Successful validation alone does not establish execution.
 
 ## Part and drawing checks in the development build
+
+For a path-array count increase after reopening a DWG, pass the current array token and count. Omit `path_handle` when retaining the path, even if its source identity is unavailable. Reassigning an arc during the same edit can leave the old geometry. Use the actual insert positions and the drawing to confirm the change. Overlapping inserts can persist and multiply after saving and reopening. The development bridge reports `NATIVE_ARRAY_RETAINED_OVERLAPS` for a verified increase with previously coincident inserts. It leaves those inserts in place.
 
 Use [hole coordinates and dimension coverage](dimension-coverage.md) to check a selected set of hole positions against explicit datums, both on a projection and in ordinary 2D. Check the paper image separately for overlapping leaders, text or lines. A missing association does not rule out a dimension supplied by a note, symmetry or a table.
 

@@ -17,7 +17,8 @@ If nanoCAD MCP is not connected yet, start with installation. After the connecti
 | Identify features in imported or direct solids | [Recognize solid features](solid-recognition.md) |
 | Isolate a section and check walls, gaps or changed regions | [Inspect solids](solid-inspection.md) |
 | Check sheet links, conflicts and missing dimensions | [Review a drawing](drawing-review.md) |
-| Review the changes in build 468 | [Release notes](../../RELEASE-NOTES.md#build-468) |
+| Choose an operation and inspect its inputs | [Command groups](command-navigation.md) |
+| Review the changes in build 469 | [Release notes](../../RELEASE-NOTES.md#build-469) |
 | Adapt a task prompt | [Examples](examples.md) |
 | Diagnose a connection or operation failure | [Troubleshooting](troubleshooting.md) |
 | Understand local processing and AI-provider data flow | [Data and privacy](privacy.md) |

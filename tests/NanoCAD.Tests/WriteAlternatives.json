@@ -1,0 +1,181 @@
+{
+  "create_entities/Circle": [
+    {"space":"model","item":{"type":"Circle","center":[0,0],"radius":2}},
+    {"space":"model","item":{"type":"Circle","construction":"tangent","sources":[{"handle":"53D","near":[96,-9]},{"handle":"53E","near":[94,14]}],"radius":5}}
+  ],
+  "create_entities/Polyline": [
+    {"space":"model","item":{"type":"Polyline","vertices":[{"point":[644,306]},{"point":[644,300]}],"closed":false}},
+    {"space":"model","item":{"type":"Polyline","construction":"fit_points","source_points":[[-45,-65],[-35,-65],[-25,-65],[-15,-65],[-13.694738077799483,-64.9144486137381],[-12.411809548974793,-64.65925826289069],[-11.173165676349102,-64.23879532511287],[-10.0,-63.66025403784439],[-8.912385709912794,-62.93353340291235],[-7.9289321881345245,-62.071067811865476],[-7.066466597087649,-61.0876142900872],[-6.3397459621556145,-60.0],[-5.761204674887132,-58.8268343236509],[-5.340741737109317,-57.588190451025206],[-5.085551386261896,-56.305261922200515],[-5.0,-55.0],[-5,-50],[-5,-45],[-5,-40]],"fit_tolerance":0.03,"start_tangent":[1,0],"end_tangent":[0,1],"include_sample_details":true}}
+  ],
+  "create_entities/MLeader": [
+    {"space":"model","item":{"type":"MLeader","content_type":"block","layer":"0","vertices":[[115,87],[205,84],[217,84]],"block_position":[230,84],"block_handle":"93","block_scale":1,"block_rotation":0,"block_connection_type":"ConnectExtents","mleader_style":"Standard","attributes":[{"attribute_definition_handle":"95","value":"7"}]}},
+    {"space":"model","item":{"type":"MLeader","vertices":[[0,0],[20,20],[40,20]],"text_position":[45,20],"text":"Old A","text_height":3,"mleader_style":"Standard","text_style":"Standard"}}
+  ],
+  "create_entities/Spline": [
+    {"space":"model","item":{"type":"Spline","degree":1,"control_points":[[0,0],[3,4]],"knots":[0,0,1,1],"weights":[]}},
+    {"space":"model","item":{"type":"Spline","construction":"fit_points","fit_points":[[160,-8],[172,8],[184,4],[195,-8]],"fit_tolerance":0}},
+    {"space":"model","item":{"type":"Spline","construction":"fit_points_3d","fit_tolerance":1e-08,"fit_points":[[0,10,0],[0.4,11.2,8],[2,12,20],[3.2,14.5,32],[4,14,40]]}},
+    {"space":"model","item":{"type":"Spline","layer":"0","construction":"closed_fit_points","fit_points":[[47,70],[52,60],[64,58],[74,66],[73,79],[62,88],[49,82]],"fit_tolerance":0.0001}},
+    {"space":"model","item":{"type":"Spline","construction":"native_curve","source_handle":"3D"}}
+  ],
+  "create_entities/projected_aligned": [
+    {"space":"paper","item":{"type":"Dimension","kind":"projected_aligned","view_handle":"55D","line_index":7,"dimline_point":[90.0,95]}},
+    {"space":"paper","item":{"type":"Dimension","kind":"projected_aligned","view_handle":"5A8","circle_center_markers":[10,5],"dimline_point":[163.5,94]}}
+  ],
+  "create_entities/projected_angular": [
+    {"space":"paper","item":{"type":"Dimension","kind":"projected_angular","view_handle":"53D","dimline_point":[93,163],"arc_index":1}},
+    {"space":"paper","item":{"type":"Dimension","kind":"projected_angular","view_handle":"D5","line_indices":[1,2],"dimline_point":[105.0,99.22649730810373]}}
+  ],
+  "create_entities/Hatch": [
+    {"space":"model","item":{"type":"Hatch","boundary_handle":"70"}},
+    {"space":"model","item":{"type":"Hatch","boundary_groups":[["B0"],["B1"]],"pattern_name":"ANSI31","pattern_scale":3,"hatch_style":"normal"}},
+    {"space":"model","item":{"type":"Hatch","boundary":[[90,0],[110,0],[110,20],[90,20]]}}
+  ],
+  "create_entities/Point": [
+    {"space":"model","item":{"type":"Point","position":[0,0,0]}},
+    {"space":"model","item":{"type":"Point","layer":"TEST","position_snap":{"handle":"53B","expected_curve_token":"0000000000000000000000000000000000000000000000000000000000000001","snap":"mid"}}}
+  ],
+  "create_entities/extrusion": [
+    {"space":"model","item":{"type":"Solid3d","kind":"extrusion","profile":[[0,0],[10,0],[0,6]],"base_z":7,"height":10}},
+    {"space":"model","item":{"type":"Solid3d","kind":"extrusion","layer":"0","profile_handle":"C4","direction":[0,0,8],"taper_angle":0}},
+    {"space":"model","item":{"type":"Solid3d","layer":"0","profile_face":{"handle":"53A","topology_token":"0000000000000000000000000000000000000000000000000000000000000001","native_id":"2"},"kind":"extrusion","direction":[0,0,6],"taper_angle":0}}
+  ],
+  "create_entities/loft": [
+    {"space":"model","item":{"type":"Solid3d","kind":"loft","interpolation":"ruled","sections":[{"center":[60,0,0],"radius":3},{"center":[60,0,15],"radius":3}]}},
+    {"space":"model","item":{"type":"Solid3d","kind":"loft","layer":"0","section_handles":["7F","80"],"guide_handles":[],"path_handle":null,"interpolation":"smooth"}}
+  ],
+  "create_entities/revolve": [
+    {"space":"model","item":{"type":"Solid3d","kind":"revolve","profile":[[2,0],[4,0],[4,6],[2,6]],"axis_origin":[10,0,0],"angle":6.283185307179586}},
+    {"space":"model","item":{"type":"Solid3d","kind":"revolve","layer":"0","profile_handle":"D3","axis_origin":[105,70,0],"axis_direction":[0,0,1],"angle":6.283185307179586,"start_angle":0}},
+    {"space":"model","item":{"type":"Solid3d","layer":"0","profile_face":{"handle":"53B","topology_token":"0000000000000000000000000000000000000000000000000000000000000001","native_id":"3"},"kind":"revolve","axis_origin":[26,-2,0],"axis_direction":[0,0,1],"angle":6.283185307179586,"start_angle":0}}
+  ],
+  "create_entities/sweep": [
+    {"space":"model","item":{"type":"Solid3d","kind":"sweep","radius":1,"path":{"kind":"line","start":[0,20,0],"end":[0,26,8]}}},
+    {"space":"model","item":{"type":"Solid3d","kind":"sweep","layer":"0","profile_handle":"7D","path_handle":"7E","base_point":[0,0,0],"align":false,"bank":false,"twist_angle":0,"scale_factor":1}},
+    {"space":"model","item":{"type":"Solid3d","layer":"0","profile_face":{"handle":"53C","topology_token":"0000000000000000000000000000000000000000000000000000000000000001","native_id":"2"},"kind":"sweep","path_handle":"53E","base_point":[0,30,2],"align":false,"bank":false,"twist_angle":0,"scale_factor":1}}
+  ],
+  "create_entities/box": [
+    {"space":"model","item":{"type":"Solid3d","kind":"box","center":[1,2,3],"size":[2,4,6]}},
+    {"space":"model","item":{"type":"Solid3d","kind":"box","size":[2,4,6],"base_frame":{"origin":[5,6,7],"x_axis":[0,1,0],"y_axis":[-1,0,0]}}}
+  ],
+  "create_entities/cylinder": [
+    {"space":"model","item":{"type":"Solid3d","kind":"cylinder","center":[0,0,0],"radius":5,"height":20}},
+    {"space":"model","item":{"type":"Solid3d","kind":"cylinder","layer":"0","radius":9.75,"height":66,"base_frame":{"origin":[-61,0,18],"x_axis":[0,1,0],"y_axis":[0,0,1]}}}
+  ],
+  "create_entities/frustum": [
+    {"space":"model","item":{"type":"Solid3d","kind":"frustum","center":[0,65,0],"base_radius":6,"top_radius":3,"height":12}},
+    {"space":"model","item":{"type":"Solid3d","kind":"frustum","base_radius":3,"top_radius":8,"height":5,"base_frame":{"origin":[76,28,20],"x_axis":[1,0,0],"y_axis":[0,1,0]}}}
+  ],
+  "create_entities/wedge": [
+    {"space":"model","item":{"type":"Solid3d","kind":"wedge","center":[50,65,0],"size":[12,8,8]}},
+    {"space":"model","item":{"type":"Solid3d","kind":"wedge","size":[24,16,12],"base_frame":{"origin":[110,120,25],"x_axis":[0.6,0.8,0],"y_axis":[0,0,1]}}}
+  ],
+  "create_entities/pyramid": [
+    {"space":"model","item":{"type":"Solid3d","kind":"pyramid","center":[75,65,0],"sides":4,"base_radius":6,"top_radius":0,"height":12}},
+    {"space":"model","item":{"type":"Solid3d","kind":"pyramid","sides":5,"base_radius":10,"top_radius":4,"height":18,"base_frame":{"origin":[145,150,32],"x_axis":[0.6,0.8,0],"y_axis":[0,0,1]}}}
+  ],
+  "create_entities/model_extrusion": [
+    {"space":"model","item":{"type":"Solid3d","kind":"model_extrusion","plane":{"origin":[60,-90,0],"x_axis":[1,0,0],"y_axis":[0,1,0]},"profile":{"kind":"circle","center":[0,0],"radius":3},"distance":4,"direction":"positive"}},
+    {"space":"model","item":{"type":"Solid3d","kind":"model_extrusion","name":"Bush blank","plane":{"origin":[0,0,0],"x_axis":[1,0,0],"y_axis":[0,1,0]},"direction":"positive","native_geometry":[{"key":"rim","kind":"circle","points":[[0,0,0]],"radius":18}],"region_point":[0,0,0],"distance":14}}
+  ],
+  "modify_entities/split_curve": [
+    {"space":"model","item":{"operation":"split_curve","handles":["77"],"expected_sources":[{"type":"Line","start":[20,40],"end":[40,40]}],"erase_sources":true,"distances":[5,15]}},
+    {"space":"model","item":{"operation":"split_curve","mode":"native","handles":["850"],"expected_curve_token":"0000000000000000000000000000000000000000000000000000000000000001","cut_parameters":[34.28427246076719,68.56854492153438],"erase_sources":false}}
+  ],
+  "modify_entities/trim_curve": [
+    {"space":"model","item":{"operation":"trim_curve","handles":["74"],"boundary_handles":["75"],"pick_point":[60,0]}},
+    {"space":"model","item":{"operation":"trim_curve","mode":"native","handles":["845"],"expected_curve_token":"0000000000000000000000000000000000000000000000000000000000000001","boundary_handles":["846"],"pick_point_wcs":[240,-269,0]}}
+  ],
+  "modify_entities/extend_curve": [
+    {"space":"model","item":{"operation":"extend_curve","handles":["76"],"boundary_handles":["77"],"end":"end"}},
+    {"space":"model","item":{"operation":"extend_curve","handles":["544"],"expected_curve_token":"0000000000000000000000000000000000000000000000000000000000000001","end":"end","target_point_wcs":[35,10,0]}}
+  ],
+  "modify_entities/offset_curve": [
+    {"space":"model","item":{"operation":"offset_curve","handles":["53E"],"signed_distance":2}},
+    {"space":"model","item":{"operation":"offset_curve","handles":["76"],"distance":2,"side":"left"}}
+  ],
+  "modify_entities/stretch_curve": [
+    {"space":"model","item":{"operation":"stretch_curve","mode":"native","handles":["540"],"expected_stretch_token":"0000000000000000000000000000000000000000000000000000000000000001","indices":[1,2],"displacement_wcs":[4,0,0]}},
+    {"space":"model","item":{"operation":"stretch_curve","mode":"native","handles":["53A","53B"],"expected_stretch_tokens":["0000000000000000000000000000000000000000000000000000000000000001","0000000000000000000000000000000000000000000000000000000000000002"],"selection_window":{"min":[39,-1],"max":[41,21]},"displacement_wcs":[10,0,0]}}
+  ],
+  "modify_entities/set_dimension_definition": [
+    {"space":"paper","item":{"operation":"set_dimension_definition","handles":["596"],"dimension_kind":"AlignedDimension","expected_definition":{"xline1_point":[72,155,0],"xline2_point":[122,155,0],"dimline_point":[122,184,0]},"definition":{"xline1_point":[72,155,0],"xline2_point":[132,155,0],"dimline_point":[122,184,0]}}},
+    {"space":"paper","item":{"operation":"set_dimension_definition","handles":["596"],"dimension_kind":"RotatedDimension","expected_definition":{"xline1_point":[0,0,0],"xline2_point":[10,0,0],"dimline_point":[10,7,0],"rotation":0},"definition":{"xline1_point":[0,0,0],"xline2_point":[12,0,0],"dimline_point":[12,7,0],"rotation":0}}},
+    {"space":"paper","item":{"operation":"set_dimension_definition","handles":["596"],"dimension_kind":"RadialDimension","expected_definition":{"center":[0,0,0],"chord_point":[10,0,0],"leader_length":3},"definition":{"center":[0,0,0],"chord_point":[12,0,0],"leader_length":3}}},
+    {"space":"paper","item":{"operation":"set_dimension_definition","handles":["596"],"dimension_kind":"DiametricDimension","expected_definition":{"chord_point":[10,0,0],"far_chord_point":[-10,0,0],"leader_length":3},"definition":{"chord_point":[12,0,0],"far_chord_point":[-12,0,0],"leader_length":3}}},
+    {"space":"paper","item":{"operation":"set_dimension_definition","handles":["596"],"dimension_kind":"LineAngularDimension2","expected_definition":{"xline1_start":[0,0,0],"xline1_end":[10,0,0],"xline2_start":[0,0,0],"xline2_end":[0,10,0],"arc_point":[10,10,0]},"definition":{"xline1_start":[0,0,0],"xline1_end":[12,0,0],"xline2_start":[0,0,0],"xline2_end":[0,12,0],"arc_point":[12,12,0]}}},
+    {"space":"paper","item":{"operation":"set_dimension_definition","handles":["596"],"dimension_kind":"Point3AngularDimension","expected_definition":{"center_point":[0,0,0],"xline1_point":[10,0,0],"xline2_point":[0,10,0],"arc_point":[10,10,0]},"definition":{"center_point":[0,0,0],"xline1_point":[12,0,0],"xline2_point":[0,12,0],"arc_point":[12,12,0]}}},
+    {"space":"paper","item":{"operation":"set_dimension_definition","handles":["596"],"dimension_kind":"OrdinateDimension","expected_definition":{"origin":[0,0,0],"defining_point":[10,0,0],"leader_end_point":[10,12,0],"using_x_axis":true},"definition":{"origin":[0,0,0],"defining_point":[12,0,0],"leader_end_point":[12,12,0],"using_x_axis":true}}},
+    {"space":"model","item":{"operation":"set_dimension_definition","handles":["1B6"],"dimension_kind":"ArcDimension","expected_definition":{"center_point":[-190,120,0],"xline1_point":[-170,120,0],"xline2_point":[-190,140,0],"arc_point":[-166.6173140978201,133.50000000000003,0]},"definition":{"center_point":[-190,120,0],"xline1_point":[-170,120,0],"xline2_point":[-190,140,0],"arc_point":[-164.01923788646678,135.00000000000003,0]}}},
+    {"space":"model","item":{"operation":"set_dimension_definition","handles":["1C1"],"dimension_kind":"RadialDimensionLarge","expected_definition":{"center":[-120,120,0],"chord_point":[-95,120,0],"override_center":[-130,120,0],"jog_point":[-112,126,0],"jog_angle":0.7853981633974483},"definition":{"center":[-120,120,0],"chord_point":[-95,120,0],"override_center":[-130,120,0],"jog_point":[-109,127,0],"jog_angle":0.7853981633974483}}}
+  ],
+  "modify_entities/set_hatch_fill": [
+    {"space":"model","item":{"operation":"set_hatch_fill","handles":["542"],"fill_token":"0000000000000000000000000000000000000000000000000000000000000001","fill":{"kind":"solid"}}},
+    {"space":"model","item":{"operation":"set_hatch_fill","handles":["542"],"fill_token":"0000000000000000000000000000000000000000000000000000000000000001","fill":{"kind":"pattern","pattern_type":"predefined","pattern_name":"ANSI31","angle":0,"scale":1.65,"origin_ocs":[0,0],"pattern_double":false,"spacing":null}}},
+    {"space":"model","item":{"operation":"set_hatch_fill","handles":["92"],"fill_token":"0000000000000000000000000000000000000000000000000000000000000001","fill":{"kind":"gradient","gradient_type":"predefined","gradient_name":"LINEAR","angle":0,"shift":0,"one_color_mode":false,"shade_tint":0.5,"colors":[{"value":0,"color_rgb":[125,85,40]},{"value":1,"color_rgb":[250,220,160]}]}}}
+  ],
+  "modify_entities/set_hatch_association": [
+    {"space":"model","item":{"operation":"set_hatch_association","handles":["FE"],"hatch_token":"0000000000000000000000000000000000000000000000000000000000000001","action":"detach"}},
+    {"space":"model","item":{"operation":"set_hatch_association","handles":["168"],"hatch_token":"0000000000000000000000000000000000000000000000000000000000000001","action":"rebind","outer_boundary_handle":"1B5","hole_boundary_handles":[]}},
+    {"space":"model","item":{"operation":"set_hatch_association","handles":["79"],"hatch_token":"0000000000000000000000000000000000000000000000000000000000000001","action":"rebind","outer_boundary_handles":["71"],"hole_boundary_groups":[["72"],["73"]]}}
+  ],
+  "modify_entities/add_model_rectangular_pattern": [
+    {"space":"model","item":{"operation":"add_model_rectangular_pattern","handles":["74"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","source_feature_id":"{00000000-0000-4000-8000-000000000001}","direction_x_handle":"70","direction_y_handle":"71","count_x":3,"count_y":2,"step_x":20,"step_y":20}},
+    {"space":"model","item":{"operation":"add_model_rectangular_pattern","handles":["11F"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","source_feature_ids":["{00000000-0000-4000-8000-000000000002}","{00000000-0000-4000-8000-000000000003}"],"direction_x_handle":"34C","direction_y_handle":"34D","count_x":1,"count_y":2,"step_x":10,"step_y":12}}
+  ],
+  "modify_entities/add_model_shell": [
+    {"space":"model","item":{"operation":"add_model_shell","handles":["6E"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","face_token":"0000000000000000000000000000000000000000000000000000000000000002","open_face_id":"{00000000-0000-4000-8000-000000000003}","thickness":1}},
+    {"space":"model","item":{"operation":"add_model_shell","handles":["53A"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","face_token":"0000000000000000000000000000000000000000000000000000000000000002","open_face_ids":["{00000000-0000-4000-8000-000000000003}","{00000000-0000-4000-8000-000000000004}"],"thickness":2}}
+  ],
+  "modify_entities/add_model_fillet": [
+    {"space":"model","item":{"operation":"add_model_fillet","handles":["53B"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","edge_token":"0000000000000000000000000000000000000000000000000000000000000002","model_edge_ids":["{00000000-0000-4000-8000-000000000003}"],"radius":1}},
+    {"space":"model","item":{"operation":"add_model_fillet","handles":["6E"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","topology_token":"0000000000000000000000000000000000000000000000000000000000000002","edges":["3"],"radius":1}}
+  ],
+  "modify_entities/add_model_chamfer": [
+    {"space":"model","item":{"operation":"add_model_chamfer","handles":["569"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","edge_token":"0000000000000000000000000000000000000000000000000000000000000002","model_edge_ids":["{00000000-0000-4000-8000-000000000003}"],"distance":1}},
+    {"space":"model","item":{"operation":"add_model_chamfer","handles":["85"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","topology_token":"0000000000000000000000000000000000000000000000000000000000000002","edges":["7"],"distance":1}}
+  ],
+  "modify_entities/set_model_sketch_support": [
+    {"space":"model","item":{"operation":"set_model_sketch_support","handles":["99"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","feature_id":"{00000000-0000-4000-8000-000000000002}","definition":{"reference_plane":"XY","offset":10,"update_support_id":"{00000000-0000-4000-8000-000000000003}"}}},
+    {"space":"model","item":{"operation":"set_model_sketch_support","handles":["53A"],"definition":{"kind":"workplane","plane_id":"{00000000-0000-4000-8000-000000000001}","expected_datum_token":"0000000000000000000000000000000000000000000000000000000000000002"},"feature_id":"{00000000-0000-4000-8000-000000000003}","expected_last_item_id":"{00000000-0000-4000-8000-000000000004}"}},
+    {"space":"model","item":{"operation":"set_model_sketch_support","handles":["152B"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","feature_id":"{00000000-0000-4000-8000-000000000002}","definition":{"kind":"workplane","plane_id":"{00000000-0000-4000-8000-000000000003}","expected_datum_token":"0000000000000000000000000000000000000000000000000000000000000004","recover_lost_support":true,"expected_support_id":"{00000000-0000-4000-8000-000000000005}","frame_reference_policy":"use_target_datum"}}}
+  ],
+  "modify_entities/set_model_extrusion_extent": [
+    {"space":"model","item":{"operation":"set_model_extrusion_extent","handles":["C4"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","feature_id":"{00000000-0000-4000-8000-000000000001}","definition":{"extent":"distance","direction":"positive","distance":7,"taper_angle":0}}},
+    {"space":"model","item":{"operation":"set_model_extrusion_extent","handles":["53A"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","feature_id":"{00000000-0000-4000-8000-000000000001}","expected_profile_id":"{00000000-0000-4000-8000-000000000002}","expected_sketch_id":"{00000000-0000-4000-8000-000000000003}","expected_extent_token":"0000000000000000000000000000000000000000000000000000000000000004","definition":{"extent":"distance","direction":"symmetric","native_distance":4,"taper_angle":0}}}
+  ],
+  "modify_entities/set_model_hole": [
+    {"space":"model","item":{"operation":"set_model_hole","handles":["53A"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","definition":{"diameter":25,"through":true,"depth":0,"seat":"none","flat_bottom":true,"offset1":2,"offset2":4,"sector":0},"feature_id":"{00000000-0000-4000-8000-000000000002}"}},
+    {"space":"model","item":{"operation":"set_model_hole","handles":["53A"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","definition":{"center":[0,0,40],"diameter":25,"through":true,"depth":0,"seat":"none","flat_bottom":true},"feature_id":"{00000000-0000-4000-8000-000000000002}"}}
+  ],
+  "modify_entities/add_model_mirror": [
+    {"space":"model","item":{"operation":"add_model_mirror","handles":["7D"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","definition":{"source_feature_ids":["{00000000-0000-4000-8000-000000000001}"],"reference_plane":"YZ"}}},
+    {"space":"model","item":{"operation":"add_model_mirror","handles":["7D"],"expected_last_item_id":"{00000000-0000-4000-8000-000000000001}","definition":{"source_feature_ids":["{00000000-0000-4000-8000-000000000001}"],"datum_plane_id":"{00000000-0000-4000-8000-000000000002}","expected_datum_token":"0000000000000000000000000000000000000000000000000000000000000003"}}}
+  ],
+  "modify_entities/set_model_extrusion_profile": [
+    {"space":"model","item":{"operation":"set_model_extrusion_profile","handles":["53A"],"feature_id":"{00000000-0000-4000-8000-000000000001}","expected_current_profile_id":"{00000000-0000-4000-8000-000000000002}","expected_last_item_id":"{00000000-0000-4000-8000-000000000003}","expected_sketch_id":"{00000000-0000-4000-8000-000000000004}","expected_profile_token":"0000000000000000000000000000000000000000000000000000000000000005","profile_id":"{00000000-0000-4000-8000-000000000006}"}},
+    {"space":"model","item":{"operation":"set_model_extrusion_profile","handles":["53A"],"feature_id":"{00000000-0000-4000-8000-000000000001}","expected_current_profile_id":"{00000000-0000-4000-8000-000000000002}","expected_last_item_id":"{00000000-0000-4000-8000-000000000003}","expected_sketch_id":"{00000000-0000-4000-8000-000000000004}","expected_profile_token":"0000000000000000000000000000000000000000000000000000000000000005","replacement_regions":[[11,0,6]]}}
+  ],
+  "modify_entities/set_model_datum_plane": [
+    {"space":"model","item":{"operation":"set_model_datum_plane","handles":["53A"],"plane_id":"{00000000-0000-4000-8000-000000000001}","expected_datum_token":"0000000000000000000000000000000000000000000000000000000000000002","expected_revision_token":"0000000000000000000000000000000000000000000000000000000000000003","expected_direct_consumer_ids":["{00000000-0000-4000-8000-000000000004}"],"definition":{"kind":"fixed","workplane":{"origin":[0,0,12],"x_axis":[1,0,0],"y_axis":[0,1,0]}},"expected_last_item_id":"{00000000-0000-4000-8000-000000000005}"}},
+    {"space":"model","item":{"operation":"set_model_datum_plane","handles":["53A"],"plane_id":"{00000000-0000-4000-8000-000000000001}","expected_datum_token":"0000000000000000000000000000000000000000000000000000000000000002","expected_revision_token":"0000000000000000000000000000000000000000000000000000000000000003","definition":{"kind":"fixed","workplane":{"origin":[0,0,12],"x_axis":[1,0,0],"y_axis":[0,1,0]}},"expected_last_item_id":"{00000000-0000-4000-8000-000000000004}","expected_mirror_ids":["{00000000-0000-4000-8000-000000000005}"]}}
+  ],
+  "modify_structure/set_reference_placement": [
+    {"space":"model","item":{"operation":"set_reference_placement","reference_kind":"xref","handle":"571","reference_token":"0000000000000000000000000000000000000000000000000000000000000001","properties":{"position":[70,0]}}},
+    {"space":"model","item":{"operation":"set_reference_placement","reference_kind":"raster_image","handle":"53B","reference_token":"0000000000000000000000000000000000000000000000000000000000000001","properties":{"position":[160,-20],"width":90,"height":74.25}}},
+    {"space":"model","item":{"operation":"set_reference_placement","reference_kind":"dwf","handle":"571","reference_token":"0000000000000000000000000000000000000000000000000000000000000001","properties":{"position":[70,0]}}},
+    {"space":"model","item":{"operation":"set_reference_placement","reference_kind":"dgn","handle":"571","reference_token":"0000000000000000000000000000000000000000000000000000000000000001","properties":{"position":[70,0]}}},
+    {"space":"model","item":{"operation":"set_reference_placement","reference_kind":"pdf","handle":"571","reference_token":"0000000000000000000000000000000000000000000000000000000000000001","properties":{"position":[70,0]}}}
+  ],
+  "modify_structure/create_drawing_views": [
+    {"space":"model","item":{"operation":"create_drawing_views","source_handle":"71","name_prefix":"Model batch","front_origin":[50,-25],"top_origin":[50,20],"scale":1}},
+    {"space":"paper","item":{"operation":"create_drawing_views","source_handles":["ED"],"layout_handle":"1E6","name_prefix":"Plate","front_origin":[80,100],"top_origin":[80,150],"projected_views":[{"direction":"iso_top_right","origin":[150,160]}],"scale":1,"projection_plane":{"origin":[499.0,126.0,4.0],"x_axis":[0,1,0],"y_axis":[0,0,1]}}},
+    {"space":"model","item":{"operation":"create_drawing_views","source_scope":"all_model_solids","name_prefix":"Frame","front_origin":[2500,0],"top_origin":[2500,1500],"projected_views":[{"direction":"right","origin":[4300,0]}],"scale":2,"projection_plane":{"origin":[0,0,0],"x_axis":[1,0,0],"y_axis":[0,1,0]}}}
+  ],
+  "modify_structure/set_viewport_clipping": [
+    {"space":"paper","item":{"operation":"set_viewport_clipping","layout_handle":"1E","handle":"BA","clipping_token":"0000000000000000000000000000000000000000000000000000000000000001","action":"set_boundary","boundary_handle":"BC","boundary_curve_token":"0000000000000000000000000000000000000000000000000000000000000002","enabled":true}},
+    {"space":"paper","item":{"operation":"set_viewport_clipping","layout_handle":"1E","handle":"BA","clipping_token":"0000000000000000000000000000000000000000000000000000000000000001","action":"enable"}},
+    {"space":"paper","item":{"operation":"set_viewport_clipping","layout_handle":"1E","handle":"BA","clipping_token":"0000000000000000000000000000000000000000000000000000000000000001","action":"disable"}},
+    {"space":"paper","item":{"operation":"set_viewport_clipping","layout_handle":"1E","handle":"BA","clipping_token":"0000000000000000000000000000000000000000000000000000000000000001","action":"clear"}}
+  ]
+}

@@ -14,6 +14,38 @@ internal static class FieldDraftingTests
 
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("Reopened count increase retains prior overlapping inserts and unique added positions", () =>
+        {
+            static double[] At(double x) => [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+            static ArrayPlacement.Run Prior() => new(2, "AA", new() { [0] = 1, [1] = 2 },
+                new() { ["B"] = At(7), ["A"] = At(0), ["C"] = At(7) });
+            static ArrayPlacement.Run Added() => new(3, "AA", new() { [2] = 1, [1] = 2, [0] = 1 },
+                new() { ["D"] = At(14), ["A"] = At(0), ["C"] = At(7), ["B"] = At(7) });
+            bool Accepted(ArrayPlacement.Run after) => after.RetainsPriorDuplicates(Prior(), Poll);
+            Check(Accepted(Added()), "Unchanged native repeats should be disclosed separately.");
+            Check(!Accepted(Prior()) && !Accepted(Added() with { Owner = "AB" }), "Missing growth or replaced source.");
+            var moved = Added();
+            moved.Inserts["A"] = At(1);
+            Check(!Accepted(moved), "Original placement changed.");
+            var swapped = Added();
+            swapped.Inserts.Remove("B");
+            swapped.Inserts["E"] = At(7);
+            Check(!Accepted(swapped), "A replacement at the same position lost the original ID.");
+            var stale = Added();
+            stale.Inserts["D"] = At(7);
+            Check(!Accepted(stale), "New insert at old position accepted.");
+            var rotated = Added();
+            rotated.Inserts["B"][0] = -1;
+            Check(!Accepted(rotated), "Changed orientation accepted.");
+            var bad = Added();
+            bad.Locators[1] = 1; bad.Locators[2] = 2;
+            Check(!Accepted(bad), "New duplicate locator accepted.");
+            var invalid = Added();
+            invalid.Inserts["D"] = At(double.NaN);
+            Check(!Accepted(invalid), "Invalid placement accepted.");
+            return Task.CompletedTask;
+        });
+
         await test("Measure verifies physical stations independently of the stored count and pitch", () =>
         {
             (double, double)[] observed = [(64, 0), (0, 0), (48, 0), (32, 0), (16, 0)];

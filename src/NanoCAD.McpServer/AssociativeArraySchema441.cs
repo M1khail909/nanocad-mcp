@@ -36,7 +36,7 @@ internal static class AssociativeArraySchema441
         else
         {
             fields["item_spacing"] = Number(true); fields["align_items"] = Flag(); fields["path_handle"] = Handle(); changed = ["count", "item_spacing", "align_items", "path_handle"];
-            fields["path_handle"]!["description"] = create ? "Actual live same-space native curve used as the requested path." : "Optional explicit live same-space target curve. Supplying it assigns native Path; omission never rebinds or repairs a missing identity. Read the desired actual curve and current array_token first. The target remains unchanged; this does not certify identity persistence after saving/reopening.";
+            fields["path_handle"]!["description"] = create ? "Actual live same-space native curve used as the requested path." : "Omit for count, spacing or alignment edits, even when the path identity is missing after DWG reopen. Supply only to assign a specific live same-space curve. An already verified identical path is retained during other edits. Assigning an arc together with a count increase after loss of the native path reference can prevent regeneration.";
             if (create) required.AddRange(["path_handle", "item_spacing", "align_items"]);
         }
         var result = Object(fields, required.ToArray());

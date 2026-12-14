@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ModelContextProtocol;
 
 namespace NanoCAD.McpServer;
 
@@ -18,8 +19,9 @@ internal static class CommandTreeCatalog
     private static bool Sheet(string name) => name.Contains("layout", StringComparison.Ordinal) || name.Contains("viewport", StringComparison.Ordinal) || name.Contains("drawing_view", StringComparison.Ordinal) || name.Contains("section_view", StringComparison.Ordinal);
     private static bool Annotation(string name) => name.Contains("text", StringComparison.Ordinal) || name.Contains("dimension", StringComparison.Ordinal) || name.Contains("table", StringComparison.Ordinal) || name.Contains("mleader", StringComparison.Ordinal) || name == "set_tolerance";
 
-    internal static string Read(string? section)
+    internal static string Read(string? section, string? group = null)
     {
+        if (group != null) return Focus(group, section).ToJsonString();
         if (section is not null) return Category(section).ToJsonString();
         return new JsonObject
         {
@@ -31,11 +33,53 @@ internal static class CommandTreeCatalog
                     ["section"] = name,
                     ["title"] = category["title"]!.DeepClone(),
                     ["purpose"] = category["purpose"]!.DeepClone(),
+                    ["groups"] = category["groups"]!.DeepClone(),
                     ["tools"] = Strings(category["routes"]!.AsArray().Select(route => route!["tool"]!.GetValue<string>()).Distinct())
                 };
             }).ToArray()),
-            ["next"] = "Read get_guidance(topic=commands, section=the needed section) for its routes. For exact inputs, use topic=schema or operation with the selected tool name without nanocad. prefix; create/modify branches accept an exact variant. Read only what the task needs."
+            ["next"] = "Choose a group directly with get_guidance(topic=commands, group=...) for related actions and tools. Use section instead for the entire area. For exact fields use topic=operation with operation and variant."
         }.ToJsonString();
+    }
+
+    private static IEnumerable<string> Selectors(JsonObject route) =>
+        (route["variants"] ?? route["modes"]) is JsonArray names
+            ? names.Select(n => n!.GetValue<string>()) : [];
+
+    private static JsonObject Focus(string name, string? section)
+    {
+        var group = CommandGroups.All.SingleOrDefault(g => g.Name == name)
+            ?? throw new McpProtocolException("Unknown group. Read topic=commands for available groups.", McpErrorCode.InvalidParams);
+        var routes = new JsonArray();
+        var category = section == null ? null : Category(section);
+        if (category != null && !category["groups"]!.AsArray().Any(g => g!.GetValue<string>() == name))
+            throw new McpProtocolException($"Group '{name}' is outside '{section}'. Omit section for the complete group.", McpErrorCode.InvalidParams);
+        var scope = category?["routes"]!.AsArray()
+            .ToDictionary(r => r!["tool"]!.GetValue<string>(), r => Selectors(r!.AsObject()).ToHashSet(StringComparer.Ordinal));
+        foreach (string tool in group.Tools.Split(' ')) routes.Add(Route(tool));
+        bool found = false;
+        foreach (string tool in new[] { "create_entities", "modify_entities", "modify_structure", "analyze_geometry" })
+        {
+            var field = tool == "analyze_geometry" ? "modes" : "variants";
+            IEnumerable<string> allowed = scope != null
+                ? scope.GetValueOrDefault("nanocad." + tool) ?? []
+                : tool == "analyze_geometry" ? Selectors(Route(tool)) : Branches(tool);
+            string[] names = group.Selectors.Intersect(allowed, StringComparer.Ordinal).ToArray();
+            if (names.Length == 0) continue;
+            found = true;
+            var route = Route(tool, field == "variants" ? names : null);
+            if (field == "modes") route[field] = Strings(names);
+            routes.Add(route);
+        }
+        if (!found)
+            throw new McpProtocolException($"Group '{name}' has no route in section '{section}'. Omit section for the complete group.", McpErrorCode.InvalidParams);
+        return new JsonObject
+        {
+            ["group"] = name,
+            ["section"] = section,
+            ["purpose"] = group.Purpose,
+            ["routes"] = routes,
+            ["next"] = "Use topic=operation with the unprefixed tool name as operation and the exact selector as variant. Consult next_reads for observations and topic=schema for the complete request."
+        };
     }
 
     private static JsonObject Category(string section)
@@ -51,7 +95,8 @@ internal static class CommandTreeCatalog
                 break;
             case "2d":
                 title = "2D drawing and structure"; purpose = "Curves, source constraints, dimensions and callouts, masks, native groups, blocks and arrays within their published scope.";
-                foreach (var tool in new[] { "query_objects", "inspect_objects", "analyze_geometry", "inspect_block", "inspect_constraints", "get_structure" }) Add(tool);
+                foreach (var tool in new[] { "query_objects", "inspect_objects", "analyze_geometry", "inspect_block", "inspect_constraints", "get_structure",
+                    "get_drawing_views", "inspect_model_history", "inspect_solid_topology" }) Add(tool);
                 Branch("create_entities", name => !Model(name) && !DirectKinds.Contains(name));
                 Branch("modify_entities", name => !Model(name) && !InternalSketch(name) && !RetainedDrawingModel(name) && !DirectEdits.Contains(name) && name != "transform_point_cloud");
                 Branch("modify_structure", name => !Sheet(name));
@@ -59,18 +104,19 @@ internal static class CommandTreeCatalog
             case "direct3d":
                 title = "Direct 3D"; purpose = "Direct bodies, path and region sources, Boolean and finishing edits. For body reflection use transform_solid or transform_copy. The mirror and explode_native helpers apply to supported profiles.";
                 foreach (var tool in new[] { "query_objects", "inspect_objects", "analyze_geometry", "inspect_solid_topology" }) Add(tool);
-                Branch("create_entities", name => DirectKinds.Contains(name) || name is "Helix" or "Region" or "Spline" or "Circle" or "Polyline" or "Arc" or "Line" or "Ellipse");
+                Branch("create_entities", name => DirectKinds.Contains(name) || name is "Helix" or "Region" or "Spline" or "Circle" or "Polyline" or "Polyline3d" or "Arc" or "Line" or "Ellipse");
                 Branch("modify_entities", name => DirectEdits.Contains(name) || CommonEdits.Contains(name));
                 break;
             case "parametric":
                 title = "Parameters and retained part features"; purpose = "Actual model history, parameters, drawing constraints, supported profiles and dependent features. Catalog routes do not promise every native combination.";
-                foreach (var tool in new[] { "query_objects", "inspect_model_history", "get_model_variables", "inspect_sketch_constraints", "inspect_constraints", "inspect_solid_topology", "set_model_parameter", "analyze_geometry" }) Add(tool);
+                foreach (var tool in new[] { "query_objects", "inspect_objects", "inspect_model_history", "get_model_variables", "inspect_sketch_constraints", "inspect_constraints", "inspect_solid_topology", "set_model_parameter", "analyze_geometry", "capture_view" }) Add(tool);
                 Branch("create_entities", Model);
                 Branch("modify_entities", name => Model(name) || InternalSketch(name) || DrawingDriver(name));
                 break;
             case "documentation":
                 title = "Editable DWG documentation"; purpose = "Drawing views, sections, sheets, viewports and readable native annotations.";
-                Add("get_drawing_views"); Add("inspect_objects");
+                Add("get_drawing_views"); Add("inspect_objects"); Add("get_structure");
+                Add("inspect_block"); Add("inspect_constraints"); Add("manage_document");
                 Branch("create_entities", name => AnnotationKinds.Contains(name));
                 Branch("modify_entities", Annotation);
                 Branch("modify_structure", name => Sheet(name) || Annotation(name));
@@ -96,9 +142,10 @@ internal static class CommandTreeCatalog
             ["section"] = section,
             ["title"] = title,
             ["purpose"] = purpose,
+            ["groups"] = Strings(section == "point_clouds" ? [] : CommandGroups.For(routes.SelectMany(r => Selectors(r!.AsObject())))),
             ["routes"] = routes,
             ["help"] = section == "point_clouds" ? "get_guidance(topic=point_clouds) explains loaded sources, units, WCS/slab frames and cursor completion. Request exact tool inputs with topic=schema."
-                : "Use get_guidance(topic=operation, operation=the tool name without nanocad. prefix, variant=the needed branch) for focused operating limits and exact input fields. Tools without branches omit variant."
+                : "Choose a group with topic=commands for a shorter list. Use get_guidance(topic=operation, operation=the tool name without nanocad. prefix, variant=the needed branch) for operating limits and fields. Tools without branches omit variant."
         };
     }
 

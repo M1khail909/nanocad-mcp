@@ -285,7 +285,7 @@ internal static class SchemaCompactor
             ["required"] = new JsonArray("operation"),
             ["additionalProperties"] = true
         };
-        operations["description"] = "Ordered operations. Add the fields from each variant's focused item schema directly to its item.";
+        operations["description"] = "Index only. Get item fields with get_guidance(topic=operation, operation=tool, variant=selector).";
         return JsonSerializer.SerializeToElement(root);
     }
 

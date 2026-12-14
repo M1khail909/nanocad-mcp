@@ -2,6 +2,14 @@
 
 [Documentation](docs/en/index.md)
 
+## Build 469
+
+- Browse [32 command groups](docs/en/command-navigation.md) for the base platform and 3D module. Each group brings the related reads, creation commands and edits together. Existing tool names and write formats remain available.
+- Preparing an edit now identifies the missing observations for more operations. Document management shows six distinct actions. Errors in incomplete edits point to the field and its exact command help.
+- Reuse a different profile from the same sketch for a retained extrusion. Moving a supported datum plane keeps the mirror linked to its original feature. The bridge checks ownership and history before accepting native changes.
+- A whole-drawing snapshot can disturb variables on a part with an extrusion and an unused profile from one sketch. The bridge blocks that clone before it starts. Use a direct section or edge projection for unsaved geometry.
+- Fixed an item-count change on a reopened path array when the original path is retained. Check actual placements after editing. Coincident insertions can still accumulate after reopening a DWG.
+
 ## Build 468
 
 - Trace a proposed change through variables, shared profiles, sketch constraints and dependent features. Check which views and dimensions it affects on a selected sheet. [Review a parametric part](docs/en/model-change-review.md)

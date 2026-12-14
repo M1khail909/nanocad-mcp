@@ -8,6 +8,7 @@ using Multicad.Mc3D;
 using NanoCAD.Contracts;
 using NanoCAD.Ipc;
 using Db = Teigha.DatabaseServices;
+using static NanoCADBridge.ProfileInsertionOrder;
 
 namespace NanoCADBridge;
 
@@ -18,12 +19,12 @@ internal static class ModelProfileLifecycleWriter340
     static void Need([DoesNotReturnIf(false)] bool ok, string code, string message) { if (!ok) throw new DomainException(code, message); }
     static string Key(McObjectId id) => id.ToString();
     sealed record SourceState(DrawingProfileWriter.Source Source, JsonElement Properties, JsonElement Owned, JsonElement XData);
-    sealed record ProfileParent(string Feature, string Kind, string Profile, string Sketch);
-    sealed record PairedOrder(string Current, string? Previous);
+    sealed record UnusedProfile(ModelProfileLifecycleState340.Snapshot State, ModelProfileConsumers410.Snapshot Consumers);
     sealed record Binding(EditSpec Edit, Mc3dSolid Body, Db.ObjectId Representation, string NativeDocument,
         string Layer, JsonElement Properties, JsonElement Before, McObjectId[] Contents, HashSet<Db.ObjectId> Inventory,
         ModelViewFollowers.Snapshot Views, SourceState[] Sources, ModelExtrusionSpec? Definition,
-        ModelProfileLifecycleState340.Snapshot? Profile, McObjectId[] DocumentConstruction, string ModelDocument, ProfileParent[] ProfileParents, ModelProfileConsumers410.Snapshot? Consumers = null);
+        ModelProfileLifecycleState340.Snapshot? Profile, McObjectId[] DocumentConstruction, string ModelDocument, ProfileParent[] ProfileParents,
+        ModelProfileConsumers410.Snapshot? Consumers, Dictionary<McObjectId, UnusedProfile> SketchPeers);
     internal static bool Handles(ModifyArguments args) => args.Operations.Any(e => e is ModelProfileCreate340 or ModelProfileExtrude340);
     static McDocument Scope(DocumentState state, Db.Transaction tx, string? expected = null)
     {
@@ -129,77 +130,47 @@ internal static class ModelProfileLifecycleWriter340
         bytes.Add(before); bytes.Add(properties); bytes.Add(views.Metadata); if (retained != null) bytes.Add(retained.Stored);
         return new(edit, body, id, active.ID.ToString(), solid.Layer, properties, before, contents, inventory, views, sources.ToArray(), definition, retained,
             ModelProfileDiscovery348.ConstructionIds(modelDocument, cancel), modelDocument.ID.ToString(),
-            edit is ModelProfileExtrude340 ? RetainedProfileParents(body, modelDocument, contents, before, cancel) : [], consumers);
+            edit is ModelProfileExtrude340 ? RetainedProfileParents(body, modelDocument, contents, before, cancel) : [], consumers,
+            DetachedPeers(retained, body, modelDocument, state, tx, cancel));
     }
-    static (HistoryItem? Feature, McObjectId Profile, string? Kind) ProfileParentFeature(McObjectId id)
+    // On first acquisition the SDK can insert other existing profiles of the
+    // same sketch into history. A profile is not a new forming consumer.
+    static Dictionary<McObjectId, UnusedProfile> DetachedPeers(ModelProfileLifecycleState340.Snapshot? selected,
+        Mc3dSolid body, McDocument owner, DocumentState state, Db.Transaction tx, Action cancel)
     {
-        var extrusion = id.GetObjectOfType<ExtrudeFeature>();
-        if (extrusion != null) return (extrusion, extrusion.ProfileID, "extrusion");
-        var sweep = id.GetObjectOfType<ExtrudeAlongPathFeature>();
-        return sweep == null ? (null, McObjectId.Null, null) : (sweep, sweep.ProfileID, "sweep");
-    }
-    static ProfileParent[] RetainedProfileParents(Mc3dSolid body, McDocument owner, McObjectId[] contents, JsonElement before, Action cancel)
-    {
-        var nodes = before.GetProperty("nodes").EnumerateArray().ToDictionary(node => node.GetProperty("mc_id").GetString()!, StringComparer.OrdinalIgnoreCase);
-        var result = new List<ProfileParent>();
-        foreach (var id in contents)
+        var peers = new Dictionary<McObjectId, UnusedProfile>();
+        if (selected == null || !selected.Sketch.HostSolidID.IsNull) return peers;
+        var members = selected.Sketch.GetProfiles();
+        if (members == null || !members.Contains(selected.Profile.ID)) return peers;
+        var budget = new ModelInventoryBudget(cancel);
+        foreach (var id in members)
         {
-            cancel(); var (feature, profileId, kind) = ProfileParentFeature(id); if (feature == null) continue;
-            if (!nodes.TryGetValue(Key(id), out var saved) || saved.GetProperty("parameters").ValueKind != JsonValueKind.Object ||
-                saved.GetProperty("parameters").GetProperty("kind").GetString() != kind || saved.GetProperty("parameters").GetProperty("profile_id").GetString() != Key(profileId)) continue;
-            var profile = profileId.GetObjectOfType<SketchProfile>(); if (profile == null || profile.ID != profileId) continue;
-            var sketch = profile.ParentSketchID.GetObjectOfType<PlanarSketch>(); if (sketch == null || sketch.ID != profile.ParentSketchID) continue;
-            var sd = feature.DbEntity.Document; var pd = profile.DbEntity.Document; var kd = sketch.DbEntity.Document;
-            if (feature.ID != id || feature.HostSolidID != body.ID || profile.HostSolidID != body.ID || sketch.HostSolidID != body.ID ||
-                sd == null || pd == null || kd == null || sd.ID != owner.ID || pd.ID != owner.ID || kd.ID != owner.ID ||
-                !nodes.ContainsKey(Key(profile.ID)) || !nodes.ContainsKey(Key(sketch.ID))) continue;
-            result.Add(new(Key(id), kind!, Key(profile.ID), Key(sketch.ID)));
+            cancel();
+            if (id.IsNull || id == selected.Profile.ID || id.GetObjectOfType<SketchProfile>() is not { } peer ||
+                peer.ID != id || peer.ParentSketchID != selected.Sketch.ID || peer.DbEntity.Document?.ID != owner.ID ||
+                !peer.HostSolidID.IsNull || !peer.Dependent3dFeatureID.IsNull) continue;
+            var consumers = ModelProfileConsumers410.Capture(peer, owner, cancel);
+            if (consumers.Consumers.Length != 0) continue;
+            var saved = ModelProfileLifecycleState340.Capture(peer, body, state, tx, cancel, allowCircularHoles: true);
+            budget.Add(saved.Stored);
+            Need(peers.TryAdd(id, new(saved, consumers)), "PROFILE_DISCOVERY_UNAVAILABLE", "Duplicate sketch profile identity.");
         }
-        return result.ToArray();
+        return peers;
     }
-    static bool OrderMirrors(JsonElement node, string? expected)
+    static void VerifyAcquiredPeer(Binding binding, McObjectId id, McDocument owner, DocumentState state, Db.Transaction tx, Action cancel)
     {
-        if (node.GetProperty("native_order_before_id").GetString() != expected) return false;
-        return node.GetProperty("parameters").ValueKind != JsonValueKind.Object ||
-            !node.GetProperty("parameters").TryGetProperty("native_order_before_id", out var mirror) || mirror.GetString() == expected;
-    }
-    static Dictionary<string, PairedOrder> VerifiedParentSketchOrders(Binding binding, Dictionary<string, JsonElement> current, McObjectId? consumed, Action cancel)
-    {
-        var orders = new Dictionary<string, PairedOrder>(StringComparer.OrdinalIgnoreCase);
-        // AddExtrudeFeature/SetOrderObjBefore may materialize the EXISTING
-        // retained extrusion/sweep's own sketch into its assigned order chain.
-        // SDK getOrderObjBefore exposes assigned edges, not all dependencies.
-        // Admit only the paired oldPrev→ownSketch→sameOldFeature splice, retaining
-        // every old relative ordering edge and the separately checked new
-        // feature predecessor/terminal. No arbitrary predecessor is removed.
-        if (consumed == null || binding.Edit is not ModelProfileExtrude340) return orders;
-        var previous = binding.Before.GetProperty("nodes").EnumerateArray().ToDictionary(node => node.GetProperty("mc_id").GetString()!, StringComparer.OrdinalIgnoreCase);
-        foreach (var parent in binding.ProfileParents)
-        {
-            cancel(); if (!previous.TryGetValue(parent.Feature, out var oldFeature) || !previous.TryGetValue(parent.Sketch, out var oldSketch) ||
-                !current.TryGetValue(parent.Feature, out var newFeature) || !current.TryGetValue(parent.Sketch, out var newSketch)) continue;
-            string? oldBefore = oldFeature.GetProperty("native_order_before_id").GetString();
-            if (oldBefore == null || !previous.ContainsKey(oldBefore) || oldBefore == parent.Feature || oldBefore == parent.Sketch ||
-                !OrderMirrors(oldFeature, oldBefore) || !OrderMirrors(oldSketch, null) ||
-                !OrderMirrors(newFeature, parent.Sketch) || !OrderMirrors(newSketch, oldBefore)) continue;
-            var identity = binding.Contents.Single(id => Key(id) == parent.Feature); var (feature, profileId, kind) = ProfileParentFeature(identity);
-            if (feature == null || feature.ID != identity || feature.HostSolidID != binding.Body.ID || kind != parent.Kind || Key(profileId) != parent.Profile) continue;
-            var profile = profileId.GetObjectOfType<SketchProfile>(); if (profile == null || Key(profile.ID) != parent.Profile || Key(profile.ParentSketchID) != parent.Sketch) continue;
-            var sketch = profile.ParentSketchID.GetObjectOfType<PlanarSketch>(); if (sketch == null || Key(sketch.ID) != parent.Sketch) continue;
-            var sd = feature.DbEntity.Document; var pd = profile.DbEntity.Document; var kd = sketch.DbEntity.Document;
-            if (profile.HostSolidID != binding.Body.ID || sketch.HostSolidID != binding.Body.ID || sd == null || pd == null || kd == null ||
-                Key(sd.ID) != binding.ModelDocument || Key(pd.ID) != binding.ModelDocument || Key(kd.ID) != binding.ModelDocument ||
-                orders.ContainsKey(parent.Feature) || orders.ContainsKey(parent.Sketch)) continue;
-            orders.Add(parent.Feature, new(parent.Sketch, oldBefore)); orders.Add(parent.Sketch, new(oldBefore, null));
-        }
-        return orders;
-    }
-    static JsonElement RetainedInsertionNode(JsonElement current, Dictionary<string, PairedOrder> orders)
-    {
-        string id = current.GetProperty("mc_id").GetString()!; if (!orders.TryGetValue(id, out var order) || !OrderMirrors(current, order.Current)) return current;
-        var copy = JsonNode.Parse(current.GetRawText())!.AsObject(); copy["native_order_before_id"] = order.Previous;
-        if (copy["parameters"] is JsonObject parameters && parameters.ContainsKey("native_order_before_id")) parameters["native_order_before_id"] = order.Previous;
-        return Wire.Element(copy);
+        Need(binding.SketchPeers.TryGetValue(id, out var peer) && binding.DocumentConstruction.Contains(id) &&
+            !binding.Contents.Contains(id), "MODEL_STATE_UNAVAILABLE", "Unexpected native history member outside the selected sketch.");
+        var actual = id.GetObjectOfType<SketchProfile>();
+        Need(actual != null && actual.ID == id && Key(actual.ParentSketchID) == peer.Consumers.SketchId &&
+            actual.DbEntity.Document?.ID == owner.ID && actual.HostSolidID == binding.Body.ID &&
+            actual.Dependent3dFeatureID.IsNull,
+            "PROFILE_OWNERSHIP_MISMATCH", "The acquired peer must remain an unused profile of the same sketch and document.");
+        var current = ModelProfileLifecycleState340.Capture(actual, binding.Body, state, tx, cancel, allowCircularHoles: true);
+        ModelProfileConsumers410.VerifyRetained(peer.Consumers, actual, owner, cancel);
+        Need(current.Sketch.HostSolidID == binding.Body.ID && current.Sketch.GetProfiles()?.Contains(id) == true &&
+            ModelParameterSnapshot.Equivalent(ConstructionDesign(peer.State.Stored, true), ConstructionDesign(current.Stored, true)),
+            "PROFILE_GEOMETRY_MISMATCH", "Acquiring the sketch changed an existing peer contour, geometry, support or source binding.");
     }
     static JsonElement RetainedNode(JsonElement node, string? consumedProfile, string? rootView)
     {
@@ -232,7 +203,8 @@ internal static class ModelProfileLifecycleWriter340
         string? root = binding.Views.ViewIds.Length == 0 ? null : binding.Views.Metadata.EnumerateArray()
             .Single(n => n.GetProperty("previous").GetString() == Key(binding.Views.LastModelItem)).GetProperty("id").GetString();
         var nodes = after.GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("mc_id").GetString()!, StringComparer.OrdinalIgnoreCase);
-        var insertionOrders = VerifiedParentSketchOrders(binding, nodes, consumed, cancel);
+        var insertionOrders = VerifiedParentSketchOrders(binding.Body, binding.ModelDocument, binding.Contents, binding.Before,
+            consumed != null && binding.Edit is ModelProfileExtrude340 ? binding.ProfileParents : [], nodes, cancel);
         foreach (var before in binding.Before.GetProperty("nodes").EnumerateArray())
         {
             cancel(); string key = before.GetProperty("mc_id").GetString()!;
@@ -506,7 +478,8 @@ internal static class ModelProfileLifecycleWriter340
                         ModelParameterSnapshot.Equivalent(ConstructionDesign(binding.Profile.Stored, acquiredBody), ConstructionDesign(captured.Stored, acquiredBody)),
                         "PROFILE_GEOMETRY_MISMATCH", "Consuming the profile changed its native sketch, contour, plane, support, source bindings or predecessor.");
                 }
-                Need(added.IsSubsetOf(allowed), "MODEL_STATE_UNAVAILABLE", "Unexpected native history objects were added outside the selected profile lifecycle.");
+                foreach (var extra in added.Except(allowed))
+                    VerifyAcquiredPeer(binding, extra, modelDocument, state, tx, job.CheckCancellation);
                 var construction = ModelProfileDiscovery348.ConstructionIds(modelDocument, job.CheckCancellation);
                 Need(binding.DocumentConstruction.All(construction.Contains) && construction.Except(binding.DocumentConstruction).All(allowed.Contains),
                     "MODEL_STATE_UNAVAILABLE", "Profile lifecycle removed existing document construction or added an unrelated sketch/profile/projection.");

@@ -27,22 +27,22 @@ Each operation has its own requirements. Read [capabilities and limits](docs/en/
 
 The release includes the MCP server runtime. You do not need Python, a compiler or the nanoCAD SDK to use the packaged application. The integration runs locally; your AI client may send drawing information and images to its provider. Read [data and privacy](docs/en/privacy.md).
 
-## What's new in build 468
+## What's new in build 469
 
-Before changing a dimension, trace the features and drawing views it controls. After the edit, compare the solids, inspect a smooth 3D view or a section, and check dimensions on the sheet. The new guides cover [parametric changes](docs/en/model-change-review.md), [feature recognition](docs/en/solid-recognition.md), [wall thickness and clearance](docs/en/solid-inspection.md) and [drawing review](docs/en/drawing-review.md).
+The assistant can now find related actions across tools in [32 command groups](docs/en/command-navigation.md). When you ask for a change, it can distinguish a direct solid from a feature in part history, find the controls for the intended object and check the result. Reusing an extrusion profile, moving a mirror plane and taking a section during editing now have additional safeguards.
 
 ## Download
 
-**[Download nanoCAD MCP 468 for Windows x64](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/NanoCAD-MCP-Setup-468.exe)** · [Release notes](RELEASE-NOTES.md#build-468) · [All releases](https://github.com/NanocadMCP/nanocad-mcp/releases)
+**[Download nanoCAD MCP 469 for Windows x64](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/NanoCAD-MCP-Setup-469.exe)** · [Release notes](RELEASE-NOTES.md#build-469) · [All releases](https://github.com/NanocadMCP/nanocad-mcp/releases)
 
 | File | Use it for |
 |---|---|
-| [Windows installer](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/NanoCAD-MCP-Setup-468.exe) | Guided installation and setup for Codex, Claude Desktop or both |
-| [Windows ZIP](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/nanocad-mcp-local-468.zip) | Manual installation with the bundled runtime |
-| [Offline documentation](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/nanocad-mcp-docs-468.zip) | Read the guides and examples without installing the software |
-| [Source code](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/nanocad-mcp-source-468.zip) | Build the project from the release sources |
+| [Windows installer](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/NanoCAD-MCP-Setup-469.exe) | Guided installation and setup for Codex, Claude Desktop or both |
+| [Windows ZIP](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/nanocad-mcp-local-469.zip) | Manual installation with the bundled runtime |
+| [Offline documentation](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/nanocad-mcp-docs-469.zip) | Read the guides and examples without installing the software |
+| [Source code](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/nanocad-mcp-source-469.zip) | Build the project from the release sources |
 
-Use the [SHA-256 checksums](https://github.com/NanocadMCP/nanocad-mcp/releases/download/468/SHA256SUMS-468.txt) to verify your download. The Windows installer is unsigned.
+Use the [SHA-256 checksums](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/SHA256SUMS-469.txt) to verify your download. The Windows installer is unsigned.
 
 ## Get started
 

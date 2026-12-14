@@ -42,7 +42,7 @@ PUBLIC_ROOT_TEXT = {
 PUBLIC_BUILD_SCRIPTS = {
     "bootstrap.ps1", "build.ps1", "build-native-parameters412.ps1",
     "build-native-model-history421.ps1", "build-visual-worker-pilot.ps1",
-    "check-public-docs.py", "check-component-versions.py", "check-format.ps1",
+    "check-public-docs.py", "check-component-versions.py", "check-agent-contracts.py", "check-format.ps1",
 }
 PUBLIC_TEXT_SUFFIXES = {
     ".cs", ".csproj", ".cpp", ".h", ".ps1", ".cmd", ".bat", ".py", ".md",

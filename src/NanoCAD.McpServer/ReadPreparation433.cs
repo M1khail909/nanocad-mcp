@@ -60,53 +60,90 @@ public static class ReadPreparation433
                 ["scope"] = "this_returned_read_only; no_additional_reads_or_solver_assessment"
             }
         };
+        if (selection.Operation == "modify_entities" && selection.Variant is { } variant && NativeOperationLimits.Warning(variant) is { } warning)
+            output["host_limit"] = warning;
         if (!result.success || result.context == null || result.data == null) return output;
         var data = Wire.Element(result.data);
         var bindings = new JsonArray();
         void Binding(string argument, JsonNode? value, string pointer, string origin) => bindings.Add(new JsonObject
         { ["argument"] = argument, ["value"] = value, ["source_pointer"] = pointer, ["origin"] = origin });
-        var properties = selection.Schema.GetProperty("properties");
-        if (properties.TryGetProperty("bridge_instance_id", out _)) Binding("/bridge_instance_id", JsonValue.Create(result.context.bridge_instance_id), "/context/bridge_instance_id", "read_context");
-        if (properties.TryGetProperty("document_id", out _)) Binding("/document_id", JsonValue.Create(result.context.document_id), "/context/document_id", "read_context");
-        if (properties.TryGetProperty("expected_revision", out _)) Binding("/expected_revision", JsonValue.Create(result.context.revision), "/context/revision", "read_context");
-        if (properties.TryGetProperty("units", out var units) && units.TryGetProperty("const", out var constant))
+        selection.Schema.TryGetProperty("properties", out var properties);
+        if (PreparationFields.Declares(selection.Schema, "bridge_instance_id")) Binding("/bridge_instance_id", JsonValue.Create(result.context.bridge_instance_id), "/context/bridge_instance_id", "read_context");
+        if (PreparationFields.Declares(selection.Schema, "document_id")) Binding("/document_id", JsonValue.Create(result.context.document_id), "/context/document_id", "read_context");
+        if (PreparationFields.Declares(selection.Schema, "expected_revision")) Binding("/expected_revision", JsonValue.Create(result.context.revision), "/context/revision", "read_context");
+        JsonElement units = default;
+        if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("units", out units) && units.TryGetProperty("const", out var constant))
             Binding("/units", JsonNode.Parse(constant.GetRawText()), "schema:/properties/units/const", "schema_constant");
         if (reader == "get_drawing_views")
         {
-            if (properties.TryGetProperty("target_space", out _) && data.TryGetProperty("space", out var space) &&
+            if (PreparationFields.Declares(selection.Schema, "target_space") && data.TryGetProperty("space", out var space) &&
                 space.ValueKind == JsonValueKind.String && space.GetString() is "paper" or "model")
                 Binding("/target_space", JsonNode.Parse(space.GetRawText()), "/data/space", "read_observation");
-            var arrayField = ArrayField(selection.Operation);
-            if (arrayField != null && selection.Branch.TryGetProperty("properties", out var itemFields))
-                foreach (var field in itemFields.EnumerateObject())
-                    if (field.Name is "type" or "kind" or "operation" && field.Value.TryGetProperty("const", out var value))
-                        Binding("/" + arrayField + "/0/" + field.Name, JsonNode.Parse(value.GetRawText()),
-                            "schema:/properties/" + arrayField + "/items/properties/" + field.Name + "/const", "schema_constant");
+        }
+        if (ArrayField(selection.Operation) is { } arrayField)
+        {
+            var choices = PreparationFields.Choices(selection.Branch, arrayField);
+            if (choices.Count != 0) output["input_choices"] = choices;
+            // Bind only discriminators fixed to the same value in every form.
+            var forms = PreparationFields.Forms(selection.Branch).ToArray();
+            foreach (string field in new[] { "type", "kind", "operation" })
+            {
+                if (forms.Length == 0) continue;
+                string? constantValue = null;
+                foreach (var (shape, _) in forms)
+                {
+                    if (!shape.TryGetProperty("properties", out var propertiesOfItem) ||
+                        !propertiesOfItem.TryGetProperty(field, out var fieldSchema) ||
+                        !fieldSchema.TryGetProperty("const", out var value) || value.ValueKind != JsonValueKind.String ||
+                        constantValue != null && !value.ValueEquals(constantValue))
+                    {
+                        constantValue = null;
+                        break;
+                    }
+                    constantValue = value.GetString();
+                }
+                if (constantValue == null) continue;
+                var suffix = forms[0].Alternative == null ? "" : "/oneOf/" + forms[0].Alternative;
+                Binding("/" + arrayField + "/0/" + field, JsonValue.Create(constantValue),
+                    "schema:/properties/" + arrayField + "/items" + suffix + "/properties/" + field + "/const", "schema_constant");
+            }
         }
         output["status"] = "observed";
         output["detail"] = "Observed bindings and current values only, not an executable command or an eligibility/solver guarantee. Choose intended changes, supply remaining required inputs and a fresh operation_id. Do not copy current values as the desired edit. References expire with context; use focused operation help for the complete contract.";
         output["request_bindings"] = bindings;
         var candidates = ReadPreparationBindings433.Candidates(reader, selection.Operation, selection.Variant, data, result.context, selection.Branch);
-        var fields = Fields(selection);
+        var fields = PreparationFields.Describe(selection, ArrayField(selection.Operation));
         var common = bindings.Select(node => node!["argument"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
         // A bound first scalar item supplies an array that permits a single item.
         // A partial object or one item of a required pair still needs more input.
-        var singleItemArrays = new HashSet<string>(StringComparer.Ordinal);
-        if (ArrayField(selection.Operation) is { } listName && selection.Branch.TryGetProperty("properties", out var branchFields))
-            foreach (var field in branchFields.EnumerateObject())
-                if (field.Value.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "array" &&
-                    (!field.Value.TryGetProperty("minItems", out var min) || min.GetInt32() <= 1) &&
-                    field.Value.TryGetProperty("items", out var items) && items.TryGetProperty("type", out var itemType) &&
-                    itemType.ValueKind == JsonValueKind.String && itemType.GetString() is "string" or "number" or "integer" or "boolean")
-                    singleItemArrays.Add("/" + listName + "/0/" + field.Name);
+        var singleItemArrays = new HashSet<(string Argument, string? Alternative)>();
+        if (ArrayField(selection.Operation) is { } listName)
+        {
+            foreach (var (shape, alternative) in PreparationFields.Forms(selection.Branch))
+            {
+                if (!shape.TryGetProperty("properties", out var branchFields)) continue;
+                foreach (var field in branchFields.EnumerateObject())
+                    if (field.Value.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "array" &&
+                        (!field.Value.TryGetProperty("minItems", out var min) || min.GetInt32() <= 1) &&
+                        field.Value.TryGetProperty("items", out var items) && items.TryGetProperty("type", out var itemType) &&
+                        itemType.ValueKind == JsonValueKind.String && itemType.GetString() is "string" or "number" or "integer" or "boolean")
+                        singleItemArrays.Add(("/" + listName + "/0/" + field.Name, alternative));
+            }
+        }
         foreach (var candidate in candidates.OfType<JsonObject>())
         {
             var bound = new HashSet<string>(common, StringComparer.Ordinal);
             if (candidate["bindings"] is JsonArray observed)
                 foreach (var binding in observed.OfType<JsonObject>()) if (binding["argument"] is JsonValue argument) bound.Add(argument.GetValue<string>());
-            foreach (var array in singleItemArrays)
-                if (bound.Contains(array + "/0")) bound.Add(array);
-            candidate["unbound_required"] = new JsonArray(fields.OfType<JsonObject>().Where(field => field["required"]!.GetValue<bool>() && !bound.Contains(field["argument"]!.GetValue<string>()))
+            bool Missing(JsonObject field)
+            {
+                string? alternative = field["alternative"]?.GetValue<string>();
+                if (alternative != null && candidate["alternative"] is JsonValue selected && selected.GetValue<string>() != alternative) return false;
+                string argument = field["argument"]!.GetValue<string>();
+                return field["required"]!.GetValue<bool>() && !bound.Contains(argument) &&
+                    !(singleItemArrays.Contains((argument, alternative)) && bound.Contains(argument + "/0"));
+            }
+            candidate["unbound_required"] = new JsonArray(fields.OfType<JsonObject>().Where(Missing)
                 .Select(field => (JsonNode?)new JsonObject { ["argument"] = field["argument"]!.DeepClone(), ["alternative"] = field["alternative"]?.DeepClone() }).ToArray());
         }
         output["candidates"] = candidates;
@@ -114,17 +151,10 @@ public static class ReadPreparation433
         if (candidates.Count == 0)
             output["detail"] = "Request context is available. This read supplied no target candidates for the selected operation. Use the focused schema and the relevant object or driver observation.";
         output["input_fields"] = fields;
-        if (reader == "get_document" && selection is { Operation: "modify_entities", Variant: "add_model_hole" })
-        {
-            output["next_reads"] = new JsonObject
-            {
-                ["inspect_model_history"] = "Read expected_last_item_id from the selected part's last_item_id.",
-                ["inspect_solid_topology"] = "Set include_native_model_faces=true to read the current planar native model face ID and face_token."
-            };
-        }
-        if (reader == "get_drawing_views" && selection.Operation == "create_entities" &&
-            selection.Variant?.StartsWith("projected_", StringComparison.Ordinal) == true)
-            output["next_reads"] = new JsonObject { ["get_drawing_views"] = "Select geometry_view_handle on this layout. Continue geometry_start_index from selected_geometry.next_index to inspect more primitives; include_geometry_sources can identify a local model edge when available. Use current original-view indices under the same revision." };
+        var next = OperationReadHints.For(selection.Operation, selection.Variant, selection.Branch);
+        if (next.Count != 0) output["next_reads"] = next;
+        if (selection.Operation == "manage_document")
+            output["detail"] = "Choose one action. Match fields by alternative and action const. Use the intended document's current identity and revision only when that action requires them. Open and new have no document target.";
         var facts = new JsonObject
         {
             ["request_distance_unit"] = units.ValueKind == JsonValueKind.Object && units.TryGetProperty("const", out var distance) ? JsonNode.Parse(distance.GetRawText()) : null,
@@ -137,45 +167,6 @@ public static class ReadPreparation433
                 facts["observed_" + name] = new JsonObject { ["value"] = JsonNode.Parse(value.GetRawText()), ["source_pointer"] = "/data/" + name };
         output["unit_facts"] = facts;
         return output;
-    }
-
-    private static JsonArray Fields(ReadPreparationSelection433 selection)
-    {
-        var fields = new JsonArray();
-        void Add(JsonElement schema, string prefix, string schemaPointer, string? alternative)
-        {
-            if (!schema.TryGetProperty("properties", out var properties)) return;
-            var required = schema.TryGetProperty("required", out var list) ? list.EnumerateArray().Select(v => v.GetString()).ToHashSet(StringComparer.Ordinal) : [];
-            foreach (var property in properties.EnumerateObject())
-            {
-                if (property.Name is "entities" or "operations") continue;
-                var field = new JsonObject
-                {
-                    ["argument"] = prefix + "/" + property.Name,
-                    ["required"] = required.Contains(property.Name),
-                    ["alternative"] = alternative,
-                    ["schema_pointer"] = schemaPointer + "/properties/" + property.Name
-                };
-                foreach (string key in new[] { "type", "description", "const", "enum", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum" })
-                    if (property.Value.TryGetProperty(key, out var value)) field[key] = JsonNode.Parse(value.GetRawText());
-                if (property.Name == "operation_id") field["role"] = "new_write_identity; never preallocated by a read";
-                fields.Add(field);
-            }
-        }
-        Add(selection.Schema, "", "schema:", null);
-        string? array = ArrayField(selection.Operation);
-        if (array != null)
-        {
-            if (selection.Branch.TryGetProperty("properties", out _))
-                Add(selection.Branch, "/" + array + "/0", "schema:/properties/" + array + "/items", null);
-            else if (selection.Branch.TryGetProperty("oneOf", out var alternatives))
-            {
-                int index = 0;
-                foreach (var branch in alternatives.EnumerateArray())
-                { Add(branch, "/" + array + "/0", "schema:/properties/" + array + "/items/oneOf/" + index, index.ToString()); index++; }
-            }
-        }
-        return fields;
     }
 
     public static JsonElement Attach(JsonElement envelope, JsonObject preparation)

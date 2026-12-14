@@ -161,6 +161,17 @@ internal static class CadAssociativeArray441
         if (edit is SetAssociativePathArray441 { PathHandle: { } target })
         {
             var candidate = Entity(target); Need(candidate is Curve, "Choose an actual live same-space native curve as the explicit target path.", "UNSUPPORTED_ARRAY_PATH"); targetPath = (Curve)candidate;
+            // On a reopened Measure array this particular combination can
+            // store the new count and leave every old insertion in place.
+            if (candidate is Arc && edit is SetAssociativePathArray441 { Count: int wanted } &&
+                before is AssociativePathArrayObservation441
+                {
+                    method: "Measure", rows: 1, levels: 1,
+                    path_handle: null, path_binding_observation.unavailable_reason: "native_leaf_not_live"
+                } prior &&
+                wanted > prior.count)
+                throw new DomainException("ARRAY_COUNT_REBIND_CONFLICT",
+                    "Increasing the count while assigning an arc after the native path reference was lost can leave the previous geometry. For count only, omit path_handle. If the path must change, inspect the independent binding and its actual placement before editing count.");
             // This target is a read-only dependency, never acquired or edited.
             // Existing reactors need not disappear to select its real identity.
             CheckGeometry441(targetPath, cancel); targetGeometry = PathGeometry441(targetPath, cancel);
@@ -286,7 +297,9 @@ internal static class CadAssociativeArray441
         {
             at("native_owned_path_method_verification");
             Need(guided.Method == AssocArrayPathParameters.MethodType.Measure, "Sparse count/spacing edits require the actual native Measure path method; Divide has different parameter semantics.", "UNSUPPORTED_ARRAY_METHOD");
-            if (path.PathHandle != null)
+            if (path.PathHandle != null && !(plan.Before is AssociativePathArrayObservation441 prior &&
+                prior.path_handle == path.PathHandle && prior.path_binding_observation.state == "live_identity" &&
+                (path.Count != null || path.ItemSpacing != null || path.AlignItems != null)))
             {
                 at("native_explicit_path_reference_constructor"); using var reference = new EdgeRef(plan.Path!);
                 at("native_explicit_path_reference_verification"); using var identity = reference.Entity; using var curve = reference.Curve;
@@ -409,6 +422,17 @@ internal static class CadAssociativeArray441
                 ? PolarWitness(plan.Sources, tr, job.CheckCancellation) - new Vector3d(polar.BasePoint.X, polar.BasePoint.Y, 0)
                 : null;
             var root = Creates(plan.Edit) ? Create(plan, db, tr, job.CheckCancellation, Begin, At) : plan.Root!;
+            ArrayPlacement.Run? priorRun = null;
+            if (plan.Edit is SetAssociativePathArray441
+                {
+                    Count: int greater, ItemSpacing: null,
+                    AlignItems: null, PathHandle: null
+                } &&
+                plan.Before is AssociativePathArrayObservation441 prior && greater > prior.count)
+            {
+                At("native_array_prior_items");
+                priorRun = CadArrayItemGeometry446.CountRun((BlockReference)root, prior, tr, job.CheckCancellation);
+            }
             if (!Creates(plan.Edit)) Set(root, plan, Begin, At);
             // ResetItems discards overrides and did not refresh physical pitch on
             // this host. Keep native evaluation and observe its actual result.
@@ -455,10 +479,12 @@ internal static class CadAssociativeArray441
                 stage = "native_array_item_observation446";
                 try
                 {
-                    var items446 = CadArrayItemGeometry446.Read(AssocArray.GetAssociativeArray(root.ObjectId), (BlockReference)root, actualPath446, tr, job.CheckCancellation);
+                    var items446 = CadArrayItemGeometry446.Read(AssocArray.GetAssociativeArray(root.ObjectId), (BlockReference)root, actualPath446, tr, job.CheckCancellation, priorRun);
                     actual = actualPath446 with { item_geometry_observation = items446 };
                     var expected446 = (System.Numerics.BigInteger)actualPath446.count * actualPath446.rows * actualPath446.levels;
-                    if (expected446 != items446.native_item_count)
+                    if (items446.pitch_observation.reason == "retained_coincident_inserts")
+                        itemWarning446 = $"NATIVE_ARRAY_RETAINED_OVERLAPS: {actualPath446.count} distinct insertion origins, {items446.native_item_count} raw locators. Pre-existing overlapping inserts remain. Previous insert IDs and transforms are unchanged. Inspect the new positions and the drawing. Path identity and pitch are unverified. Do not repeat this count change.";
+                    else if (expected446 != items446.native_item_count)
                         itemWarning446 = "NATIVE_ARRAY_ITEM_REGENERATION_UNCONFIRMED: Actual native item storage contains " +
                             items446.native_item_count + " locators while stored count/rows/levels request " + expected446 +
                             ". This is a current observation, not a rollback or successful rendered-regeneration claim. Inspect the actual image.";

@@ -95,16 +95,58 @@ internal static class CadArrayItemGeometry446
         return ArrayPlacement.Measure(stations, data.count, data.item_spacing, line.Length, cancel);
     }
 
+    // A witness lives only for the current write. It is eligible solely for a
+    // count increase on a reopened, unoffset Measure run with a missing leaf.
+    internal static ArrayPlacement.Run? CountRun(BlockReference root, AssociativePathArrayObservation441 data,
+        Transaction tr, Action cancel)
+    {
+        if (data is not
+            {
+                method: "Measure", rows: 1, levels: 1, start_offset: 0, end_offset: 0,
+                path_handle: null, path_binding_observation.unavailable_reason: "native_leaf_not_live",
+                evaluation_observation: { complete: true, controller_status: "IsUpToDateAssocStatus" }
+            } ||
+            !root.BlockTransform.IsEqualTo(Matrix3d.Identity)) return null;
+        var array = AssocArray.GetAssociativeArray(root.ObjectId);
+        var locators = array.getItems(false);
+        if (locators.Length <= data.count) return null;
+        var counts = new Dictionary<int, int>();
+        foreach (var locator in locators)
+        {
+            cancel();
+            if (locator.RowIndex != 0 || locator.LevelIndex != 0 || array.IsErased(locator)) return null;
+            counts[locator.ItemIndex] = counts.GetValueOrDefault(locator.ItemIndex) + 1;
+        }
+        var owner = SourceOwner(array, tr, cancel);
+        if (owner.IsNull || owner == root.BlockTableRecord ||
+            tr.GetObject(root.BlockTableRecord, OpenMode.ForRead) is not BlockTableRecord block ||
+            !block.IsAnonymous || block.IsLayout || block.IsFromExternalReference || block.IsDependent ||
+            block.OwnerId != root.Database.BlockTableId) return null;
+        var inserts = new Dictionary<string, double[]>();
+        foreach (ObjectId id in block)
+        {
+            cancel();
+            if (id.IsErased || id.IsEffectivelyErased) continue;
+            if (tr.GetObject(id, OpenMode.ForRead) is not BlockReference child ||
+                child.GetType() != typeof(BlockReference) || child.OwnerId != block.ObjectId ||
+                child.BlockTableRecord != owner || !child.Visible ||
+                !inserts.TryAdd(Handle(id), child.BlockTransform.ToArray())) return null;
+        }
+        return new(data.count, Handle(owner), counts, inserts);
+    }
+
     internal static AssociativeArrayItemsObservation446 Read(AssocArray array, BlockReference root,
-        AssociativePathArrayObservation441 data, Transaction tr, Action cancel)
+        AssociativePathArrayObservation441 data, Transaction tr, Action cancel, ArrayPlacement.Run? before = null)
     {
         cancel(); var locators = array.getItems(false);
+        bool repeated = false;
         var seen = new HashSet<(int Item, int Row, int Level)>(); var erased = new HashSet<(int Item, int Row, int Level)>();
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256); long active = 0;
         foreach (var locator in locators)
         {
             cancel(); var key = (locator.ItemIndex, locator.RowIndex, locator.LevelIndex);
-            Need(key.ItemIndex >= 0 && key.RowIndex >= 0 && key.LevelIndex >= 0 && seen.Add(key), "Native array items have duplicate or invalid actual locators.");
+            Need(key.ItemIndex >= 0 && key.RowIndex >= 0 && key.LevelIndex >= 0, "Invalid native item locator.");
+            if (!seen.Add(key)) repeated = true;
             bool gone = array.IsErased(locator);
             digest.AppendData(BitConverter.GetBytes(key.ItemIndex)); digest.AppendData(BitConverter.GetBytes(key.RowIndex)); digest.AppendData(BitConverter.GetBytes(key.LevelIndex));
             digest.AppendData(new[] { gone ? (byte)1 : (byte)0 });
@@ -113,6 +155,10 @@ internal static class CadArrayItemGeometry446
             Need(transform.Length == 16 && transform.All(double.IsFinite), "A native array transform observation is unavailable or nonfinite.");
             foreach (double value in transform) digest.AppendData(BitConverter.GetBytes(value));
         }
+        if (repeated)
+            Need(before != null && CountRun(root, data, tr, cancel) is { } after &&
+                after.RetainsPriorDuplicates(before, cancel),
+                "Repeated locators require proof of unchanged prior overlaps and distinct added positions.");
         long? references = null; string? reason = null; ObjectId owner = ObjectId.Null;
         using (var ids = array.SourceEntities)
         {
@@ -140,7 +186,11 @@ internal static class CadArrayItemGeometry446
             }
         }
         AssociativeArrayPitchObservation pitch;
-        try { pitch = ObservePitch(data, root, tr, owner, active, erased.Count, references, cancel); }
+        try
+        {
+            pitch = repeated ? new("unavailable", data.item_spacing, null, null, "retained_coincident_inserts")
+                : ObservePitch(data, root, tr, owner, active, erased.Count, references, cancel);
+        }
         catch (Teigha.Runtime.Exception e)
         { cancel(); pitch = new("unavailable", data.item_spacing, null, null, "native_read_failed_" + e.ErrorStatus); }
         catch (InvalidOperationException)

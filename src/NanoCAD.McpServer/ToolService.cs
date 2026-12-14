@@ -44,7 +44,7 @@ public sealed class ToolService
                     options = await WriteRequestOptions.BindAsync(operation, input, Discovery.Choose, ReadDocuments, IsReserved, cancellationToken);
                     input = options.Arguments;
                 }
-                var bridgeId = Wire.ValidateBridge(operation, input);
+                var bridgeId = ValidateInput(operation, input);
                 selectedBridge = bridgeId;
                 var request = new Request(Wire.Version, id, operation, RequestTimeoutMilliseconds, input);
                 if (operation == "get_status")
@@ -86,6 +86,41 @@ public sealed class ToolService
         var (presented, responseResult) = Present(result, operation, image, selectedBridge, state, preparationSelection);
         _log.Write(operation, id, presented.success ? "ok" : presented.error!.code, watch.ElapsedMilliseconds);
         return responseResult;
+    }
+
+    // Enrich local parser errors only. The original rejection, recovery state
+    // and any native outcome must never be replaced by a schema diagnosis.
+    internal static string? ValidateInput(string operation, JsonElement input)
+    {
+        try { return Wire.ValidateBridge(operation, input); }
+        catch (DomainException error) when (operation is "modify_entities" or "modify_structure" &&
+            error.Error.code.StartsWith("INVALID_", StringComparison.Ordinal))
+        {
+            if (input.ValueKind != JsonValueKind.Object || !input.TryGetProperty("operations", out var items) ||
+                items.ValueKind != JsonValueKind.Array) throw;
+            var choices = ToolCatalog.InputContract(operation).GetProperty("properties").GetProperty("operations")
+                .GetProperty("items").GetProperty("oneOf").EnumerateArray()
+                .ToLookup(shape => shape.GetProperty("properties").GetProperty("operation").GetProperty("const").GetString());
+            int index = -1;
+            foreach (var item in items.EnumerateArray())
+            {
+                index++;
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("operation", out var value) ||
+                    value.ValueKind != JsonValueKind.String || value.GetString() is not { } variant) continue;
+                var shapes = choices[variant].ToArray();
+                if (shapes.Length == 0 || !shapes[0].TryGetProperty("required", out var required)) continue;
+                foreach (var name in required.EnumerateArray())
+                {
+                    string field = name.GetString()!;
+                    if (item.TryGetProperty(field, out _) || !shapes.All(shape => shape.TryGetProperty("required", out var names) &&
+                        names.EnumerateArray().Any(key => key.ValueEquals(field)))) continue;
+                    string path = $"$.operations[{index}].{field}";
+                    string hint = $"Missing {path}. Read get_guidance(topic=operation, operation={operation}, variant={variant}).";
+                    throw new DomainException(error.Error.code, error.Message + " " + hint, error.Error.retryable, error.Error.details ?? new { path });
+                }
+            }
+            throw;
+        }
     }
 
     private Task<Result> ReadBridge(Descriptor descriptor, string operation, object arguments, CancellationToken cancellation) =>

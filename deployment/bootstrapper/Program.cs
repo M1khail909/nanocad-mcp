@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("nanoCAD MCP — Setup")]
 [assembly: AssemblyProduct("nanoCAD MCP")]
-[assembly: AssemblyVersion("0.468.0.0")]
-[assembly: AssemblyFileVersion("0.468.0.0")]
+[assembly: AssemblyVersion("0.469.0.0")]
+[assembly: AssemblyFileVersion("0.469.0.0")]
 
 internal static class Program
 {
@@ -33,9 +33,15 @@ internal static class Program
             ProgressBar progress = null;
             if (!verify)
             {
-                window = new Form { Text = "nanoCAD MCP Setup", ClientSize = new Size(470, 120),
-                    StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
-                    MaximizeBox = false, MinimizeBox = false };
+                window = new Form
+                {
+                    Text = "nanoCAD MCP Setup",
+                    ClientSize = new Size(470, 120),
+                    StartPosition = FormStartPosition.CenterScreen,
+                    FormBorderStyle = FormBorderStyle.FixedDialog,
+                    MaximizeBox = false,
+                    MinimizeBox = false
+                };
                 window.Controls.Add(new Label { Text = "Preparing local installation...", Left = 22, Top = 22, Width = 420, Height = 24 });
                 progress = new ProgressBar { Left = 22, Top = 62, Width = 420, Height = 22 };
                 window.Controls.Add(progress);
@@ -44,7 +50,7 @@ internal static class Program
             }
             string directory = verify ? Path.GetFullPath(args[1]) : Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NanoCADMcp", "SetupCache", "468-" + Guid.NewGuid().ToString("N"));
+                "NanoCADMcp", "SetupCache", "469-" + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(directory) || File.Exists(directory)) throw new IOException("The preparation folder already exists; its contents will not be changed.");
             Directory.CreateDirectory(directory);
             using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
@@ -82,9 +88,15 @@ internal static class Program
             // The same tested installer is embedded. No console or script handling is exposed to the engineer.
             string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
                 "WindowsPowerShell", "v1.0", "powershell.exe");
-            var start = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true,
-                WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true,
-                Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(directory, "Setup.ps1") + "\" -Mode " + (verify ? "Plan" : "Gui") };
+            var start = new ProcessStartInfo(powershell)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = directory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(directory, "Setup.ps1") + "\" -Mode " + (verify ? "Plan" : "Gui")
+            };
             // Let Windows PowerShell rebuild its module paths instead of inheriting
             // an incompatible PowerShell 7 module environment from the launcher.
             Environment.SetEnvironmentVariable("PSModulePath", null, EnvironmentVariableTarget.Process);

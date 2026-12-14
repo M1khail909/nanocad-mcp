@@ -6,6 +6,59 @@ namespace NanoCADBridge;
 // checks. They never establish a correspondence between native object IDs.
 internal static class ArrayPlacement
 {
+    // nanoCAD 26 can expose repeated locators AND coincident nested inserts
+    // after a DWG open. Check the two multisets independently. A location
+    // never establishes correspondence between an insertion and a locator.
+    internal sealed record Run(int Count, string Owner, Dictionary<int, int> Locators,
+        Dictionary<string, double[]> Inserts)
+    {
+        internal bool Complete(Action cancel)
+        {
+            if (Count <= 0 || Locators.Count != Count || Inserts.Count < Count) return false;
+            var positions = new Dictionary<(double, double, double), int>();
+            foreach (var m in Inserts.Values)
+            {
+                cancel();
+                if (m.Length != 16 || !m.All(double.IsFinite)) return false;
+                var key = (m[3], m[7], m[11]);
+                positions[key] = positions.GetValueOrDefault(key) + 1;
+            }
+            if (positions.Count != Count) return false;
+            var sizes = new Dictionary<int, int>();
+            foreach (var (index, copies) in Locators)
+            {
+                cancel();
+                if (index < 0 || index >= Count || copies <= 0) return false;
+                sizes[copies] = sizes.GetValueOrDefault(copies) + 1;
+            }
+            foreach (int copies in positions.Values)
+            {
+                cancel();
+                if (sizes.GetValueOrDefault(copies) == 0) return false;
+                sizes[copies]--;
+            }
+            return true;
+        }
+
+        internal bool RetainsPriorDuplicates(Run before, Action cancel)
+        {
+            if (Owner != before.Owner || Count <= before.Count || before.Inserts.Count <= before.Count ||
+                Inserts.Count - before.Inserts.Count != Count - before.Count ||
+                !before.Complete(cancel) || !Complete(cancel)) return false;
+            foreach (var (index, copies) in Locators)
+            {
+                cancel();
+                if (copies != before.Locators.GetValueOrDefault(index, 1)) return false;
+            }
+            foreach (var (id, original) in before.Inserts)
+            {
+                cancel();
+                if (!Inserts.TryGetValue(id, out var current) || !original.SequenceEqual(current)) return false;
+            }
+            return true;
+        }
+    }
+
     internal static AssociativeArrayPitchObservation Measure(
         IReadOnlyList<(double Station, double Distance)> locations, int count,
         double pitch, double length, Action cancel)

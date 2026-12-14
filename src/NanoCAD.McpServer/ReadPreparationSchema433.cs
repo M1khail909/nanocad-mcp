@@ -48,7 +48,9 @@ internal static class ReadPreparationSchema433
             ["candidates"] = Array(Object()),
             ["candidate_count"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0 },
             ["next_reads"] = Object(),
+            ["host_limit"] = Text(),
             ["input_fields"] = Array(Object()),
+            ["input_choices"] = Array(Object()),
             ["unit_facts"] = Object()
         },
         ["description"] = "Optional stateless observations for one selected operation. Missing preparation means not requested or no remaining transport bytes, never unsupported. Each binding points to the exact returned read or a declared schema constant. Current values are observations, not chosen new values."

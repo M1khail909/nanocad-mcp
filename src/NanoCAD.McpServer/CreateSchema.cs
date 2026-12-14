@@ -279,7 +279,8 @@ internal static class CreateSchema
         var sectionProperties = (JsonObject)modelExtrusion["properties"]!.DeepClone(); foreach (var field in new[] { "type", "kind", "layer", "distance", "direction" }) sectionProperties.Remove(field);
         var sectionSchema = Object(sectionProperties, "plane", "profile");
         var nullablePath = BasicModelingSchema.Handle(); nullablePath["type"] = new JsonArray("string", "null");
-        var modelLoft = Entity("Solid3d", ("kind", new JsonObject { ["const"] = "model_loft" }, true), ("sections", BasicModelingSchema.List(sectionSchema, 2), true), ("path_handle", nullablePath, true), ("guide_handles", BasicModelingSchema.List(BasicModelingSchema.List(BasicModelingSchema.Handle(), 1)), true));
+        nullablePath["description"] = "Omit or use null to leave the center path unset. A selected path excludes guide rails.";
+        var modelLoft = Entity("Solid3d", ("kind", new JsonObject { ["const"] = "model_loft" }, true), ("sections", BasicModelingSchema.List(sectionSchema, 2), true), ("path_handle", nullablePath, false), ("guide_handles", BasicModelingSchema.List(BasicModelingSchema.List(BasicModelingSchema.Handle(), 1)), true));
         modelLoft["description"] = "Native parametric loft with ordered circle/polygon/line-arc sketch sections on explicit planes. Creates retained sketches/profiles and LoftFeature. Choose null path_handle and empty guide_handles for regular loft, a centerline path, or guide chains intersecting all sections. Each guide_handles item is an ordered connected list of existing curve handles. Native links are retained; no replacement by independent direct geometry. Named Model document, sole entity. ROLLBACK_NOT_GUARANTEED. Inspect history and resulting form; free end conditions.";
         entities.Add(modelLoft);
         var controlledExtrusion = (JsonObject)modelExtrusion.DeepClone(); var cp = (JsonObject)controlledExtrusion["properties"]!;
@@ -413,7 +414,12 @@ internal static class CreateSchema
         var wipeout431 = WipeoutSchema431.Create(); wipeout431["properties"]!["workplane"] = WorkplaneSchema.Input(); entities.Add(wipeout431);
         // Every top-level entity uses the same layer name and default before dispatch.
         foreach (var schema in entities.OfType<JsonObject>())
-            if (schema["properties"]?["layer"] != null) schema["properties"]!["layer"] = Layer();
+        {
+            if (schema["properties"]?["layer"] == null) continue;
+            schema["properties"]!["layer"] = Layer();
+            if (schema["required"] is JsonArray required && required.FirstOrDefault(field => field?.GetValue<string>() == "layer") is { } layer)
+                required.Remove(layer);
+        }
         DimensionCreateSnapSchema.Apply(entities);
         return JsonSerializer.SerializeToElement(Object(new JsonObject
         {

@@ -48,16 +48,7 @@ public static class ReadPreparationBindings433
     private sealed class Adapter(JsonArray output, string operation, string? variant, JsonElement branch, ReadContext context)
     {
         private readonly string prefix = operation switch { "modify_entities" or "modify_structure" => "/operations/0", "create_entities" => "/entities/0", _ => "" };
-        private bool Field(string name)
-        {
-            var schema = branch;
-            foreach (string part in name.Split('/'))
-            {
-                if (int.TryParse(part, out _)) { if (!Get(schema, "items", out schema)) return false; }
-                else if (!Get(schema, "properties", out var props) || !Get(props, part, out schema)) return false;
-            }
-            return true;
-        }
+        private bool Field(string name) => PreparationFields.Declares(branch, name);
         private bool Variant(params string[] values) => operation == "modify_entities" && variant != null && values.Contains(variant, StringComparer.Ordinal);
         private static bool Present(JsonElement value) => value.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
         private static JsonObject Candidate(string pointer, JsonObject target) => new()
@@ -134,10 +125,17 @@ public static class ReadPreparationBindings433
                 "set_dimension_line" => ["dimension_kind", "definition", "text_position"],
                 "set_dimension_text_position" => ["dimension_kind", "text_position", "display"],
                 "replace_mleader_text" => ["plain_text", "contents", "content_location", "content_type"],
-                "set_mleader_vertices" => ["lines", "content_location", "normal", "leader_editing_unavailable_reason"],
+                "set_mleader_vertices" or "edit_mleader_topology" => ["lines", "content_location", "normal", "leader_editing_unavailable_reason"],
+                "set_wipeout_boundary" => ["boundary_world", "normal", "editing_unavailable_reason"],
+                "set_mleader_instance" => ["content_type", "content_location", "instance_editing_unavailable_reason"],
+                "set_dynamic_block_property" => ["dynamic_properties"],
+                "set_legacy_polyline" => ["closed", "elevation", "normal", "vertices", "editing_unavailable_reason"],
                 "set_hatch_properties" => ["pattern_name", "pattern_type", "pattern_angle", "pattern_scale", "pattern_space", "pattern_double", "origin_ocs", "hatch_style", "normal", "elevation", "associative", "editing_unavailable_reason"],
                 "set_hatch_boundary" => ["normal", "elevation", "boundary_complete", "loops", "editing_unavailable_reason"],
-                "set_associative_rectangular_array" => ["associative_array"],
+                "set_hatch_association" => ["associative", "boundary_complete", "editing_unavailable_reason"],
+                "set_hatch_fill" => ["pattern_name", "associative", "fill_editing_unavailable_reason"],
+                "set_reference_placement" => ["reference_kind", "placement", "editing_unavailable_reason"],
+                "set_associative_rectangular_array" or "set_associative_polar_array" or "set_associative_path_array" => ["associative_array"],
                 "replace_table_text" or "resize_table" or "set_table_cell_text" or "set_table_cell_format" or "set_table_cell_formula" or "fill_table_formula_range" or
                     "insert_table_rows" or "delete_table_rows" or "insert_table_columns" or "delete_table_columns" or "merge_table_cells" or "unmerge_table_cells" or
                     "set_table_grid_layout" or "set_table_cell_layout" => ["rows", "columns", "row_heights", "column_widths", "editing_unavailable_reason"],
@@ -150,7 +148,8 @@ public static class ReadPreparationBindings433
 
         internal void Objects(JsonElement data)
         {
-            if (operation != "modify_entities" || variant == null) return;
+            if (variant == null || operation != "modify_entities" &&
+                !(operation == "modify_structure" && variant == "set_reference_placement")) return;
             foreach (var (item, ip) in Array(data, "items", "/data"))
             {
                 if (!Yes(item, "success") || !Get(item, "entity", out var entity) ||
@@ -177,6 +176,14 @@ public static class ReadPreparationBindings433
                 GeometryValues(candidate, entity, ep);
                 switch (variant)
                 {
+                    case "set_reference_placement":
+                        if (Text(geometry, "reference_kind") is not { } kind || Text(geometry, "reference_token") is not { Length: > 0 }) continue;
+                        var form = MatchingForm(branch, "reference_kind", kind);
+                        if (form == null) continue;
+                        candidate["alternative"] = form;
+                        Bind(candidate, "reference_kind", geometry, "reference_kind", gp);
+                        Bind(candidate, "reference_token", geometry, "reference_token", gp);
+                        break;
                     case "set_point_position":
                         // Default Point edit frame is WCS. No workplane is invented.
                         if (Text(geometry, "coordinate_frame") == "WCS") Bind(candidate, "expected_position", geometry, "position", gp);
@@ -196,13 +203,40 @@ public static class ReadPreparationBindings433
                         break;
                     case "set_hatch_properties":
                     case "set_hatch_boundary":
-                        if (Get(geometry, "editing", out var hatch)) Bind(candidate, "hatch_token", hatch, "hatch_token", gp + "/editing");
+                    case "set_hatch_association":
+                        if (Get(geometry, "editing", out var hatch))
+                        {
+                            Bind(candidate, "hatch_token", hatch, "hatch_token", gp + "/editing");
+                            if (variant == "set_hatch_association") Current(candidate, "source_handles", hatch, "source_handles", gp + "/editing");
+                        }
+                        break;
+                    case "set_hatch_fill":
+                        if (Get(geometry, "fill_editing", out var fill))
+                        {
+                            Bind(candidate, "fill_token", fill, "fill_token", gp + "/fill_editing");
+                            Current(candidate, "fill_kind", fill, "fill_kind", gp + "/fill_editing");
+                        }
                         break;
                     case "set_associative_rectangular_array":
+                    case "set_associative_polar_array":
+                    case "set_associative_path_array":
                         if (Get(geometry, "associative_array", out var array)) Bind(candidate, "array_token", array, "array_token", gp + "/associative_array");
                         break;
+                    case "set_wipeout_boundary":
+                        Bind(candidate, "expected_geometry_token", geometry, "geometry_token", gp);
+                        break;
+                    case "edit_mleader_topology":
                     case "set_mleader_vertices":
                         if (Get(geometry, "leader_editing", out var leader)) Bind(candidate, "expected_geometry_token", leader, "geometry_token", gp + "/leader_editing");
+                        break;
+                    case "set_mleader_instance":
+                        if (Get(geometry, "instance_editing", out var instance)) Bind(candidate, "instance_token", instance, "instance_token", gp + "/instance_editing");
+                        break;
+                    case "set_dynamic_block_property":
+                        if (Get(geometry, "dynamic_properties", out var properties)) Bind(candidate, "expected_properties_token", properties, "properties_token", gp + "/dynamic_properties");
+                        break;
+                    case "set_legacy_polyline":
+                        if (Get(geometry, "editing", out var legacy)) Bind(candidate, "polyline_token", legacy, "polyline_token", gp + "/editing");
                         break;
                 }
                 // Shared table lifecycle/read tokens have the same actual source.
@@ -215,8 +249,17 @@ public static class ReadPreparationBindings433
             }
         }
 
+        private static string? MatchingForm(JsonElement schema, string field, string value)
+        {
+            var matches = PreparationFields.Forms(schema).Where(form =>
+                Get(form.Shape, "properties", out var properties) && Get(properties, field, out var spec) &&
+                Text(spec, "const") == value).ToArray();
+            return matches.Length == 1 ? matches[0].Alternative : null;
+        }
+
         private bool ObjectVariant(string? type, JsonElement geometry) => variant switch
         {
+            "set_reference_placement" => operation == "modify_structure" && Get(geometry, "reference_kind", out _),
             "set_point_position" => type == "Point",
             "set_curve_geometry" => type is "Line" or "Circle" or "Arc" or "Ellipse" or "Spline",
             "set_polyline_geometry" or "set_polyline_vertices" or "set_polyline_corners" or "reverse_polyline" => type == "Polyline",
@@ -224,9 +267,16 @@ public static class ReadPreparationBindings433
             "replace_mtext" => type == "MText",
             "associate_dimension" or "update_dimension_association" or "detach_dimension_association" or
             "replace_dimension_text" or "set_dimension_definition" or "set_dimension_display" or "set_dimension_line" or "set_dimension_text_position" => type == "Dimension",
-            "replace_mleader_text" or "set_mleader_vertices" => type == "MLeader",
-            "set_hatch_properties" or "set_hatch_boundary" => type == "Hatch",
-            "set_associative_rectangular_array" => type == "BlockReference" && Get(geometry, "associative_array", out var array) && Text(array, "kind") == "rectangular",
+            "replace_mleader_text" or "set_mleader_vertices" or "set_mleader_instance" or "edit_mleader_topology" => type == "MLeader",
+            "set_wipeout_boundary" => type == "Wipeout" && Text(geometry, "geometry_token") is { Length: > 0 },
+            "set_dynamic_block_property" => type == "BlockReference" && Get(geometry, "dynamic_properties", out var properties) &&
+                Text(properties, "properties_token") is { Length: > 0 },
+            "set_legacy_polyline" => type == "Polyline2d" && Get(geometry, "editing", out var editing) &&
+                Text(editing, "polyline_token") is { Length: > 0 },
+            "set_hatch_properties" or "set_hatch_boundary" or "set_hatch_fill" or "set_hatch_association" => type == "Hatch",
+            "set_associative_rectangular_array" or "set_associative_polar_array" or "set_associative_path_array" =>
+                type == "BlockReference" && Get(geometry, "associative_array", out var array) &&
+                variant == "set_associative_" + Text(array, "kind") + "_array" && Text(array, "array_token") is { Length: > 0 },
             "replace_table_text" or "resize_table" or "set_table_cell_text" or "set_table_cell_format" or "set_table_cell_formula" or "fill_table_formula_range" or
                 "insert_table_rows" or "delete_table_rows" or "insert_table_columns" or "delete_table_columns" or "merge_table_cells" or "unmerge_table_cells" or
                 "set_table_grid_layout" or "set_table_cell_layout" => type == "Table",
@@ -455,12 +505,20 @@ public static class ReadPreparationBindings433
                 if (variant.StartsWith("add_model_", StringComparison.Ordinal) || Variant("create_model_datum_plane", "create_model_sketch", "create_model_profile", "erase"))
                 {
                     var candidate = HistoryCandidate(body, bp, reference, bp);
-                    Current(candidate, "history_complete", body, "complete", bp);
                     output.Add(candidate);
                 }
                 foreach (var (feature, fp) in Array(body, "nodes", bp))
                 {
-                    if (!Get(feature, "parameters", out var parameters) || !FeatureVariant(Text(parameters, "kind"))) continue;
+                    if (!Get(feature, "parameters", out var parameters)) continue;
+                    var kind = Text(parameters, "kind");
+                    if (kind == "profile" && Variant("add_model_loft_from_profiles", "add_model_sweep_from_profile",
+                        "add_model_extrusion_from_profile", "add_model_revolution_from_profile"))
+                        ProfileInput(body, bp, reference, feature, fp, parameters);
+                    if (!FeatureVariant(kind)) continue;
+                    if (Variant("set_model_loft") && Text(parameters, "loft_type") != "Regular") continue;
+                    if (Variant("set_model_loft", "set_model_hole", "set_model_sweep", "set_model_thread", "set_model_mirror", "set_model_circular_pattern") &&
+                        (Text(feature, "mc_id") is not { Length: > 0 } || Text(body, "mc_id") is not { Length: > 0 } owner ||
+                         Text(feature, "host_solid_id") != owner)) continue;
                     var candidate = HistoryCandidate(body, bp, reference, fp);
                     candidate["target"]!["feature_id"] = Get(feature, "mc_id", out var id) ? Node(id) : null;
                     Bind(candidate, "feature_id", feature, "mc_id", fp);
@@ -470,6 +528,12 @@ public static class ReadPreparationBindings433
                         "set_model_feature_suppressed" => ["kind"],
                         "set_model_shell_thickness" => ["kind", "direction", "thickness", "thickness_unit", "host_feature_id"],
                         "set_model_revolution" => ["kind", "profile_id", "axis_object_id", "extent", "extent2", "angle", "angle2", "angle_unit", "angle_variable_id", "angle2_variable_id"],
+                        "set_model_loft" => ["kind", "loft_type", "section_profile_ids", "sections_complete", "part_operation", "closed"],
+                        "set_model_sweep" => ["kind", "profile_id", "path_ids", "path_bindings_complete", "orientation", "taper_angle", "part_operation"],
+                        "set_model_thread" => ["kind", "pitch", "right_handed", "internal", "full_length", "length_applicable", "length", "designation", "pitch_variable_id", "length_variable_id"],
+                        "set_model_hole" => ["kind", "diameter", "through", "depth", "seat", "seat_diameter", "seat_depth", "seat_angle_degrees", "flat_bottom", "bottom_angle_degrees", "placement", "thread_id"],
+                        "set_model_mirror" => ["kind", "source_item_ids", "has_sub_feature_items", "dependency_ids"],
+                        "set_model_circular_pattern" => ["kind", "count", "angle_degrees", "count_variable_id", "angle_variable_id", "axis", "source_item_ids", "direction_bindings_complete"],
                         _ => ["kind", "profile_id", "profile_rebind", "part_operation", "extent", "extent2", "direction", "distance", "distance2", "distance_unit", "taper_angle", "taper_angle2", "angle_unit", "distance_variable_id", "distance2_variable_id"]
                     };
                     foreach (string field in observedFields) Current(candidate, field, parameters, field, fp + "/parameters");
@@ -495,6 +559,30 @@ public static class ReadPreparationBindings433
             ControlObservations(data);
         }
 
+        private void ProfileInput(JsonElement body, string bp, JsonElement reference, JsonElement node, string fp, JsonElement parameters)
+        {
+            // A part document can differ from the root drawing. Require the
+            // actual host of both the profile and its sketch.
+            if (Text(body, "mc_id") is not { Length: > 0 } owner || Text(node, "host_solid_id") != owner ||
+                Text(parameters, "profile_id") is not { Length: > 0 } profile || Text(node, "mc_id") != profile ||
+                Text(parameters, "parent_sketch_id") is not { Length: > 0 } ||
+                !Get(parameters, "ownership", out var ownership) || Text(ownership, "profile_host_solid_id") != owner ||
+                Text(ownership, "sketch_host_solid_id") != owner ||
+                !Get(parameters, "profile_editing", out var editing) || !Yes(editing, "reusable") ||
+                Text(editing, "profile_token") is not { Length: > 0 }) return;
+            var candidate = HistoryCandidate(body, bp, reference, fp);
+            candidate["target"]!["profile_id"] = profile;
+            string path = fp + "/parameters";
+            bool loft = Variant("add_model_loft_from_profiles");
+            string slot = loft ? "profiles/0/" : "";
+            Bind(candidate, slot + "profile_id", parameters, "profile_id", path);
+            Bind(candidate, slot + "expected_sketch_id", parameters, "parent_sketch_id", path);
+            Bind(candidate, slot + "expected_profile_token", editing, "profile_token", path + "/profile_editing");
+            Current(candidate, "ownership", parameters, "ownership", path);
+            if (loft) Note(candidate, "mapping_note", "One available section. Index 0 illustrates a single slot. Select at least two compatible profiles from the same owner and choose their order.", path);
+            output.Add(candidate);
+        }
+
         private JsonObject HistoryCandidate(JsonElement body, string bp, JsonElement reference, string pointer)
         {
             var candidate = Candidate(pointer, Target(reference));
@@ -510,6 +598,12 @@ public static class ReadPreparationBindings433
             "set_model_rectangular_pattern" or "set_model_pattern_element" => kind == "rectangular_pattern",
             "set_model_extrusion_profile" or "set_model_extrusion_extent" => kind == "extrusion",
             "set_model_revolution" => kind == "revolution",
+            "set_model_loft" => kind == "loft",
+            "set_model_sweep" => kind == "sweep",
+            "set_model_thread" => kind == "thread",
+            "set_model_hole" => kind == "hole",
+            "set_model_mirror" => kind == "mirror",
+            "set_model_circular_pattern" => kind == "circular_pattern",
             "set_model_shell_thickness" => kind == "shell",
             "set_model_feature_suppressed" => kind is "extrusion" or "revolution" or "sweep" or "loft" or "hole" or "thread" or
                 "rectangular_pattern" or "circular_pattern" or "mirror" or "fillet" or "chamfer" or "shell",
@@ -557,14 +651,22 @@ public static class ReadPreparationBindings433
         private void ExtentObservations(JsonElement data)
         {
             if (!Variant("set_model_extrusion_extent")) return;
+            // A requested native extent record supplies the guarded form only.
+            // The general feature candidate above binds common fields instead.
+            var forms = PreparationFields.Forms(branch).Where(option => PreparationFields.Declares(option.Shape, "expected_extent_token")).ToArray();
+            if (forms.Length != 1) return;
+            var form = forms[0];
+            var guarded = new Adapter(output, operation, variant, form.Shape, context);
             foreach (var (extent, pointer) in Array(data, "extrusion_extents", "/data"))
             {
                 var candidate = Candidate(pointer, new JsonObject { ["scope"] = "explicit_extrusion_extent_metadata_not_write_preflight" });
-                Bind(candidate, "feature_id", extent, "feature_id", pointer);
-                Bind(candidate, "expected_profile_id", extent, "profile_id", pointer);
-                Bind(candidate, "expected_sketch_id", extent, "parent_sketch_id", pointer);
-                Bind(candidate, "expected_extent_token", extent, "extent_token", pointer);
-                BindBodyByFeature(candidate, data, Text(extent, "feature_id"));
+                candidate["alternative"] = form.Alternative;
+                guarded.BindBodyByFeature(candidate, data, Text(extent, "feature_id"));
+                if (candidate["target"]!["ref"] == null) continue;
+                guarded.Bind(candidate, "feature_id", extent, "feature_id", pointer);
+                guarded.Bind(candidate, "expected_profile_id", extent, "profile_id", pointer);
+                guarded.Bind(candidate, "expected_sketch_id", extent, "parent_sketch_id", pointer);
+                guarded.Bind(candidate, "expected_extent_token", extent, "extent_token", pointer);
                 foreach (string field in new[] { "direction", "extent", "extent2", "native_distance", "native_distance2", "taper_angle", "taper_angle2", "length_semantics", "secondary_driver_scope" }) Current(candidate, field, extent, field, pointer);
                 output.Add(candidate);
             }

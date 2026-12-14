@@ -34,7 +34,8 @@ internal static class ModelDatumPlaneState353
     { Need(values != null, "DEPENDENCY_INVENTORY_UNAVAILABLE", "The native datum dependency inventory is unavailable."); ModelInventoryBudget.Ids(values, cancel); return values.Select(id => { cancel(); return Key(id); }).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToArray(); }
     internal static WorkPlane Resolve(string planeId, McDocument document, Action cancel)
         => ModelNativeObjectResolver415.Plane(planeId, document, cancel);
-    internal static Part CapturePart(Mc3dSolid body, ModifyArguments args, DocumentState state, Db.Transaction tx, Action cancel)
+    internal static Part CapturePart(Mc3dSolid body, ModifyArguments args, DocumentState state, Db.Transaction tx, Action cancel,
+        bool observeMirrorStorage = false)
     {
         var drawing = ModelFeatureReorderState345.Scope(state, tx); var owner = ModelProfileDiscovery348.OwnerDocument(body, state);
         var representation = ModelHistoryEditGuard.CurrentRepresentation(body, state, tx, cancel); var solid = tx.GetObject(representation, Db.OpenMode.ForRead) as Db.Solid3d;
@@ -55,7 +56,7 @@ internal static class ModelDatumPlaneState353
         cancel();
         var display = Wire.Element(new { layer = solid.LayerId.Handle.ToString(), linetype = solid.LinetypeId.Handle.ToString(), properties = EntityAdapter.StoredProperties(solid) });
         JsonElement metadata;
-        if (args.Operations.FirstOrDefault() is ModelParallelDatumCreate)
+        if (observeMirrorStorage || args.Operations.FirstOrDefault() is ModelParallelDatumCreate)
         {
             // Keep the exact owner and resident handles. This is the same
             // typed ownership and reactor inventory used by supported sketches.
@@ -206,7 +207,8 @@ internal static class ModelDatumPlaneState353
         Need(datum.Read.direct_consumer_ids.Length == 0 && datum.Read.downstream_consumer_ids.Length == 0, "DATUM_DEPENDENCY_CHANGED", "The newly created datum acquired an unrequested consumer.");
         ModelViewFollowers.Verify(after.Body, before.Views, cancel);
     }
-    internal static void VerifyMirror(Snapshot before, Snapshot after, McObjectId feature, Action cancel)
+    internal static void VerifyMirror(Snapshot before, Snapshot after, McObjectId feature, Action cancel,
+        Db.ObjectId bodyRepresentation, DocumentState state, Db.Transaction tx)
     {
         Need(before.Plane.ID == after.Plane.ID && before.Document.ID == after.Document.ID && before.DrawingDocument == after.DrawingDocument && before.Body == after.Body,
             "DATUM_DOCUMENT_MISMATCH", "The retained mirror datum identity/document changed."); MirrorAffinity(after, after.Body.GetObjectOfType<Mc3dSolid>()!);
@@ -240,7 +242,19 @@ internal static class ModelDatumPlaneState353
         Need(after.Read.direct_consumer_ids.Except(before.Read.direct_consumer_ids, StringComparer.OrdinalIgnoreCase).All(allowed.Contains) &&
             after.Read.downstream_consumer_ids.Except(before.Read.downstream_consumer_ids, StringComparer.OrdinalIgnoreCase).All(allowed.Contains), "DATUM_DEPENDENCY_CHANGED", "Native datum reuse acquired an unrelated consumer.");
         if (before.Read.representation is { } old && after.Read.representation is { } next)
-            Need(Exact(old, next), "DATUM_METADATA_CHANGED", "Reusing a retained represented plane changed its display/readable owned metadata.");
+        {
+            if (Exact(old, next)) return;
+            // The actual plane dependency was checked above. Only the new
+            // mirror's own resident record can account for one added reactor.
+            Need(target is MirrorFeature && target.ID == feature && target.DbEntity.Document?.ID == after.Document.ID &&
+                !before.Read.direct_consumer_ids.Contains(Key(feature), StringComparer.OrdinalIgnoreCase) &&
+                after.Read.direct_consumer_ids.Contains(Key(feature), StringComparer.OrdinalIgnoreCase),
+                "DATUM_METADATA_CHANGED", "Datum metadata changed without an exact new same-part mirror consumer.");
+            var proof = ModelSketchConstraintMetadata379.Bind([feature], bodyRepresentation, after.Document,
+                McDocument.ActiveDocument, state, tx, cancel).Single();
+            Need(proof.proved && RetainedDatumMetadata.Matches(old, next, proof.raw_handle),
+                "DATUM_METADATA_CHANGED", "The plane display, owned data or reactors changed beyond the proved new mirror link. " + proof.reason);
+        }
         else Need(before.Read.representation == null, "DATUM_METADATA_CHANGED", "The retained datum representation disappeared.");
     }
 }

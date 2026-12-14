@@ -85,7 +85,7 @@ internal static class DrawingClonePreflight
                     if (!Live(id, db)) continue;
                     using var type = id.ObjectClass;
                     if (checkParts && block == model && type.IsDerivedFrom(solidType) &&
-                        FindMiddlePlaneSketch(state, id, cancel) is { } unsafePart)
+                        FindModelCloneRisk(state, id, cancel) is { } unsafePart)
                         return unsafePart;
                     bool nativeDimension = type.IsDerivedFrom(dimensionType);
                     if (!nativeDimension && !type.IsDerivedFrom(proxyType)) continue;
@@ -108,7 +108,7 @@ internal static class DrawingClonePreflight
     // A live middle plane alone was unaffected. Cloning a part with a sketch
     // on that plane replaced MCS variable IDs without changing the host stamp.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    static DomainException? FindMiddlePlaneSketch(DocumentState state, ObjectId representation, CancellationToken cancel)
+    static DomainException? FindModelCloneRisk(DocumentState state, ObjectId representation, CancellationToken cancel)
     {
         var drawing = Multicad.DatabaseServices.McDocument.ActiveDocument;
         if (drawing == null || string.IsNullOrWhiteSpace(drawing.Path) ||
@@ -119,11 +119,44 @@ internal static class DrawingClonePreflight
             return null;
         if (body.ID != id || body.GetPartContents(true) is not { } items)
             return new("DRAWING_CLONE_STATUS_UNAVAILABLE", "The part's construction could not be verified. " + Alternatives);
+        var members = items.ToHashSet();
         foreach (var item in items)
         {
             cancel.ThrowIfCancellationRequested();
             var sketch = item.GetObjectOfType<Multicad.Mc3D.PlanarSketch>();
             if (sketch == null || sketch.ID != item) continue;
+            // Wblock also replaced MCS inventory IDs after acquisition of
+            // sibling profiles. Identify the observed combination by native
+            // membership, parent and actual extrusion input, never by geometry.
+            if (sketch.HostSolidID == body.ID && sketch.GetProfiles() is { Count: > 1 } profiles)
+            {
+                string? used = null, peer = null;
+                foreach (var profileId in profiles)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    if (!members.Contains(profileId) ||
+                        profileId.GetObjectOfType<Multicad.Mc3D.SketchProfile>() is not { } profile ||
+                        profile.ID != profileId || profile.ParentSketchID != item || profile.HostSolidID != body.ID) continue;
+                    var consumer = profile.Dependent3dFeatureID;
+                    if (consumer.IsNull) peer = profileId.ToString();
+                    else if (members.Contains(consumer) &&
+                        consumer.GetObjectOfType<Multicad.Mc3D.ExtrudeFeature>() is { } extrusion &&
+                        extrusion.ID == consumer && extrusion.HostSolidID == body.ID && extrusion.ProfileID == profileId)
+                        used = profileId.ToString();
+                    if (used != null && peer != null && used != peer)
+                        return new("DRAWING_CLONE_UNSAFE",
+                            "A whole-drawing clone can invalidate model variables when an extrusion shares its sketch with a retained profile. " +
+                            "Use current_drawing with solid_view for a direct edge projection or section. " + Alternatives,
+                            false, new
+                            {
+                                body_handle = representation.Handle.ToString(),
+                                sketch_id = item.ToString(),
+                                extrusion_profile_id = used,
+                                retained_profile_id = peer,
+                                clone_started = false
+                            });
+                }
+            }
             var support = sketch.PlanarEntityID;
             if (support.IsNull || support.IsFace || support.IsEdge || support.IsVertex) continue;
             var plane = support.GetObjectOfType<Multicad.Mc3D.WorkPlane>();

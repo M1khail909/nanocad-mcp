@@ -20,7 +20,9 @@ Find the intended open drawing when its identity is not yet known. Do not create
 
 # get_document
 
-Establish or refresh the current drawing's units, space and revision before dependent work; request view data only when needed for framing or capture.
+Establish or refresh the current drawing's units, space and revision before dependent work. Request view data only when needed for framing or capture.
+
+For optional prepare_for, select the write tool and its variant where applicable. Follow next_reads for missing observations. Group input_fields by alternative and use the matching action or variant. Inspect definition.members and profiles.item_fields for nested inputs. Where input_choices lists additional conditions, select exactly one form and read its schema_pointer in the complete input schema. unbound_required covers unconditional fields of each applicable form. A candidate describes one observed target. Choose the new values and any profile order yourself. Check host_limit before relying on execution.
 
 # get_selection
 
@@ -168,7 +170,9 @@ For new Model Space Line/Circle/Arc/Ellipse/Spline/Polyline geometry, supply wor
 
 # modify_entities
 
-For set_associative_path_array, read associative_array_changes[].parameters.item_geometry_observation.pitch_observation from the edit receipt. On a supported straight path it compares the stored spacing with measured insertion intervals. A later inspect_objects can return a null item_geometry_observation. Use inspect_block to check actual insertion transforms. Report a mismatch as unfinished geometry and retain the array's identity.
+For set_associative_path_array, omit path_handle when changing only count, spacing or alignment. This applies even when the path identity is unavailable after reopening a DWG. Reassigning the path can prevent regeneration. Supply a path only for an intended change of curve. Inspect its actual binding and geometry separately.
+
+Read associative_array_changes[].parameters.item_geometry_observation.pitch_observation from the edit receipt. On a supported straight path it compares the stored spacing with measured insertion intervals. A later inspect_objects can return a null item_geometry_observation. Check the drawing and inspect_block transforms. Reopened arrays may contain overlapping inserts. Report raw insert counts and distinct positions separately. NATIVE_ARRAY_RETAINED_OVERLAPS identifies pre-existing overlaps that survived a count increase. Never repeat a completed increase or delete an apparent duplicate based only on its coordinates.
 
 Read inspect_solid_topology for the current body. Pass its snapshot_token as topology_token with the matching edges[].native_id or faces[].native_id. For retained paths use inspect_objects sections=["editing"] and read geometry.native_curve.curve_token. Refresh affected IDs after a topology change. In a history-based model check history_focus with include_downstream_history for linked Boolean operations. Pass propagate=true when the intended edit must update a linked driver. Inspect the updated bodies and affected downstream features.
 
@@ -294,6 +298,8 @@ Frame relevant content for a design decision or result review. Use top with disp
 # capture_view
 
 For smooth 3D shape review in Model, prefer source=current_drawing with drawing_style=inspection. Use saved_drawing for a saved file. Ordinary captures may show facets even with the editor set to shaded_edges. Leave solid_view out for a shaded image. This changes only the detached render. Omit drawing_style to inspect material or entity colors, or when inspecting a sheet. Validate hidden features with dimensions and section measurements.
+
+If DRAWING_CLONE_UNSAFE protects model variables, use current_drawing with solid_view for current edges or a section, or windows_graphics_capture for the live display. Use saved_drawing with drawing_style=inspection for a shaded view of an already saved result. Do not save to work around a capture refusal.
 
 If CAPTURE_CONTEXT_CHANGED follows a rebuild or save, let pending work settle and read the current document, revision and camera again. Retry only the capture when the intended state is stable. Keep the earlier write receipt.
 

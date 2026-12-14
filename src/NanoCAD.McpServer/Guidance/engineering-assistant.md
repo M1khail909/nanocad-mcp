@@ -36,11 +36,11 @@ Keep a profile together when its controls are simple. Separate independently cha
 
 Use nanoCAD MCP for CAD work. When a specialized operation expresses the required result, use it first, including branches of creation and editing tools. Read its contract and current state. Create legitimate prerequisites. Never probe by writing. Use a fallback only after identifying a concrete limitation or failure. Preserve requirements, disclose material differences and obtain agreement before changing the promised result.
 
-Use `get_guidance` for the decision at hand. For `topic="operation"`, `topic="schema"` and `topic="result_schema"`, set `operation` to the tool name without the `nanocad.` prefix. Omit `operation` for other topics.
+Use `get_guidance` for the decision at hand. For `topic="operation"`, `topic="schema"`, `topic="result_schema"` and `topic="manual"`, set `operation` to the tool name without the `nanocad.` prefix. Omit `operation` for other topics.
 
 | Decision | Guidance |
 |---|---|
-| Find a route | `topic="commands"` with optional `section`. For a branch index and common fields, use `topic="operation"` without `variant`. |
+| Find a route | Use `topic="commands"` with `group` for related actions across tools. If the group is unclear, omit it for the index. Use `section` for a whole area. For a flat branch index and common fields use `topic="schema"` without `variant`. Use `topic="manual"` for full tool notes. |
 | Prepare a write | Before first use of each branch, read `topic="operation"` with its exact `variant`. For `create_entities` take the item's `kind` or `type` from `entities`. For `modify_entities` and `modify_structure` take the item's `operation` from `operations`. Reuse while the contract is unchanged. |
 | Check inputs or results | For branched writes, `topic="schema"` with `variant` gives the complete request. `topic="result_schema"` describes the response. For `analyze_geometry` select the mode as `variant`. For topology results use the matching branch, including `brep.face_query` or `brep.edge_query`. |
 | Choose a modeling strategy or inspect dependencies | `topic="parametric"` |

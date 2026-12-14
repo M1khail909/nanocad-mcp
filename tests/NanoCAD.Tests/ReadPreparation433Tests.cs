@@ -7,7 +7,7 @@ using NanoCAD.Ipc;
 using NanoCAD.McpServer;
 using Result = NanoCAD.Contracts.Result;
 
-internal static class ReadPreparation433Tests
+internal static partial class ReadPreparation433Tests
 {
     private const string Bridge = "11111111-1111-4111-8111-111111111111";
     private const string Document = "22222222-2222-4222-8222-222222222222";
@@ -97,6 +97,7 @@ internal static class ReadPreparation433Tests
 
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await CheckAgentContracts(test);
         await test("selected drawing dependency inspection is opt-in and published alongside editing geometry", () =>
         {
             var full = Element(new { handles = new[] { "AB" } });
