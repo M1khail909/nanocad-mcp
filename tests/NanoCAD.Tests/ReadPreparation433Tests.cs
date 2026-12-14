@@ -98,6 +98,7 @@ internal static partial class ReadPreparation433Tests
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
         await CheckAgentContracts(test);
+        await CheckGuidedLofts(test);
         await test("selected drawing dependency inspection is opt-in and published alongside editing geometry", () =>
         {
             var full = Element(new { handles = new[] { "AB" } });

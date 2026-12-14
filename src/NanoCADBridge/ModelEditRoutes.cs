@@ -27,7 +27,10 @@ internal static class ModelEditRoutes
                 "extrusion" => new[] { "set_model_parameter", "set_model_extrusion_extent", "set_model_extrusion_profile", "set_model_profile_regions", "edit_model_profile_elements", "delete_model_feature" },
                 "revolution" or "fillet" or "chamfer" => new[] { "set_model_parameter", "delete_model_feature" },
                 "sweep" => new[] { "set_model_sweep" },
-                "loft" => p.TryGetProperty("loft_type", out var loftType) && loftType.GetString() == "Regular" ? new[] { "set_model_loft" } : Array.Empty<string>(),
+                "loft" => p.TryGetProperty("loft_type", out var loftType) &&
+                    (loftType.GetString() == "Regular" || loftType.GetString() is "WithRails" or "WithCenterLine" &&
+                        p.TryGetProperty("loft_token", out var token) && token.ValueKind == JsonValueKind.String)
+                    ? new[] { "set_model_loft" } : Array.Empty<string>(),
                 "hole" => new[] { "set_model_hole" },
                 "thread" => new[] { "set_model_thread" },
                 "circular_pattern" => new[] { "set_model_circular_pattern" },

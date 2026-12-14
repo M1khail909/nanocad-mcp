@@ -95,6 +95,21 @@ internal static class ModelManufacturingSchema
                 else { d["plane_id"] = Id(); d["reference_plane"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("XY", "YZ", "ZX") }; }
                 if (add && (kind == "circular_pattern" || kind == "mirror")) d["source_feature_ids"] = new JsonObject { ["type"] = "array", ["minItems"] = 1, ["uniqueItems"] = true, ["items"] = Id() };
                 var definition = Object(d);
+                if (kind == "loft" && !add)
+                {
+                    d["expected_loft_token"] = Token();
+                    d["path_handle"] = BasicModelingSchema.Handle();
+                    d["guide_index"] = new JsonObject { ["type"] = "integer", ["minimum"] = 0, ["maximum"] = int.MaxValue };
+                    d["guide_curve_handles"] = BasicModelingSchema.List(BasicModelingSchema.Handle(), 1);
+                    d["guide_curve_handles"]!["uniqueItems"] = true;
+                    definition["dependentRequired"] = new JsonObject
+                    {
+                        ["path_handle"] = new JsonArray("expected_loft_token"),
+                        ["guide_index"] = new JsonArray("expected_loft_token", "guide_curve_handles"),
+                        ["guide_curve_handles"] = new JsonArray("expected_loft_token", "guide_index")
+                    };
+                    definition["not"] = new JsonObject { ["required"] = new JsonArray("path_handle", "guide_index") };
+                }
                 if (kind == "hole")
                 {
                     definition["required"] = new JsonArray(d.Where(pair => !pair.Key.StartsWith("seat_", StringComparison.Ordinal) && pair.Key != "bottom_angle_degrees")
@@ -144,7 +159,8 @@ internal static class ModelManufacturingSchema
                 if (kind == "hole") definition["properties"]!["replace_driver_formulas"] = new JsonObject { ["type"] = "boolean", ["default"] = false, ["description"] = "For an existing supported native hole placement, explicitly replace a changed offset driver formula with the supplied literal. Unchanged offset formulas remain retained. Omit for ordinary edits; this does not create a missing named diameter/depth binding." };
                 schema["description"] = "Native parametric " + kind + ". Read current body/history and native model topology before choosing real engineering datums. Sole operation; parameters in millimeters; angles in degrees except explicitly named taper_angle in radians. Use returned body_ref after rebuild. ROLLBACK_NOT_GUARANTEED. " + (kind switch
                 {
-                    "loft" => "Create/update regular native loft join/cut using ordered profile_ids owned by this body. Retains profile references. Updates replace regular loft sections; this editor does not discard guide bindings from guided lofts. For a new loft body including guides use model_loft creation.",
+                    "loft" => add ? "Add a regular loft join or cut from ordered profile_ids in this body. For guided construction use add_model_loft_from_profiles or create a new model_loft." :
+                        "Supply ordered profile_ids from the same part and part_operation. For a guided loft, pass expected_loft_token from inspect_model_history parameters.loft_token. Keep the open free-ended mode, operation, section count and surviving section positions. Omit replacement fields to preserve guides. For WithCenterLine replace the path with path_handle. For WithRails select a zero-based guide_index in guide_ids and supply its complete ordered guide_curve_handles. Use current Model Space curve handles. Maintain contact with all sections and inspect the rebuilt part.",
                     "sweep" => "General native swept join/cut or update. Select profile_id from this body history and ordered connected path_handles from the current drawing. Taper angle is radians; orientation is normal_to_path or parallel_to_profile. Maintains native profile/path references. An unchanged taper retains its driver expression. Changing a formula-driven taper requires explicit replace_driver_formulas=true to replace it with the supplied literal; read variables first. A changed body representation may have a new handle; use returned body_ref.",
                     "hole" => "Edit an existing native TwoEdges hole using its actual retained support/datum-edge bindings, signed offsets and sector. This edit does not create a new placement or silently convert a fixed-center hole. Creating this native placement left the assessed part uncut. For a flat-bottom cylindrical cut between two perpendicular sides aligned to the sketch axes, see parametric guidance for the face-supported sketch with two driving offsets. Blind depth must be positive. Counterbore requires diameter and depth; countersink requires diameter and angle. Seat diameter exceeds bore, and counterbore depth is below blind depth.",
                     "thread" => "Stores a native ThreadFeature on a cylindrical face with a circular start boundary edge. Read topology tokens and IDs; select internal/external from the actual surface and task. This feature alone does not establish physical helical B-rep geometry. Do not promise a modeled helix or silently substitute this representation when real helical geometry is required. Partial length must be positive.",

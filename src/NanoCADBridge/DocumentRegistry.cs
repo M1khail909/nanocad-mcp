@@ -11,6 +11,13 @@ internal sealed class DocumentState : IDisposable
     public string Id { get; } = Guid.NewGuid().ToString("D");
     private readonly DocumentVersion _version;
     public string Revision => _version.Revision;
+    public static void RequireRevision(string expected, string observed)
+    {
+        if (observed == expected) return;
+        throw new DomainException("STALE_DOCUMENT",
+            "The document revision changed. Read the active document again and refresh affected identities, tokens and drivers before continuing. A revision change alone does not identify an invalid target.",
+            true, new { expected_revision = expected, observed_revision = observed, next_read = "get_document" });
+    }
     public string SelectionRevision => _version.SelectionRevision;
     public DocumentState(Document document, ContextEpoch context)
     {

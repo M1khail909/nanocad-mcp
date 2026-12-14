@@ -167,7 +167,6 @@ internal static class ModelManufacturingWriter
         {
             sources = d.GetProperty("profile_ids").EnumerateArray().Select(p => contents!.SingleOrDefault(x => Same(x, p.GetString()!))).ToArray();
             foreach (var profile in sources) Need(!profile.IsNull && profile.GetObjectOfType<SketchProfile>() is { } sp && sp.HostSolidID == id, "INVALID_ARGUMENT", "Loft profiles must belong to this body.");
-            if (!add) Need(feature.GetObjectOfType<LoftFeature>()!.LoftType == LoftType.Regular, "INVALID_ARGUMENT", "This section editor preserves regular lofts; guided loft must retain its guide bindings.");
         }
         if (edit.Kind.EndsWith("_sweep"))
         {
@@ -249,7 +248,7 @@ internal static class ModelManufacturingWriter
             }
         }
         var loft = edit.Kind == "set_model_loft" ? new ModelLoftSectionEditor(feature.GetObjectOfType<LoftFeature>()!,
-            body, contents, sources, profileConsumers.Select(p => p.Before), state, tx, cancel ?? (() => { })) : null;
+            body, contents, sources, profileConsumers.Select(p => p.Before), d, state, tx, cancel ?? (() => { })) : null;
         return new(body, source, entity.Layer, contents!, views, feature, face, edge1, edge2, plane, sources, Inventory(db, tx), external, retained, datum, profileConsumers.ToArray(), suppression, holeOffsets, threadDrivers, concentric, loft, driverState);
     }
     internal static void Preflight(ModifyArguments a, DocumentState s, Transaction t, Action? cancel = null, bool admissionOnly = false)
@@ -328,14 +327,14 @@ internal static class ModelManufacturingWriter
             else if (add || Math.Abs(t.Length - length) > 1e-8) t.Length = length;
         }
     }
-    static void VerifyValues(McObjectId id, ModelManufacturingEdit edit, ModelConcentricHole.Source? concentric)
+    static void VerifyValues(McObjectId id, ModelManufacturingEdit edit, ModelConcentricHole.Source? concentric, ModelLoftSectionEditor? loft)
     {
         var d = edit.Definition; bool Near(double x, double y) => Math.Abs(x - y) <= 1e-8 * Math.Max(1, Math.Max(Math.Abs(x), Math.Abs(y)));
         bool ok;
         if (edit.Kind == "set_model_sketch_frame") ok = id.GetObjectOfType<PlanarSketch>() != null;
         else if (edit.Kind == "set_model_sketch_support") ok = ModelSketchSupport.Verify(id.GetObjectOfType<PlanarSketch>()!, d);
         else if (edit.Kind == "set_model_extrusion_extent") ok = ModelExtrusionExtentEditor.Verify(id.GetObjectOfType<ExtrudeFeature>()!, d);
-        else if (edit.Kind.EndsWith("_loft")) { var f = id.GetObjectOfType<LoftFeature>()!; ok = f.LoftType == LoftType.Regular && f.PartOperation == (S(d, "part_operation") == "cut" ? PartFeatureOperation.Cut : PartFeatureOperation.Join); }
+        else if (edit.Kind.EndsWith("_loft")) { var f = id.GetObjectOfType<LoftFeature>()!; ok = f.LoftType == (loft?.Mode ?? LoftType.Regular) && f.PartOperation == (S(d, "part_operation") == "cut" ? PartFeatureOperation.Cut : PartFeatureOperation.Join); }
         else if (edit.Kind.EndsWith("_sweep")) { var f = id.GetObjectOfType<ExtrudeAlongPathFeature>()!; ok = Same(f.ProfileID, S(d, "profile_id")) && Near(f.Angle, N(d, "taper_angle")) && f.ProfileOrientation == (S(d, "orientation") == "normal_to_path" ? SweepProfileOrientation.NormalToPath : SweepProfileOrientation.ParallelToOriginalProfile) && f.PartOperation == (S(d, "part_operation") == "cut" ? PartFeatureOperation.Cut : PartFeatureOperation.Join); }
         else if (edit.Kind.EndsWith("_hole", StringComparison.Ordinal))
         {
@@ -395,7 +394,7 @@ internal static class ModelManufacturingWriter
                     stage = "bind_loft_sections";
                     b.Loft!.Apply(f, job.CheckCancellation);
                 }
-                if (f.LoftType != LoftType.Regular) f.LoftType = LoftType.Regular;
+                if (add && f.LoftType != LoftType.Regular) f.LoftType = LoftType.Regular;
                 var operation = S(d, "part_operation") == "cut" ? PartFeatureOperation.Cut : PartFeatureOperation.Join;
                 if (f.PartOperation != operation) f.PartOperation = operation;
             }
@@ -473,7 +472,7 @@ internal static class ModelManufacturingWriter
             currentPaths.UnionWith(createdDatums.Select(x => x.ToString()));
             using (var verification = state.Document.Database.TransactionManager.StartTransaction())
                 ProjectedHistorySources.Healthy(contents!.ToArray(), ProjectedHistorySources.Read(b.Body, contents.ToArray(), state, verification, job.CheckCancellation));
-            VerifyValues(feature, e, b.Concentric);
+            VerifyValues(feature, e, b.Concentric, b.Loft);
             if (b.Thread is { } previous)
             {
                 var thread = feature.GetObjectOfType<ThreadFeature>()!;

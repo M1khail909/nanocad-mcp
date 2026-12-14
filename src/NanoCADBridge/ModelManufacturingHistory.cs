@@ -79,21 +79,9 @@ internal static class ModelManufacturingHistory
         var loft = id.GetObjectOfType<LoftFeature>();
         if (loft != null)
         {
-            var sources = Enumerable.Range(0, loft.SectionsCount).Select(index =>
-            {
-                cancel?.Invoke(); var section = loft.GetSection(index);
-                var item = new
-                {
-                    index,
-                    profile_id = section == null ? null : Ref(section.ID),
-                    sketch_id = section == null ? null : Ref(section.ParentSketchID),
-                    host_solid_id = section == null ? null : Ref(section.HostSolidID),
-                    document_id = section?.DbEntity.Document?.ID.ToString()
-                };
-                budget.Add(item); return item;
-            }).ToArray();
+            var observed = ModelGuidedLoft.Read(loft, cancel);
+            var sources = observed.Sections;
             var sections = sources.Select(section => section.profile_id).ToArray();
-            var guides = Enumerable.Range(0, loft.GuideRailsCount).Select(i => { cancel?.Invoke(); return loft.GetGuideRailsParams(i)?.Select(p => { cancel?.Invoke(); if (p == null) { budget.Add<object?>(null); return null; } return Ref(p.ID); }).ToArray(); }).ToArray();
             return new
             {
                 kind = "loft",
@@ -101,15 +89,16 @@ internal static class ModelManufacturingHistory
                 section_profile_ids = sections,
                 section_sources = sources,
                 section_sources_complete = sources.Length >= 2 && sources.All(s => s.profile_id != null && s.sketch_id != null && s.document_id != null),
-                sections_complete = sections.Length >= 2 && sections[0] == loft.ProfileID.ToString() && sections.All(s => s != null),
-                loft_type = loft.LoftType.ToString(),
-                closed = loft.Closed,
-                path_id = loft.LoftType == LoftType.WithCenterLine ? loft.Path?.ID.ToString() : null,
-                guide_ids = guides,
-                guide_bindings_complete = (loft.LoftType != LoftType.WithRails || guides.Length > 0) && guides.All(g => g != null && g.Length > 0 && g.All(s => s != null)),
-                first_section_condition = loft.FirstSectionCondition.ToString(),
-                last_section_condition = loft.LastSectionCondition.ToString(),
-                part_operation = loft.PartOperation.ToString()
+                sections_complete = observed.SectionsComplete,
+                loft_type = observed.Mode,
+                closed = observed.Closed,
+                path_id = observed.Path?.Id,
+                guide_ids = observed.Rails.Select(r => r?.Select(p => p?.Id).ToArray()).ToArray(),
+                guide_bindings_complete = observed.BindingsComplete,
+                loft_token = observed.Token(),
+                first_section_condition = observed.First,
+                last_section_condition = observed.Last,
+                part_operation = observed.Operation
             };
         }
         var sweep = id.GetObjectOfType<ExtrudeAlongPathFeature>();
@@ -128,7 +117,7 @@ internal static class ModelManufacturingHistory
             };
         }
         var h = id.GetObjectOfType<HoleFeature>();
-        if (h != null) { using var p = h.GetPlacement(); bool angleActive = !h.IsFullDepth && !h.FlatBottom; return new { kind = "hole", diameter = h.Diameter, through = h.IsFullDepth, depth = h.Depth, seat = h.SeatType.ToString(), seat_diameter = h.SeatDiameter, seat_depth = h.SeatDepth, seat_angle_degrees = h.SeatAngle * 180 / Math.PI, flat_bottom = h.FlatBottom, bottom_angle_applicable = angleActive, bottom_angle_degrees = angleActive ? (double?)(h.BottomAngle * 180 / Math.PI) : null, face_id = h.FaceId.ToString(), terminal_face_id = h.TerminalFaceId.ToString(), placement = Placement(p, h, cancel, readTwoEdgePlacement), thread_id = h.GetThread()?.ID.ToString() }; }
+        if (h != null) { using var p = h.GetPlacement(); bool angleActive = !h.IsFullDepth && !h.FlatBottom; return new { kind = "hole", diameter = h.Diameter, through = h.IsFullDepth, depth_applicable = !h.IsFullDepth, depth = h.Depth, seat = h.SeatType.ToString(), seat_diameter = h.SeatDiameter, seat_depth = h.SeatDepth, seat_angle_degrees = h.SeatAngle * 180 / Math.PI, flat_bottom = h.FlatBottom, bottom_angle_applicable = angleActive, bottom_angle_degrees = angleActive ? (double?)(h.BottomAngle * 180 / Math.PI) : null, face_id = h.FaceId.ToString(), terminal_face_id = h.TerminalFaceId.ToString(), placement = Placement(p, h, cancel, readTwoEdgePlacement), thread_id = h.GetThread()?.ID.ToString() }; }
         var t = id.GetObjectOfType<ThreadFeature>();
         if (t != null) return new { kind = "thread", pitch = t.Pitch, right_handed = t.IsRight, @internal = t.IsInternal, full_length = t.IsFullLength, length_applicable = !t.IsFullLength, length = t.Length, minimum_diameter = t.MinDiameter, maximum_diameter = t.MaxDiameter, designation = t.Designation, face_id = t.ThreadFaceId.ToString(), front_edge_id = t.FrontEdgeId.ToString(), pitch_variable_id = t.PitchVarID.ToString(), length_variable_id = t.LengthVarID.ToString(), representation = "native_thread_feature_helical_brep_unverified" };
         var c = id.GetObjectOfType<CircularPatternFeature>();

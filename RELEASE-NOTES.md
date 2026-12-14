@@ -2,6 +2,15 @@
 
 [Documentation](docs/en/index.md)
 
+## Build 470
+
+- Add an editable uniform scale to a supported part. Choose a fixed point to keep a mounting datum in place. The automatic center can move when you change the factor.
+- Replace sections of a guided Loft while retaining the existing guide, or change the centerline or a selected rail. The bridge checks section ownership, order and dependencies.
+- Project curves onto a direct solid. The source geometry stays intact. A projection can produce curves on both sides, grouped by source.
+- Inspect extrusion distances, circular pattern count and angle. Through holes identify inactive depth values. The bridge can recover a section of a reopened curved Loft by reversing the kernel normal while preserving the requested plane and coordinates.
+- Check the stored count, internal insertions and distinct origins of a path array separately. Coincident insertions can still accumulate when you save and reopen a DWG. See [capabilities and limits](docs/en/capabilities.md#editing-in-build-470).
+- Update the server and bridge together. This release uses server **0.302.0**, bridge **0.259.0** and protocol **0.155**. Save your drawings and close nanoCAD and your assistants before installing. The Windows installer is unsigned.
+
 ## Build 469
 
 - Browse [32 command groups](docs/en/command-navigation.md) for the base platform and 3D module. Each group brings the related reads, creation commands and edits together. Existing tool names and write formats remain available.

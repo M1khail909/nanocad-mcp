@@ -145,7 +145,8 @@ internal static class CadTargetedRead407
             if (!editing && PlainGeometry(entity, cancel) is { } plain) result.Add("geometry", plain);
             else
             {
-                var detail = EntityAdapter.Detail(entity, summary, cancel, includeNativeCurve: editing, includeAppearance: false);
+                var detail = EntityAdapter.Detail(entity, summary, cancel, includeNativeCurve: editing, includeAppearance: false,
+                    includePathInsertions: editing);
                 result.Add("geometry", detail.geometry);
                 if (detail.warnings.Length != 0) result.Add("warnings", detail.warnings);
             }

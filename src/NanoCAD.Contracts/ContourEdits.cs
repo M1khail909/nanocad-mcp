@@ -8,6 +8,13 @@ public sealed record OffsetCurveSpec(string[] Targets, double Distance, string S
 
 public static class EditReferences
 {
+    private static IEnumerable<string> LoftReplacement(JsonElement definition)
+    {
+        if (definition.TryGetProperty("path_handle", out var path))
+            yield return Validation.NormalizeHandle(path.GetString()!);
+        if (definition.TryGetProperty("guide_curve_handles", out var chain))
+            foreach (var handle in chain.EnumerateArray()) yield return Validation.NormalizeHandle(handle.GetString()!);
+    }
     public static string[] Boundaries(EditSpec operation) => operation switch
     { TrimCurveSpec trim => trim.BoundaryHandles, ExtendCurveSpec extend => extend.BoundaryHandles, NativeContourFinishingSpec342 native => native.BoundaryHandles, _ => Array.Empty<string>() };
     public static IEnumerable<string> All(EditSpec operation) => operation.Handles.Concat(Boundaries(operation))
@@ -16,6 +23,7 @@ public static class EditReferences
         .Concat(operation is SetAssociativePathArray441 { PathHandle: { } targetPath441 } ? new[] { targetPath441 } : Array.Empty<string>())
         .Concat(operation is SolidReplacement409 replacement ? new[] { replacement.SourceHandle } : Array.Empty<string>())
         .Concat(operation is SolidImprintEditSpec393 imprint ? imprint.SourceCurves.Select(value => value.Handle) : Array.Empty<string>())
+        .Concat(operation is SolidProjectionEdit projection ? projection.SourceCurves.Select(value => value.Handle) : Array.Empty<string>())
         .Concat(operation is SolidFaceEditSpec { PathHandle: not null } face ? new[] { face.PathHandle! } : Array.Empty<string>())
         .Concat(operation is RegionBooleanEditSpec region ? region.ToolHandles : Array.Empty<string>())
         .Concat(operation is ModelFeatureRevolutionSpec revolution ? revolution.SourceHandles.Append(revolution.AxisHandle) : Array.Empty<string>())
@@ -23,6 +31,7 @@ public static class EditReferences
         .Concat(operation is ModelSketchCreate362 sketch ? sketch.SourceHandles : Array.Empty<string>())
         .Concat(operation is ModelProfileSweep362 sweep ? sweep.PathHandles : Array.Empty<string>())
         .Concat(operation is ModelProfileLoft446 loft ? loft.GuideHandles.SelectMany(chain => chain).Concat(loft.PathHandle == null ? Array.Empty<string>() : new[] { loft.PathHandle }) : Array.Empty<string>())
+        .Concat(operation is ModelManufacturingEdit { Kind: "set_model_loft" } changed ? LoftReplacement(changed.Definition) : Array.Empty<string>())
         .Concat(operation is ModelProfileRevolution411 revolutionProfile ? new[] { revolutionProfile.AxisHandle } : Array.Empty<string>())
         .Concat(operation is ModelProfileRegionsSpec350 regions ? regions.AddSourceHandles : Array.Empty<string>())
         .Concat(operation is ModelProfileElementsSpec358 elements ? elements.AddSourceHandles : Array.Empty<string>())

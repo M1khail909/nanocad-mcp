@@ -114,7 +114,29 @@ internal static class ModelVariablesReader
                 var bindings = new Dictionary<Multicad.McObjectId, (string Role, string Unit, double Value)>();
                 try
                 {
-                    if (host.GetObjectOfType<Multicad.Mc3D.ThicknessFeature>() is { } shell)
+                    if (host.GetObjectOfType<Multicad.Mc3D.AssocScaleFeature>() is { } scale && !scale.ScaleParamVarID.IsNull)
+                        bindings.Add(scale.ScaleParamVarID, ("scale_factor", "dimensionless", scale.AssocScale));
+                    else if (host.GetObjectOfType<Multicad.Mc3D.ExtrudeFeature>() is { } extrusion && extrusion.HostSolidID == body.ID)
+                    {
+                        // Only active finite ends have a dimensional distance driver.
+                        if (extrusion.Extent.ToString() == "Dist" && !extrusion.DistanceParamVarID.IsNull)
+                            bindings.Add(extrusion.DistanceParamVarID, ("extrusion_distance", "Millimeters", extrusion.Distance));
+                        if (extrusion.Extent2.ToString() == "Dist" && !extrusion.Distance2ParamVarID.IsNull)
+                        {
+                            var second = extrusion.Distance2ParamVarID;
+                            if (bindings.ContainsKey(second)) bindings.Remove(second);
+                            else bindings.Add(second, ("extrusion_distance2", "Millimeters", extrusion.Distance2));
+                        }
+                    }
+                    else if (host.GetObjectOfType<Multicad.Mc3D.CircularPatternFeature>() is { } pattern &&
+                             pattern.HostSolidID == body.ID && pattern.CountParamVarID != pattern.AngleParamVarID)
+                    {
+                        if (!pattern.CountParamVarID.IsNull)
+                            bindings.Add(pattern.CountParamVarID, ("circular_count", "count", pattern.Size));
+                        if (!pattern.AngleParamVarID.IsNull)
+                            bindings.Add(pattern.AngleParamVarID, ("circular_angle", "degrees", pattern.Angle * 180 / Math.PI));
+                    }
+                    else if (host.GetObjectOfType<Multicad.Mc3D.ThicknessFeature>() is { } shell)
                         foreach (var binding in ModelShellParameter412.Observe(shell, Budget)) bindings.Add(binding.Variable, (binding.Role, binding.Unit, binding.Value));
                     else if (host.GetObjectOfType<Multicad.Mc3D.HoleFeature>() is { } hole)
                     {

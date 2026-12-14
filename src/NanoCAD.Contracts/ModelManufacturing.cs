@@ -53,10 +53,31 @@ public static partial class ModifyValidation
         }
         else if (kind.EndsWith("_loft", StringComparison.Ordinal))
         {
-            Shape(d, at, "profile_ids", "part_operation"); var profiles = Required(d, "profile_ids", at);
+            Shape(d, at, add ? ["profile_ids", "part_operation"] :
+                ["profile_ids", "part_operation", "expected_loft_token", "path_handle", "guide_index", "guide_curve_handles"]);
+            var profiles = Required(d, "profile_ids", at);
             if (profiles.ValueKind != JsonValueKind.Array || profiles.GetArrayLength() < 2) throw Invalid(at, "Provide ordered native profile IDs.");
             var seen = new HashSet<Guid>(); foreach (var v in profiles.EnumerateArray()) if (v.ValueKind != JsonValueKind.String || !Guid.TryParseExact(v.GetString(), "B", out var g) || g == Guid.Empty || !seen.Add(g)) throw Invalid(at, "Use distinct native profile IDs.");
             if (Text(d, "part_operation", at, 8) is not "join" and not "cut") throw Invalid(at, "Use join or cut.");
+            bool pathChange = d.TryGetProperty("path_handle", out _);
+            bool railChange = d.TryGetProperty("guide_index", out var rail);
+            if (railChange != d.TryGetProperty("guide_curve_handles", out var handlesForRail))
+                throw Invalid(at, "Supply guide_index and guide_curve_handles together for a single rail.");
+            if (railChange && pathChange) throw Invalid(at, "Replace either the centerline or one guide rail.");
+            if (pathChange || railChange || d.TryGetProperty("expected_loft_token", out _)) Token("expected_loft_token");
+            if (pathChange && Validation.NormalizeHandle(Text(d, "path_handle", at, 16)) == handles[0])
+                throw Invalid(at + ".path_handle", "Select a centerline curve separate from the edited body.");
+            if (railChange)
+            {
+                if (rail.ValueKind != JsonValueKind.Number || !rail.TryGetInt32(out int index) || index < 0)
+                    throw Invalid(at + ".guide_index", "Use the zero-based index in the current guide_ids array.");
+                if (handlesForRail.ValueKind != JsonValueKind.Array || handlesForRail.GetArrayLength() == 0)
+                    throw Invalid(at + ".guide_curve_handles", "Supply one nonempty ordered curve chain.");
+                var curves = new HashSet<string> { handles[0] };
+                foreach (var h in handlesForRail.EnumerateArray())
+                    if (h.ValueKind != JsonValueKind.String || !curves.Add(Validation.NormalizeHandle(h.GetString()!)))
+                        throw Invalid(at + ".guide_curve_handles", "Use distinct native curve handles separate from the edited body.");
+            }
         }
         else if (kind.EndsWith("_sweep", StringComparison.Ordinal))
         {

@@ -12,11 +12,14 @@ A direct solid and a feature in a part can look identical. The assistant should 
 
 | Intended change | Group | What matters |
 | --- | --- | --- |
+| Project curves onto a direct solid | `solid_faces` | Use `project_curves_to_solid` with the target topology snapshot and a current token for each source. Inspect results by source and side. |
+| Keep a uniform scale editable | `part_history` | Use `add_model_scale` or `set_model_scale`. Read the terminal feature, current factor and anchor before editing. |
+| Replace a section or guide of a retained Loft | `part_features` | Use `set_model_loft` with the current `loft_token` as `definition.expected_loft_token`. Omit guide inputs to retain them. |
 | Round edges of a direct solid | `solid_finishing` | Select current boundary edges in the B-rep and use the same topology snapshot. |
 | Add a retained fillet to a part | `part_finishing` | Inspect the model history and native model edges. |
 | Change the profile driving an extrusion | `part_profiles` | Match the extrusion and its current input. Read the replacement profile's parent sketch and token together. |
 | Change an internal sketch dimension | `part_sketches` | Inspect the constraint and its dimensional control. Preserve formulas and driven relationships. |
-| Change the pitch of an associative drawing array | `drawing_arrays` | Keep the path unchanged. Verify actual positions of the elements. |
+| Change the pitch of an associative drawing array | `drawing_arrays` | Keep the path unchanged. Request the editing section of `inspect_objects` and compare `insertion_count` and `distinct_origin_count` with the stored count when available. |
 | Change an existing sheet viewport boundary | `layouts_viewports` | Match the viewport and closed boundary on the intended sheet. |
 | Edit a formula in a table | `table_cells` | Identify the anchor cell and check its evaluated value. |
 

@@ -44,6 +44,33 @@ internal static class RetainedHistoryChecksTests
             return Task.CompletedTask;
         });
 
+        await test("guided loft sketch order requires an unbranched chain of recorded predecessors", () =>
+        {
+            var previous = new Dictionary<string, string>
+            {
+                ["extrusion"] = "base",
+                ["released"] = "extrusion",
+                ["kept"] = "released",
+                ["loft"] = "kept"
+            };
+            bool Supported() => SingleLoftOrder(previous, "extrusion", "released", "kept", "loft");
+            Check(Supported());
+            Check(!SingleLoftOrder(previous, "extrusion", "kept", "released", "loft"));
+            Check(!SingleLoftOrder(previous, "extrusion", "released", "released", "loft"));
+            foreach (string node in new[] { "extrusion", "released", "kept" })
+            {
+                previous["other"] = node;
+                Check(!Supported());
+            }
+            previous.Remove("other");
+            previous["loft"] = "unrelated";
+            Check(!Supported());
+            previous["loft"] = "kept";
+            previous.Remove("extrusion");
+            Check(!Supported());
+            return Task.CompletedTask;
+        });
+
         await test("loft section changes avoid duplicate setters and retain the base on outlet retirement", () =>
         {
             string[] before = ["inlet", "reference", "outlet"];

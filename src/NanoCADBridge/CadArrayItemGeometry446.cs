@@ -50,6 +50,27 @@ internal static class CadArrayItemGeometry446
         return owner;
     }
 
+    // Current materialized references only. Do not request locators or evaluate
+    // the action network to produce an inspection result.
+    internal static PathArrayInsertionObservation ReadOrigins(AssocArray array, BlockReference root, Transaction tr, Action cancel)
+    {
+        try
+        {
+            var owner = SourceOwner(array, tr, cancel);
+            if (owner.IsNull || tr.GetObject(owner, OpenMode.ForRead) is not BlockTableRecord source ||
+                !source.IsAnonymous || source.IsLayout || source.IsFromExternalReference || source.IsDependent ||
+                source.OwnerId != root.Database.BlockTableId || source.Origin != Point3d.Origin)
+                return ArrayPlacement.MissingOrigins("single_source_representation_unavailable");
+            var points = Anchors(root, owner, tr, cancel);
+            return points == null ? ArrayPlacement.MissingOrigins("incomplete_or_mixed_insertion_representation")
+                : ArrayPlacement.ObserveOrigins(points.Select(p => (p.X, p.Y, p.Z)), cancel);
+        }
+        catch (Teigha.Runtime.Exception e) when (!e.ErrorStatus.ToString().Contains("Lock", StringComparison.OrdinalIgnoreCase))
+        { cancel(); return ArrayPlacement.MissingOrigins("native_read_failed_" + e.ErrorStatus); }
+        catch (InvalidOperationException)
+        { cancel(); return ArrayPlacement.MissingOrigins("invalid_native_wrapper_state"); }
+    }
+
     internal static void CheckPolar(BlockReference root, AssociativePolarArrayObservation441 data, Transaction tr, Action cancel)
     {
         var owner = SourceOwner(AssocArray.GetAssociativeArray(root.ObjectId), tr, cancel);

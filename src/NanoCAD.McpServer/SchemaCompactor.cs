@@ -383,7 +383,7 @@ internal static class SchemaCompactor
                 Hint("bounds", "Fully visible XY rectangle at WCS z in an orthographic Model window. Requires millimeters.");
                 break;
             case "inspect_objects":
-                Hint("sections", "Omit for full detail. [] reads identity and owner. editing includes geometry and available tokens. An omitted section is unobserved.");
+                Hint("sections", "Omit for standard detail. [] reads identity and owner. editing adds geometry and tokens. Request editing explicitly on path arrays for insertion_observation with insertion and distinct origin counts. Omitted sections are unobserved.");
                 Hint("erase_assessment", "Check technical admission for the full selected Model erase set. Keep permissions and external review separate.");
                 Hint("dimension_coverage", "Check selected centers, diameters and explicit depth evidence against the given datums.");
                 Hint("prepare_for", "Optional hints from this read. Verify eligibility and select actual new values before writing.");

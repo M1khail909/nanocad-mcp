@@ -81,7 +81,9 @@ public sealed record ModifiedEntities(string operation_id, string status, bool r
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] RepetitionResult407[]? repetition_results = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ModelSketchVisibilityChange436[]? model_sketch_visibility_changes = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] TextFormatChange442[]? text_format_changes = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ModelBodyNameChange[]? model_body_names = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ModelBodyNameChange[]? model_body_names = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ModelScaleChange[]? model_scale_changes = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] SolidProjectionChange[]? solid_projection_changes = null)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public SketchMobilityReport? sketch_mobility_plan { get; init; }
@@ -253,6 +255,7 @@ public static partial class ModifyValidation
                 case "set_hatch_boundary": edits.Add(HatchBoundaryValidation349.Parse(item, path, ids)); break;
                 case "set_hatch_association": edits.Add(HatchAssociationValidation358.Parse(item, path, ids)); break;
                 case "imprint_solid": edits.Add(ParseSolidImprint393(item, path, ids)); break;
+                case "project_curves_to_solid": edits.Add(ParseSolidProjection(item, path, ids)); break;
                 case "boolean_solid": edits.Add(ParseSolidBooleanEdit(item, path, ids)); break;
                 case "replace_solid": edits.Add(ParseSolidReplacement409(item, path, ids)); break;
                 case "boolean_region": edits.Add(ParseRegionBooleanEdit(item, path, ids)); break;
@@ -262,6 +265,7 @@ public static partial class ModifyValidation
                 case "set_model_revolution": edits.Add(ParseModelRevolution(item, path, ids)); break;
                 case "join_curves": case "split_curve": case "explode_polyline": edits.Add(ParseContourAssembly(item, path, ids, kind)); break;
                 case "add_model_placement": case "set_model_placement": edits.Add(ParseModelPlacement(item, path, ids, kind)); break;
+                case "add_model_scale": case "set_model_scale": edits.Add(ParseModelScale(item, path, ids, kind)); break;
                 case "add_model_extrusion": edits.Add(ParseModelFeature(item, path, ids)); break;
                 case "add_model_revolution": edits.Add(ParseModelFeatureRevolution(item, path, ids)); break;
                 case "add_model_rectangular_pattern": case "set_model_rectangular_pattern": edits.Add(ParseModelPattern(item, path, ids, kind)); break;
@@ -428,6 +432,8 @@ public static partial class ModifyValidation
         if (edits.Any(edit => edit is ContourAssemblySpec) && edits.Count != 1) throw Invalid("$.operations", "Contour assembly/split/explode must be the only operation in its request; use returned handles in the next request.");
         if (edits.Any(edit => edit is SliceSolidSpec or SeparateSolidSpec) && edits.Count != 1) throw Invalid("$.operations", "Solid slicing must be the sole operation; use returned pieces in subsequent edits.");
         if (edits.Any(edit => edit is SolidImprintEditSpec393) && edits.Count != 1) throw Invalid("$.operations", "Native solid imprint must be the sole operation; read fresh topology before a later face edit.");
+        if (edits.Any(edit => edit is SolidProjectionEdit) && edits.Count != 1)
+            throw Invalid("$.operations", "Run solid projection as the sole operation and read its created curves before using them.");
         if (edits.Any(edit => edit is SolidReplacement409) && edits.Count != 1) throw Invalid("$.operations", "Native solid replacement must be the sole operation; the source is a read-only input.");
         if (edits.Any(edit => edit is SolidBooleanEditSpec) && edits.Count != 1) throw Invalid("$.operations", "In-place solid boolean must be the sole operation; tool shapes are read-only inputs.");
         if (edits.Any(edit => edit is TableEditingSpec) && edits.Count != 1) throw Invalid("$.operations", "Native table lifecycle/format edit requires one operation and its current table_token; read the next token after commit.");

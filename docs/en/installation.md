@@ -2,7 +2,7 @@
 
 [Documentation](../../README.md#documentation)
 
-Use the [build 469 installer](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/NanoCAD-MCP-Setup-469.exe) or the [matching Windows ZIP](https://github.com/NanocadMCP/nanocad-mcp/releases/download/469/nanocad-mcp-local-469.zip). Keep the server and bridge from the same release.
+Use the [build 470 installer](https://github.com/NanocadMCP/nanocad-mcp/releases/download/470/NanoCAD-MCP-Setup-470.exe) or the [matching Windows ZIP](https://github.com/NanocadMCP/nanocad-mcp/releases/download/470/nanocad-mcp-local-470.zip). Keep the server and bridge from the same release.
 
 Choose **the Windows installer** for normal use. Choose **manual ZIP setup** if you want to control the file location and application settings yourself. Both connect the same local MCP server and nanoCAD bridge.
 
@@ -26,7 +26,7 @@ Download the installer or release ZIP from the [download section](../../README.m
 ## Install with the Windows installer
 
 1. Save **all** open drawings and close nanoCAD. Close the assistant you want to connect.
-2. Run `NanoCAD-MCP-Setup-469.exe` from the distribution.
+2. Run `NanoCAD-MCP-Setup-470.exe` from the distribution.
 3. Check the nanoCAD 26 installation folder. It must contain `nCad.exe` and `nCad.ini`.
 4. Select **Codex**, **Claude Desktop**, or both, then click **Install**. For an update, select every assistant connected by the previous installation.
 5. Approve the Windows permission request if it appears.
@@ -38,9 +38,9 @@ The installer places the program in `%LOCALAPPDATA%\Programs\NanoCADMCP`, regist
 
 Use the same assistant profile when updating. If you set `CODEX_HOME`, keep it pointed at the original configuration folder. To switch profiles, disconnect the original installation first. The installer in this source tree stops before replacing settings when the target profile has changed or it cannot safely identify the nanoCAD table. Back up your configuration before resolving a conflict.
 
-For build 469, installed documentation starts at `%LOCALAPPDATA%\Programs\NanoCADMCP\versions\469\server\README.md`. Keep the accompanying `docs` and `licenses` folders so their links work offline.
+For build 470, installed documentation starts at `%LOCALAPPDATA%\Programs\NanoCADMCP\versions\470\server\README.md`. Keep the accompanying `docs` and `licenses` folders so their links work offline.
 
-The connection reports server **0.301.1**, bridge **0.258.2** and protocol **0.154**. If you see `PROTOCOL_MISMATCH` after updating, save your work and fully exit nanoCAD and both connected assistants. Reopen them and check the versions again. An existing session may still be running the previous server.
+The connection reports server **0.302.0**, bridge **0.259.0** and protocol **0.155**. If you see `PROTOCOL_MISMATCH` after updating, save your work and fully exit nanoCAD and both connected assistants. Reopen them and check the versions again. An existing session may still be running the previous server.
 
 This bridge includes the assessed fix for the reported nanoCAD tab accessibility crash with Codex Computer Use active. You do not need to disable Computer Use or change its app permissions. Protection starts after the bridge loads.
 

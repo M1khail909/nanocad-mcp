@@ -51,7 +51,7 @@ internal static class EntityAdapter
             entity.GetType().FullName ?? entity.GetType().Name, new(entity.Layer, entity.LayerId.Handle.ToString()),
             model ? "model" : paper ? "paper" : "non_model", !model && !paper ? "out_of_scope" : type == "PointCloud" ? "point_cloud_tools" : type == "Unknown" || entity is Polyline3d spatial && spatial.PolyType != Poly3dType.SimplePoly || entity is Dimension && !CadNativeDimensionBinding357.Supported(entity) ? "unsupported_type" : "supported");
     }
-    public static EntityDetail Detail(Entity entity, EntitySummary summary, CancellationToken cancellationToken, bool includeNativeCurve = false, bool includeAppearance = true, bool includeTextEditing = true)
+    public static EntityDetail Detail(Entity entity, EntitySummary summary, CancellationToken cancellationToken, bool includeNativeCurve = false, bool includeAppearance = true, bool includeTextEditing = true, bool includePathInsertions = false)
     {
         string? mtextContents = entity is MText richText ? Text(richText.Contents) : null;
         string? plainText = mtextContents == null ? null : MTextContent.PlainText(mtextContents);
@@ -123,12 +123,15 @@ internal static class EntityAdapter
             },
             _ => throw new DomainException("UNSUPPORTED_ENTITY_TYPE", "Unsupported entity geometry.")
         };
+        string? arrayWarning = null;
         if (entity is BlockReference reference431 && !IsXref(reference431))
         {
             var tr431 = entity.Database.TransactionManager.TopTransaction ?? throw new DomainException("OBJECT_READ_FAILED", "Native array observation requires the active read transaction.");
-            var array431 = CadAssociativeArray431.Read(entity, tr431, cancellationToken.ThrowIfCancellationRequested);
+            var array431 = CadAssociativeArray431.Read(entity, tr431, cancellationToken.ThrowIfCancellationRequested, includePathInsertions);
             if (array431 != null)
             {
+                if (array431 is AssociativePathArrayObservation441 { insertion_observation: { } insertions })
+                    arrayWarning = ArrayPlacement.InsertionWarning(insertions);
                 var observed431 = Wire.Element(geometry).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value.Clone(), StringComparer.Ordinal);
                 observed431.Add("associative_array", array431); geometry = observed431;
             }
@@ -153,7 +156,7 @@ internal static class EntityAdapter
         }
         return new(summary.@ref, summary.type, summary.runtime_type, summary.layer, summary.space, summary.detail_support,
             "WCS", geometry, includeAppearance ? StoredProperties(entity) : new Dictionary<string, object>(), mtextContents != null && plainText == null
-                ? new[] { "MTEXT_PLAIN_TEXT_UNAVAILABLE: unsupported formatting; use contents." } : Array.Empty<string>())
+                ? new[] { "MTEXT_PLAIN_TEXT_UNAVAILABLE: unsupported formatting; use contents." } : arrayWarning != null ? [arrayWarning] : Array.Empty<string>())
         {
             body_name = summary.body_name,
             body_name_source = summary.body_name_source,

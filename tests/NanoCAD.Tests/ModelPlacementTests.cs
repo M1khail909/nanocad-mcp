@@ -12,6 +12,87 @@ internal static class ModelPlacementTests
         object Add(object p) => new { operation = "add_model_placement", handles = new[] { "A" }, expected_last_item_id = last, placement = p };
         object Set(object before, object after) => new { operation = "set_model_placement", handles = new[] { "A" }, expected_last_item_id = last, expected_placement = before, placement = after };
         void Deny(Action action) { try { action(); } catch (DomainException) { return; } throw new Exception("Unsupported placement accepted"); }
+        await test("model scale preserves uniform factor, native center semantics and request identity", () =>
+        {
+            object Scale(object center, double factor = 1.25) => new { operation = "add_model_scale", handles = new[] { "A" }, expected_last_item_id = last, factor, center };
+            object Retain(string? anchor = null) => new { operation = "set_model_scale", handles = new[] { "A" }, expected_last_item_id = last, expected_factor = 1.25, expected_anchor_id = anchor, factor = 2 };
+            var append = Parse(Scale("bounds_center", 1e-5));
+            if (append.Operations[0] is not ModelScaleEdit { Placement: { Kind: "scale", Vector: { X: 1e-5, Y: 1e-5, Z: 1e-5 }, Center: null } } ||
+                !WriteRecovery.NotGuaranteed(append)) throw new Exception("Native lower bound, bounds center or recovery risk lost");
+            if (((ModelScaleEdit)Parse(Scale("bounds_center", 1e120)).Operations.Single()).CanRepresentVolume(20000) ||
+                !((ModelScaleEdit)append.Operations.Single()).CanRepresentVolume(20000))
+                throw new Exception("Native scaling volume overflow guard failed");
+            var fixedPoint = Parse(Scale(new[] { 0, 0, 0 }));
+            if (fixedPoint.Operations[0] is not ModelScaleEdit { Placement.Center: { X: 0, Y: 0, Z: 0 } } ||
+                fixedPoint.Fingerprint() == Parse(Scale("bounds_center")).Fingerprint()) throw new Exception("Fixed origin was interpreted as a bounds center");
+            var retain = Parse(Retain());
+            var reset = Parse(new { operation = "set_model_scale", handles = new[] { "A" }, expected_last_item_id = last, expected_factor = 1.25, expected_anchor_id = (string?)null, factor = 2, center = "bounds_center" });
+            if (retain.Operations[0] is not ModelScaleEdit { ReplaceCenter: false, ExpectedPlacement.Vector.X: 1.25 } ||
+                reset.Operations[0] is not ModelScaleEdit { ReplaceCenter: true } ||
+                retain.Fingerprint() == reset.Fingerprint() || retain.Fingerprint() == Parse(Retain(Guid.NewGuid().ToString("B"))).Fingerprint())
+                throw new Exception("Retained pivot, replaced pivot and expected anchor must be distinguished");
+            Deny(() => Parse(Scale("centroid")));
+            Deny(() => Parse(Scale("bounds_center", 9e-6)));
+            Deny(() => Parse(Scale(new[] { 1, 2 })));
+            Deny(() => Parse(Scale("bounds_center"), Add(Move(10))));
+            Deny(() => Parse(Retain(Guid.Empty.ToString("B"))));
+            Deny(() => Parse(new { operation = "set_model_scale", handles = new[] { "A" }, expected_last_item_id = last, expected_factor = 1.25, factor = 2 }));
+            Deny(() => Parse(new { operation = "add_model_scale", handles = new[] { "A" }, expected_last_item_id = last, factor = 2 }));
+            Deny(() => Parse(Add(new { kind = "scale", factor = 2, center = "bounds_center" })));
+            return Task.CompletedTask;
+        });
+        await test("model scale resolves pre-edit bounds on rebind and subsequent factor changes", () =>
+        {
+            var anchor = Guid.NewGuid().ToString("B");
+            ModelScaleEdit Edit(object request) => (ModelScaleEdit)Parse(request).Operations.Single();
+            var add = Edit(new
+            {
+                operation = "add_model_scale",
+                handles = new[] { "A" },
+                expected_last_item_id = last,
+                factor = 1.25,
+                center = "bounds_center"
+            });
+            var reset = Edit(new
+            {
+                operation = "set_model_scale",
+                handles = new[] { "A" },
+                expected_last_item_id = last,
+                expected_factor = 1.25,
+                expected_anchor_id = anchor,
+                factor = 1.25,
+                center = "bounds_center"
+            });
+            var change = Edit(new
+            {
+                operation = "set_model_scale",
+                handles = new[] { "A" },
+                expected_last_item_id = last,
+                expected_factor = 1.25,
+                expected_anchor_id = (string?)null,
+                factor = 1.1
+            });
+            var keep = Edit(new
+            {
+                operation = "set_model_scale",
+                handles = new[] { "A" },
+                expected_last_item_id = last,
+                expected_factor = 1.25,
+                expected_anchor_id = anchor,
+                factor = 1.1
+            });
+            Point3 fixedPivot = new(-380, 80, 0);
+            var original = add.CheckedCenter(fixedPivot, new(-320, 120, 10), null);
+            var rebound = reset.CheckedCenter(fixedPivot, new(-305, 130, 12.5), fixedPivot);
+            var next = change.CheckedCenter(new(-389.375, 73.75, -1.5625), new(-314.375, 123.75, 10.9375), rebound);
+            if (original != new Point3(-350, 100, 5) || rebound != new Point3(-342.5, 105, 6.25) ||
+                next != new Point3(-351.875, 98.75, 4.6875) ||
+                keep.CheckedCenter(fixedPivot, new(-305, 130, 12.5), fixedPivot) != fixedPivot)
+                throw new Exception("The original, resolved and subsequent scale centers must remain distinct.");
+            Deny(() => reset.CheckedCenter(fixedPivot, new(-305, 130, 12.5), null));
+            Deny(() => add.CheckedCenter(new(-1.5e308, 0, 0), new(1.5e308, 1, 1), null));
+            return Task.CompletedTask;
+        });
         await test("model placement definitions preserve vector pivot units and expected values", () =>
         {
             var a = Parse(Add(Rotate())); if (a.Operations[0] is not ModelPlacementEdit { Placement: { Kind: "rotate", Vector: { X: 30, Y: 20, Z: 90 }, Center: { X: 5, Y: 6, Z: 7 } } }) throw new Exception("Transform definition lost");

@@ -117,6 +117,8 @@ internal sealed record ModelFeatureVariable(McObjectId ID, McObjectId Variable, 
         }
         var circular = featureId.GetObjectOfType<CircularPatternFeature>();
         if (circular != null) { if (!angular && circular.CountParamVarID == variable) return new(featureId, variable, false, Role: "circular_count"); if (angular && circular.AngleParamVarID == variable) return new(featureId, variable, true, Role: "circular_angle"); }
+        if (allowPlacement && featureId.GetObjectOfType<AssocScaleFeature>() != null)
+            throw new DomainException("CAPABILITY_UNAVAILABLE", "Use set_model_scale for the dimensionless scale factor.");
         if (allowPlacement && ModelPlacementHistory.IsPlacement(featureId))
         {
             var feature = featureId.GetObjectOfType<HistoryItem>(); var placement = ModelPlacementHistory.Read(featureId);

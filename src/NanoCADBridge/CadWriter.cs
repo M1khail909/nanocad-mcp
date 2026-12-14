@@ -27,7 +27,7 @@ internal sealed class CadWriter
         var state = _documents.Get(doc);
         if (state.Id != args.DocumentId || (bound != null && !ReferenceEquals(state, bound)))
             throw new DomainException(_documents.IsOpen(args.DocumentId) ? "DOCUMENT_NOT_ACTIVE" : "DOCUMENT_CLOSED", "Requested document is no longer the active open document.");
-        if (state.Revision != args.ExpectedRevision) throw new DomainException("STALE_DOCUMENT", "Document changed since expected_revision.", true);
+        DocumentState.RequireRevision(args.ExpectedRevision, state.Revision);
         if (doc.IsReadOnly) throw new DomainException("DOCUMENT_READ_ONLY", "The document is read-only.");
         bool settingsOnly = args is ModifyArguments settings && settings.Operations.All(op => op is EraseSpec or PropertiesSpec or ModelSketchVisibilitySpec436 or ModelBodyNameEdit)
             || args is StructureWriteArguments structureSettings && StructureWriteValidation.IsSettingsOnly(structureSettings.Operations);
@@ -49,6 +49,7 @@ internal sealed class CadWriter
             else if (CadAssociativeArray431.Handles(modify)) CadAssociativeArray431.Preflight(modify, state, tr, cancel);
             else if (CadDrawOrder407.Handles(modify)) CadDrawOrder407.Preflight(modify, state, tr, cancel);
             else if (CadSolidImprintEditor393.Handles(modify)) CadSolidImprintEditor393.Preflight(modify, state, tr, cancel);
+            else if (CadSolidProjection.Handles(modify)) CadSolidProjection.Preflight(modify, state, tr, cancel);
             else if (CadNativeExplode386.Handles(modify)) CadNativeExplode386.Preflight(modify, state, tr, cancel);
             else if (DrawingProfileWriter.Handles(modify)) DrawingProfileWriter.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (DrawingCircleWriter.Handles(modify)) DrawingCircleWriter.Preflight(modify, state, tr, cancel);
@@ -449,6 +450,7 @@ internal sealed class CadWriter
             if (args is ModifyArguments orderArgs && CadDrawOrder407.Handles(orderArgs)) return CadDrawOrder407.Execute(orderArgs, state, job, context, _log);
             if (args is ModifyArguments dynamicArgs && CadDynamicBlockProperties.Handles(dynamicArgs)) return CadDynamicBlockProperties.Execute(dynamicArgs, state, job, context, _log);
             if (args is ModifyArguments imprintArgs && CadSolidImprintEditor393.Handles(imprintArgs)) return CadSolidImprintEditor393.Execute(imprintArgs, state, job, context, _log);
+            if (args is ModifyArguments projectionArgs && CadSolidProjection.Handles(projectionArgs)) return CadSolidProjection.Execute(projectionArgs, state, job, context, _log);
             if (args is ModifyArguments nativeExplodeArgs && CadNativeExplode386.Handles(nativeExplodeArgs)) return CadNativeExplode386.Execute(nativeExplodeArgs, state, job, context, _log);
             if (args is ModifyArguments placementArgs && ModelPlacementWriter.Handles(placementArgs)) return ModelPlacementWriter.Execute(placementArgs, state, job, context, _log);
             if (args is ModifyArguments revolutionArgs && ModelRevolutionWriter.Handles(revolutionArgs)) return ModelRevolutionWriter.Execute(revolutionArgs, state, job, context, _log);

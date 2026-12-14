@@ -51,7 +51,7 @@ internal static class TargetedReadSchema407
             ["type"] = "array",
             ["uniqueItems"] = true,
             ["items"] = Enum("geometry", "editing", "appearance", "drawing_dependencies"),
-            ["description"] = "Omit for full detail. [] reads identities and owner only. geometry reads shape; editing reads shape plus available native editing metadata/tokens; appearance reads stored display properties. drawing_dependencies reads selected curve reactors, verified Hatch loop members and native dimension point roles, or an insertion and its current shared definition and direct references. Independent annotations and model history require separate inspection. No geometry arrays/history/fields are read for identity-only or appearance-only requests."
+            ["description"] = "Omit for standard full detail. [] reads identities and owner only. geometry reads shape. editing adds available native editing metadata and tokens. On a path array root explicitly request editing for geometry.associative_array.insertion_observation with raw insertion and distinct WCS origin counts. appearance reads stored display properties. drawing_dependencies reads selected curve reactors, verified Hatch loop members and native dimension point roles, or an insertion and its current shared definition and direct references. Independent annotations and model history require separate inspection. No geometry arrays/history/fields are read for identity-only or appearance-only requests."
         }
     };
     // Root catalog integration can call this once after building ordinary input;

@@ -51,7 +51,7 @@ internal static class AssociativeArraySchema441
     }
     internal static IEnumerable<JsonObject> Creates() { yield return Operation(true, true); yield return Operation(false, true); }
     internal static IEnumerable<JsonObject> Edits() { yield return Operation(true, false); yield return Operation(false, false); }
-    internal static JsonObject Observation(bool polar)
+    internal static JsonObject Observation(bool polar, bool inspection = false)
     {
         var fields = new JsonObject
         {
@@ -153,6 +153,26 @@ internal static class AssociativeArraySchema441
                 ["description"] = "Optional current read-only native controller, exact reverse-write dependency and actual owning-network status/membership chain. No network is created, marked dirty or evaluated. Unavailable/partial observations and nullable statuses do not disable readable array parameters. These transient observations and item_geometry_observation are excluded from array_token and unrequested-parameter comparisons; a current status is not a solver control, queue inventory or proof of rendered regeneration."
             };
         }
-        return Object(fields, fields.Select(field => field.Key).ToArray());
+        var required = fields.Select(field => field.Key).ToArray();
+        if (!polar && inspection)
+        {
+            JsonObject Summary(bool observed)
+            {
+                JsonObject Total() => observed ? new() { ["type"] = "integer", ["minimum"] = 1 } : new() { ["type"] = "null" };
+                return Object(new()
+                {
+                    ["state"] = new JsonObject { ["const"] = observed ? "observed" : "unavailable" },
+                    ["insertion_count"] = Total(),
+                    ["distinct_origin_count"] = Total(),
+                    ["unavailable_reason"] = observed ? new JsonObject { ["type"] = "null" } : Text()
+                }, "state", "insertion_count", "distinct_origin_count", "unavailable_reason");
+            }
+            fields["insertion_observation"] = new JsonObject
+            {
+                ["oneOf"] = new JsonArray(Summary(true), Summary(false)),
+                ["description"] = "With sections=[editing], count all non-erased direct source insertions in the path root and their exact distinct WCS origins across all rows and levels. Mixed, incomplete or unsupported representations return unavailable with both counts null. Coincidence alone cannot establish item identity, visibility or identical transforms. Excluded from array_token."
+            };
+        }
+        return Object(fields, required);
     }
 }

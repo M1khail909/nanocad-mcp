@@ -45,6 +45,13 @@ internal static class OperationReadHints
             Hint("inspect_model_history", "Match reusable profile nodes of this body. Request profile_ids for document_profiles. Read profile_id, parent_sketch_id and profile_editing.profile_token together. Choose profiles and section order explicitly.");
         if (variant == "set_model_extrusion_profile")
             Hint("inspect_model_history", "For profile_id use the replacement profile's parent and token. For replacement_regions use the current profile's parent and token.");
+        if (variant is "add_model_scale" or "set_model_scale")
+            Hint("inspect_model_history", "bounds_center uses the current pre-edit WCS bounds midpoint at creation, on switching to this mode and on each factor change. After a prior fixed pivot, later edits can shift the center and part. Read back parameters.center. Choose a fixed WCS point for a stable pivot.");
+        if (variant == "set_model_scale")
+        {
+            Hint("inspect_model_history", "Match the terminal associative_scale by mc_id. Read factor, center_mode and anchor_object_id. Pass null for expected_anchor_id only with bounds_center. Omitting center retains the mode and any fixed point.");
+            Hint("get_model_variables", "Check the scale variable_id's expression and dependents before a literal factor edit.");
+        }
         if (variant == "add_model_mirror")
             Hint("inspect_model_history", "For a retained plane request datum_plane_ids and match datum_planes[].plane_id with its datum_token. Choose the source features separately.");
         if (variant == "set_model_datum_plane")
@@ -79,10 +86,19 @@ internal static class OperationReadHints
         if (Has("topology_token"))
             Hint("inspect_solid_topology", "For a direct body read the B-rep snapshot_token for topology_token and current native_id values. For an edge_query on a direct solid set identity_space=brep. Keep model feature IDs separate.");
 
-        if (variant == "set_associative_path_array")
-            Hint("inspect_block", "After reopening a DWG compare the stored count with distinct placements and raw insertions under the array root. Use returned occurrence_path values for accumulated placement.");
+        if (variant == "set_model_hole")
+            Hint("inspect_model_history", "For a through hole, depth_applicable is false. The stored depth is inactive. Measure the actual through interval on the solid.");
+        if (Has("source_curves"))
+            Hint("inspect_objects", "Read sections=[editing] on each intended source curve. Pair its own ref.handle with geometry.native_curve.curve_token in one source_curves entry. Keep the solid in handles.");
         if (Has("array_token"))
+        {
             Hint("inspect_objects", "Request sections=[editing] on the array root. Use geometry.associative_array.array_token only for the matching kind and revision.");
+            if (variant == "set_associative_path_array")
+            {
+                Hint("inspect_objects", "Check geometry.associative_array.insertion_observation after reopening a DWG. Compare insertion_count with distinct_origin_count across all rows and levels. Unavailable gives no count. Coincident origins alone do not justify deletion.");
+                Hint("inspect_block", "For individual placements under the array root, use returned occurrence_path values for accumulated placement.");
+            }
+        }
         else if (Has("boundary_curve_token") || Has("path_token") || Has("expected_curve_token"))
             Hint("inspect_objects", "Read the selected curve's geometry.native_curve.curve_token with editing detail.");
         else if (variant is "reload_xref" or "detach_xref" or "reload_reference")

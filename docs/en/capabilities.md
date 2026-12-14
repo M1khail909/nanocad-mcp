@@ -6,6 +6,19 @@ nanoCAD MCP connects an AI assistant to a running nanoCAD session. You describe 
 
 See [installation](installation.md) for requirements and connection instructions, and the [user guide](user-guide.md) for the working process.
 
+## Editing in build 470
+
+| Task | How to specify it | What to check |
+| --- | --- | --- |
+| Scale an editable part | Give the absolute scale factor. Name a fixed point if a datum must stay put. | In automatic mode nanoCAD can recalculate the center of the current bounds on each change. Verify the position as well as the size. |
+| Revise a guided Loft | Identify the section to replace or specify a different centerline or rail. Keep the same mode, number of sections and order. | The selected profiles must belong to the part. Check the history, the retained guides and a section through the modified region. |
+| Project curves onto a direct solid | Specify the source curves, direction, target body and a writable destination layer. | Both near and far faces may receive curves. Reversing the vector may give the same results. The output curves are independent. The operation leaves the source curves and solid intact. |
+| Inspect a reopened path array | Ask for the stored item count, internal insertions and distinct insertion origins. | Exact matches of coordinates do not prove equal orientation or visibility. Reopening a file can add coincident insertions. The warning leaves them in place. |
+
+Uniform scale is available for supported sketch-based extrusion and revolution histories in a named drawing. To change the scale, it must be the last feature. [Find the corresponding commands](command-navigation.md).
+
+Through holes can retain a numeric depth that has no effect in the current mode. Use the hole mode and the material thickness to determine the actual cut. If a curved Loft section is shown as an outline, use section measurements to verify the material.
+
 ## Editing in build 469
 
 [Command groups](command-navigation.md) separate direct modeling from retained features and sketch controls. The assistant can reuse a second profile on a shared sketch and revise a plane driving a mirror when the native history and ownership checks pass. A protected whole-drawing capture can be replaced by a current section or edge projection.

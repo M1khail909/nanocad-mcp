@@ -1,4 +1,13 @@
 {
+  "modify_entities/add_model_scale": [
+    {"space":"model","item":{"operation":"add_model_scale","handles":["13A"],"expected_last_item_id":"{D8CDB217-B05D-4155-9396-410A536ECC8F}","factor":1.5,"center":"bounds_center"}},
+    {"space":"model","item":{"operation":"add_model_scale","handles":["13A"],"expected_last_item_id":"{D8CDB217-B05D-4155-9396-410A536ECC8F}","factor":0.8,"center":[2,-7,6]}}
+  ],
+  "modify_entities/set_model_scale": [
+    {"space":"model","item":{"operation":"set_model_scale","handles":["13A"],"expected_last_item_id":"{D8CDB217-B05D-4155-9396-410A536ECC8F}","expected_factor":0.8,"expected_anchor_id":"{6EB26EA8-BF71-45BD-812E-EC604366425F}","factor":1.5,"center":"bounds_center"}},
+    {"space":"model","item":{"operation":"set_model_scale","handles":["13A"],"expected_last_item_id":"{D8CDB217-B05D-4155-9396-410A536ECC8F}","expected_factor":1.5,"expected_anchor_id":null,"factor":0.8,"center":[2,-7,6]}},
+    {"space":"model","item":{"operation":"set_model_scale","handles":["13A"],"expected_last_item_id":"{D8CDB217-B05D-4155-9396-410A536ECC8F}","expected_factor":1.5,"expected_anchor_id":null,"factor":1.25}}
+  ],
   "create_entities/Circle": [
     {"space":"model","item":{"type":"Circle","center":[0,0],"radius":2}},
     {"space":"model","item":{"type":"Circle","construction":"tangent","sources":[{"handle":"53D","near":[96,-9]},{"handle":"53E","near":[94,14]}],"radius":5}}

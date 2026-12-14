@@ -54,16 +54,40 @@ internal sealed class CadPlanarSection : IDisposable
         if (min > Tolerance.Global.EqualPoint || max < -Tolerance.Global.EqualPoint)
             return new(frame, "outside", null, cancel);
 
-        using var plane = new Plane(p, normal);
         Region? region = null;
+        double ReadCut(Vector3d direction)
+        {
+            using var plane = new Plane(p, direction);
+            region = body.GetSection(plane);
+            return region == null || region.IsNull ? 0 : region.Area;
+        }
         try
         {
             cancel();
-            region = body.GetSection(plane);
+            double area;
+            try { area = ReadCut(normal); }
+            catch (InvalidOperationException error) when (error.GetType() == typeof(InvalidOperationException))
+            {
+                // A saved curved Loft in nanoCAD 26 rejected one orientation of
+                // its axial cut. Reverse only the kernel normal, never the plane
+                // origin, requested coordinate frame or measurement direction.
+                region?.Dispose();
+                region = null;
+                cancel();
+                try { area = ReadCut(-normal); }
+                catch (InvalidOperationException second) when (second.GetType() == typeof(InvalidOperationException))
+                {
+                    throw new DomainException("SECTION_UNAVAILABLE",
+                        "The kernel rejected both normals of the same section plane. No measurement is available.");
+                }
+                if (area == 0)
+                    throw new DomainException("SECTION_UNAVAILABLE",
+                        "The opposite normal returned no area after the original section failed. An empty cut is unverified.");
+            }
             cancel();
-            if (region == null || region.IsNull || region.Area == 0)
+            if (region == null || area == 0)
                 return new(frame, "tangent_or_empty", null, cancel);
-            if (!region.ObjectId.IsNull || !double.IsFinite(region.Area) || region.Area < 0)
+            if (!region.ObjectId.IsNull || !double.IsFinite(area) || area < 0)
                 throw new DomainException("SECTION_UNAVAILABLE", "The native section is not a detached finite-area region.");
             if (window != null)
             {

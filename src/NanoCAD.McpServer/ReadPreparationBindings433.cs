@@ -157,6 +157,20 @@ public static class ReadPreparationBindings433
                 string? type = Text(entity, "type");
                 Get(entity, "geometry", out var geometry);
                 var ep = ip + "/entity"; var gp = ep + "/geometry";
+                if (Field("source_curves/0/curve_token"))
+                {
+                    // A source curve is a separate input, never the body in handles.
+                    if (!Get(geometry, "native_curve", out var curve) ||
+                        Text(curve, "curve_token") is not { Length: 64 }) continue;
+                    var curveInput = Candidate(ep, Target(reference));
+                    curveInput["target"]!["scope"] = "explicitly_inspected_source_for_binding";
+                    curveInput["target"]!["type"] = type;
+                    Bind(curveInput, "source_curves/0/handle", reference, "handle", ep + "/ref");
+                    Bind(curveInput, "source_curves/0/curve_token", curve, "curve_token", gp + "/native_curve");
+                    Note(curveInput, "mapping_note", "Use each selected pair as a distinct source_curves entry. Obtain the target handle and topology_token together from inspect_solid_topology.", ep);
+                    output.Add(curveInput);
+                    continue;
+                }
                 if ((Variant("associate_dimension") || Variant("update_dimension_association")) && type is "Circle" or "Arc" or "Line")
                 {
                     var source = Candidate(ep, Target(reference));
@@ -515,7 +529,13 @@ public static class ReadPreparationBindings433
                         "add_model_extrusion_from_profile", "add_model_revolution_from_profile"))
                         ProfileInput(body, bp, reference, feature, fp, parameters);
                     if (!FeatureVariant(kind)) continue;
-                    if (Variant("set_model_loft") && Text(parameters, "loft_type") != "Regular") continue;
+                    if (Variant("set_model_scale") &&
+                        (Text(parameters, "center_mode") is not ("fixed" or "bounds_center") ||
+                         Text(feature, "mc_id") is not { Length: > 0 } scaleId || scaleId != Text(body, "last_item_id") ||
+                         Text(body, "mc_id") is not { Length: > 0 } scaleBody || Text(feature, "host_solid_id") != scaleBody)) continue;
+                    if (Variant("set_model_loft") && Text(parameters, "loft_type") != "Regular" &&
+                        (Text(parameters, "loft_type") is not ("WithRails" or "WithCenterLine") ||
+                         Text(parameters, "loft_token") is not { Length: 64 })) continue;
                     if (Variant("set_model_loft", "set_model_hole", "set_model_sweep", "set_model_thread", "set_model_mirror", "set_model_circular_pattern") &&
                         (Text(feature, "mc_id") is not { Length: > 0 } || Text(body, "mc_id") is not { Length: > 0 } owner ||
                          Text(feature, "host_solid_id") != owner)) continue;
@@ -527,16 +547,19 @@ public static class ReadPreparationBindings433
                         "set_model_rectangular_pattern" or "set_model_pattern_element" => ["kind", "count_x", "count_y", "step_x", "step_y", "count_x_variable_id", "count_y_variable_id", "step_x_variable_id", "step_y_variable_id", "source_history_feature_id", "source_items_count", "source_items_complete", "has_sub_feature_items", "suppressed_elements_complete"],
                         "set_model_feature_suppressed" => ["kind"],
                         "set_model_shell_thickness" => ["kind", "direction", "thickness", "thickness_unit", "host_feature_id"],
+                        "set_model_scale" => ["kind", "factor", "center", "center_mode", "anchor_object_id", "variable_id"],
                         "set_model_revolution" => ["kind", "profile_id", "axis_object_id", "extent", "extent2", "angle", "angle2", "angle_unit", "angle_variable_id", "angle2_variable_id"],
-                        "set_model_loft" => ["kind", "loft_type", "section_profile_ids", "sections_complete", "part_operation", "closed"],
+                        "set_model_loft" => ["kind", "loft_type", "section_profile_ids", "sections_complete", "part_operation", "closed", "path_id", "guide_ids", "guide_bindings_complete"],
                         "set_model_sweep" => ["kind", "profile_id", "path_ids", "path_bindings_complete", "orientation", "taper_angle", "part_operation"],
                         "set_model_thread" => ["kind", "pitch", "right_handed", "internal", "full_length", "length_applicable", "length", "designation", "pitch_variable_id", "length_variable_id"],
-                        "set_model_hole" => ["kind", "diameter", "through", "depth", "seat", "seat_diameter", "seat_depth", "seat_angle_degrees", "flat_bottom", "bottom_angle_degrees", "placement", "thread_id"],
+                        "set_model_hole" => ["kind", "diameter", "through", "depth_applicable", "depth", "seat", "seat_diameter", "seat_depth", "seat_angle_degrees", "flat_bottom", "bottom_angle_degrees", "placement", "thread_id"],
                         "set_model_mirror" => ["kind", "source_item_ids", "has_sub_feature_items", "dependency_ids"],
                         "set_model_circular_pattern" => ["kind", "count", "angle_degrees", "count_variable_id", "angle_variable_id", "axis", "source_item_ids", "direction_bindings_complete"],
                         _ => ["kind", "profile_id", "profile_rebind", "part_operation", "extent", "extent2", "direction", "distance", "distance2", "distance_unit", "taper_angle", "taper_angle2", "angle_unit", "distance_variable_id", "distance2_variable_id"]
                     };
                     foreach (string field in observedFields) Current(candidate, field, parameters, field, fp + "/parameters");
+                    if (Variant("set_model_loft") && Text(parameters, "loft_type") != "Regular")
+                        Bind(candidate, "definition/expected_loft_token", parameters, "loft_token", fp + "/parameters");
                     foreach (string field in new[] { "status", "suppressed", "detail_unavailable_reason" }) Current(candidate, field, feature, field, fp);
                     if (Variant("set_model_rectangular_pattern", "set_model_pattern_element"))
                     {
@@ -551,6 +574,20 @@ public static class ReadPreparationBindings433
                     }
                     if (Variant("set_model_feature_suppressed")) Bind(candidate, "expected_suppressed", feature, "suppressed", fp);
                     if (Variant("set_model_shell_thickness")) Bind(candidate, "expected_thickness", parameters, "thickness", fp + "/parameters");
+                    if (Variant("set_model_scale"))
+                    {
+                        Bind(candidate, "expected_factor", parameters, "factor", fp + "/parameters");
+                        if (Text(parameters, "center_mode") == "fixed")
+                            Bind(candidate, "expected_anchor_id", parameters, "anchor_object_id", fp + "/parameters");
+                        else if (Text(parameters, "center_mode") == "bounds_center" &&
+                                 Get(parameters, "anchor_object_id", out var anchor) && anchor.ValueKind == JsonValueKind.Null)
+                            candidate["bindings"]!.AsArray().Add(new JsonObject
+                            {
+                                ["argument"] = prefix + "/expected_anchor_id",
+                                ["value"] = null,
+                                ["source_pointer"] = fp + "/parameters/anchor_object_id"
+                            });
+                    }
                     output.Add(candidate);
                 }
             }
@@ -598,6 +635,7 @@ public static class ReadPreparationBindings433
             "set_model_rectangular_pattern" or "set_model_pattern_element" => kind == "rectangular_pattern",
             "set_model_extrusion_profile" or "set_model_extrusion_extent" => kind == "extrusion",
             "set_model_revolution" => kind == "revolution",
+            "set_model_scale" => kind == "associative_scale",
             "set_model_loft" => kind == "loft",
             "set_model_sweep" => kind == "sweep",
             "set_model_thread" => kind == "thread",

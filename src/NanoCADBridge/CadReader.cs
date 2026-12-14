@@ -80,8 +80,7 @@ internal sealed class CadReader
                 var revision = state.Revision;
                 var selectionRevision = state.SelectionRevision;
                 context = new(_instance, state.Id, revision, DateTime.UtcNow.ToString("O"));
-                if (args.ExpectedRevision != null && args.ExpectedRevision != revision)
-                    throw new DomainException("STALE_DOCUMENT", "The document changed since expected_revision.", true);
+                if (args.ExpectedRevision != null) DocumentState.RequireRevision(args.ExpectedRevision, revision);
                 var db = document.Database;
                 var table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
                 var modelId = table[BlockTableRecord.ModelSpace];

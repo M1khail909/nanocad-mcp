@@ -12,6 +12,10 @@ namespace NanoCADBridge;
 internal sealed class ModelLoftSectionEditor
 {
     sealed record Release(ModelProfileConsumers410.Snapshot Consumers, ModelProfileLifecycleState340.Snapshot Design);
+    sealed record SketchOrder(McObjectId Extrusion, McObjectId Released, McObjectId Retained,
+        McObjectId RetainedProfile, McObjectId Replacement);
+    readonly SketchOrder? _sketchOrder;
+    bool _sketchOrderRestored;
     readonly List<Release> _retired = new();
     readonly McObjectId[] _before;
     readonly McObjectId[] _after;
@@ -20,6 +24,8 @@ internal sealed class ModelLoftSectionEditor
     readonly McDocument _owner;
     readonly Dictionary<McObjectId, McObjectId> _previous = new();
     readonly RetainedHistoryChecks.SectionEdit<McObjectId>[] _steps;
+    readonly ModelGuidedLoft? _guided;
+    internal LoftType Mode { get; }
     internal HashSet<McObjectId> Detached { get; } = new();
     internal bool Retires(McObjectId id) => _retired.Any(r => r.Design.Profile.ID == id);
     static void Need([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool ok, string message)
@@ -28,10 +34,16 @@ internal sealed class ModelLoftSectionEditor
     }
 
     internal ModelLoftSectionEditor(LoftFeature feature, Mc3dSolid body, McObjectId[] contents, McObjectId[] requested,
-        IEnumerable<ModelProfileConsumers410.Snapshot> consumers, DocumentState state, Db.Transaction tx, Action cancel)
+        IEnumerable<ModelProfileConsumers410.Snapshot> consumers, System.Text.Json.JsonElement definition,
+        DocumentState state, Db.Transaction tx, Action cancel)
     {
         _before = ModelProfileLoftNative446.Profiles(feature, cancel);
         _after = requested;
+        Mode = feature.LoftType;
+        if (Mode != LoftType.Regular)
+            _guided = new ModelGuidedLoft(feature, requested, definition, state, tx, cancel);
+        else if (definition.TryGetProperty("expected_loft_token", out _))
+            throw new DomainException("PRECONDITION_FAILED", "The selected loft is regular. Refresh history before editing guided bindings.");
         _steps = RetainedHistoryChecks.PlanSections(_before, _after, cancel);
         _body = body;
         _feature = feature.ID;
@@ -57,13 +69,44 @@ internal sealed class ModelLoftSectionEditor
             cancel();
             if (id.GetObjectOfType<HistoryItem>() is { } item) _previous.Add(id, item.OrderObjBefore);
         }
+        // One existing extrusion supplies the replacement section. Record
+        // the exact assigned chain before releasing the other sketch.
+        if (_guided is { Rebind: false } && _before.Length == 2 && _retired.Count == 1 &&
+            _steps is [{ Operation: RetainedHistoryChecks.SectionOperation.Replace } replacement])
+        {
+            var released = _retired[0].Design.Sketch.ID;
+            var kept = _before.Intersect(_after).Single();
+            var sketch = kept.GetObjectOfType<SketchProfile>()!.ParentSketchID;
+            var incoming = consumers.Single(c => c.ProfileId == replacement.Profile.ToString());
+            if (_previous.TryGetValue(released, out var extrusion) && !extrusion.IsNull &&
+                RetainedHistoryChecks.SingleLoftOrder(_previous, extrusion, released, sketch, _feature) &&
+                incoming.Consumers.Any(c => c.FeatureId == extrusion.ToString() && c.Kind == "extrusion" &&
+                    c.BodyId == body.ID.ToString() && c.Profiles is [var profileId] && profileId == incoming.ProfileId))
+                _sketchOrder = new(extrusion, released, sketch, kept, replacement.Profile);
+        }
+    }
+
+    bool RetainedSketchChain(LoftFeature loft, HashSet<McObjectId> contents, SketchOrder order)
+    {
+        bool Local(HistoryItem? node, McObjectId id) => node != null && node.ID == id && contents.Contains(id) &&
+            node.HostSolidID == _body.ID && node.DbEntity.Document?.ID == _owner.ID &&
+            !node.IsBeyondEndOfPart && !node.IsSuppressed && node.Status.ToString() == "Ok";
+        return Detached.Contains(order.Released) && !contents.Contains(order.Released) &&
+            Local(loft, _feature) && loft.OrderObjBefore == order.Retained &&
+            order.Retained.GetObjectOfType<PlanarSketch>() is { IsInEditMode: false } sketch && Local(sketch, order.Retained) &&
+            order.Extrusion.GetObjectOfType<ExtrudeFeature>() is { } extrusion && Local(extrusion, order.Extrusion) &&
+            extrusion.ProfileID == order.Replacement &&
+            order.RetainedProfile.GetObjectOfType<SketchProfile>() is { } section && Local(section, order.RetainedProfile) &&
+            section.ParentSketchID == order.Retained &&
+            Local(order.Replacement.GetObjectOfType<SketchProfile>(), order.Replacement);
     }
 
     internal void Apply(LoftFeature feature, Action cancel)
     {
         Need(feature.ID == _feature && ModelProfileLoftNative446.Profiles(feature, cancel).SequenceEqual(_before),
             "The loft section inventory changed before the edit.");
-        if (_steps.Length == 0) return;
+        _guided?.CheckCurrent(feature, cancel);
+        if (_steps.Length == 0 && _guided?.Rebind != true) return;
         feature.TryModify((uint)McDbObject.ObjChangesType.Geom);
         // Complete this native link change before the first UpdateAll.
         foreach (var step in _steps)
@@ -85,6 +128,7 @@ internal sealed class ModelLoftSectionEditor
                     break;
             }
         }
+        _guided?.Apply(feature);
         Need(ModelProfileLoftNative446.Profiles(feature, static () => { }).SequenceEqual(_after), "Native section order differs from the requested order.");
         foreach (var released in _retired)
         {
@@ -107,6 +151,7 @@ internal sealed class ModelLoftSectionEditor
         Need(feature != null && feature.ID == _feature && feature.HostSolidID == _body.ID &&
             ModelProfileLoftNative446.Profiles(feature, cancel).SequenceEqual(_after),
             "The edited loft lost the requested order or actual part owner.");
+        _guided?.Verify(feature, cancel);
         if (_retired.Count == 0) return;
         var contents = ModelInventoryBudget.History(_body, cancel).ToHashSet();
         var detached = new HashSet<McObjectId>();
@@ -135,6 +180,10 @@ internal sealed class ModelLoftSectionEditor
         }
         if (!repairOrder) Need(Detached.SetEquals(detached), "The released section changed owner during native closure.");
         Detached.UnionWith(detached);
+        if (_sketchOrderRestored && _sketchOrder is { } restored)
+            Need(RetainedSketchChain(feature, contents, restored) &&
+                restored.Retained.GetObjectOfType<PlanarSketch>()!.OrderObjBefore == restored.Extrusion,
+                "The restored sketch order or its original loft and extrusion bindings changed during rebuild or closure.");
         if (Detached.Count == 0) return;
         bool changed = false;
         foreach (var pair in _previous)
@@ -163,13 +212,16 @@ internal sealed class ModelLoftSectionEditor
                 predecessor is PlanarSketch && _after.Any(id => id.GetObjectOfType<SketchProfile>() is { } section &&
                     section.ID == id && section.ParentSketchID == target && section.HostSolidID == _body.ID &&
                     section.DbEntity.Document?.ID == _owner.ID && contents.Contains(section.ID));
-            Need(repairOrder && (current == pair.Value || clearedLoftOrder) && contents.Contains(target) &&
+            bool clearedSketchOrder = current.IsNull && _sketchOrder is { } order && item.ID == order.Retained &&
+                pair.Value == order.Released && target == order.Extrusion && RetainedSketchChain(feature, contents, order);
+            Need(repairOrder && (current == pair.Value || clearedLoftOrder || clearedSketchOrder) && contents.Contains(target) &&
                 predecessor != null && predecessor.ID == target && predecessor.HostSolidID == _body.ID &&
                 predecessor.DbEntity.Document?.ID == _owner.ID && item.DbEntity.Document?.ID == _owner.ID &&
                 !item.IsBeyondEndOfPart && !predecessor.IsBeyondEndOfPart &&
                 item.SetOrderObjBefore(target, true) && item.OrderObjBefore == current &&
                 item.SetOrderObjBefore(target, false) && item.OrderObjBefore == target,
                 "The native successor could not retain the closest surviving predecessor.");
+            _sketchOrderRestored |= clearedSketchOrder;
             item.DbEntity.Update();
             changed = true;
         }

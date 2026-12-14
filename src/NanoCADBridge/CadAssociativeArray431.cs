@@ -19,13 +19,19 @@ internal static class CadAssociativeArray431
     static string Id(ObjectId id) => Validation.NormalizeHandle(id.Handle.ToString());
     static double[] Vector(Vector3d value) => [value.X, value.Y, value.Z];
     internal static bool Handles(ModifyArguments args) => args.Operations.Any(edit => edit is CreateAssociativeRectangularArray431 or SetAssociativeRectangularArray431 || AssociativeArrayValidation441.Handles(edit));
-    internal static object? Read(Entity entity, Transaction tr, Action cancel)
+    internal static object? Read(Entity entity, Transaction tr, Action cancel, bool includePathInsertions = false)
     {
         cancel(); if (!Live(entity.ObjectId) || !AssocArray.IsAssociativeArray(entity.ObjectId)) return null;
         var array = AssocArray.GetAssociativeArray(entity.ObjectId);
         Need(array != null && array.EntityId == entity.ObjectId, "Native array action cannot be bound to this root.", "NATIVE_ARRAY_UNAVAILABLE");
         using var parameters = array!.GetParameters();
-        if (parameters is not AssocArrayRectangularParameters rectangle) return CadAssociativeArray441.Read(entity, array, parameters, tr, cancel);
+        if (parameters is not AssocArrayRectangularParameters rectangle)
+        {
+            var observed = CadAssociativeArray441.Read(entity, array, parameters, tr, cancel);
+            if (includePathInsertions && observed is AssociativePathArrayObservation441 path && entity is BlockReference root)
+                return path with { insertion_observation = CadArrayItemGeometry446.ReadOrigins(array, root, tr, cancel) };
+            return observed;
+        }
         Need(entity is BlockReference, "Native array insertion placement is unavailable.", "NATIVE_ARRAY_UNAVAILABLE"); var insertion = (BlockReference)entity;
         using var sources = array.SourceEntities; var handles = new List<string>(); var budget = new CadContourBudget344(cancel);
         foreach (ObjectId source in sources)

@@ -91,6 +91,84 @@ internal static partial class ReadPreparation433Tests
             return Task.CompletedTask;
         });
 
+        await test("Agent contracts: model scale only prepares the current owner and terminal anchor", () =>
+        {
+            const string owner = "{66666666-6666-4666-8666-666666666666}";
+            var selected = Select("inspect_model_history", "modify_entities", "set_model_scale");
+            foreach (var anchor in new string?[] { null, Sketch })
+            {
+                var parameters = new { kind = "associative_scale", center_mode = anchor == null ? "bounds_center" : "fixed", factor = 1.25, anchor_object_id = anchor };
+                var source = Result.Ok("read", new
+                {
+                    items = new[] { new { @ref = Ref(), mc_id = owner, last_item_id = Variable, nodes = new[] {
+                        new { mc_id = Variable, host_solid_id = owner, parameters },
+                        new { mc_id = Sketch, host_solid_id = owner, parameters },
+                        new { mc_id = Variable, host_solid_id = Sketch, parameters },
+                        new { mc_id = Variable, host_solid_id = owner, parameters = new { kind = "associative_scale", center_mode = "unavailable", factor = 1.25, anchor_object_id = anchor } }
+                    } } }
+                }, Context());
+                var prep = ReadPreparation433.Build("inspect_model_history", selected, source);
+                CheckSources(prep, source, selected);
+                Check(prep["candidate_count"]!.GetValue<int>() == 1 && Binding(prep, "expected_factor")!["value"]!.GetValue<double>() == 1.25, "Scale selected a wrong owner or feature.");
+                var binding = Binding(prep, "expected_anchor_id");
+                Check(binding != null && binding["value"]?.GetValue<string>() == anchor, "Lost the anchor precondition.");
+                Check(Binding(prep, "center") == null && Binding(prep, "factor") == null, "Agent must choose the new scale and center.");
+            }
+            return Task.CompletedTask;
+        });
+
+        await test("Agent contracts: projection keeps every source distinct and normalizes the WCS direction", () =>
+        {
+            const string variant = "project_curves_to_solid";
+            var source = new string('B', 64);
+            JsonElement Input(string other, double[] direction, string layer = "0") =>
+                WriteInput("modify_entities", Element(new
+                {
+                    operation = variant,
+                    handles = new[] { "AE" },
+                    topology_token = new string('A', 64),
+                    source_curves = new[] { new { handle = "A1", curve_token = source }, new { handle = other, curve_token = source } },
+                    direction,
+                    layer
+                }));
+            var parsed = ModifyValidation.Parse(Input("A2", [0, 0, -1e200]));
+            Check(parsed.Operations.Single() is SolidProjectionEdit { Direction.Z: -1, SourceCurves.Length: 2, Layer: "0" }, "Projected input was lost.");
+            foreach (var invalid in new[] { Input("A1", [0, 0, 1]), Input("ae", [0, 0, 1]), Input("A2", [0, 0, 0]),
+                         Input("A2", [1, 0]), Input("A2", [0, 0, 1], "external|reference") })
+            {
+                try { ModifyValidation.Parse(invalid); }
+                catch (DomainException) { continue; }
+                throw new Exception("Invalid projection input was accepted.");
+            }
+            return Task.CompletedTask;
+        });
+
+        await test("Agent contracts: inspected curve inputs remain distinct from direct solid targets", () =>
+        {
+            foreach (var variant in new[] { "imprint_solid", "project_curves_to_solid" })
+            {
+                var selected = Select("inspect_objects", "modify_entities", variant);
+                var token = new string('A', 64);
+                var source = Result.Ok("read", new
+                {
+                    items = new object[]
+                    {
+                        new { success = true, entity = new { @ref = Ref("A2"), type = "Line", geometry = new { native_curve = new { curve_token = token } } } },
+                        new { success = true, entity = new { @ref = Ref("A3"), type = "Solid3d", geometry = new { } } },
+                        new { success = true, entity = new { @ref = Ref("A4"), type = "Arc", geometry = new { } } }
+                    }
+                }, Context());
+                var prep = ReadPreparation433.Build("inspect_objects", selected, source);
+                CheckSources(prep, source, selected);
+                Check(Binding(prep, "source_curves/0/handle")?["value"]?.GetValue<string>() == "A2" &&
+                      Binding(prep, "source_curves/0/curve_token")?["value"]?.GetValue<string>() == token &&
+                      Binding(prep, "handles/0") == null, "Keep each source token with its curve.");
+                Check(prep["next_reads"]!["inspect_objects"]!.ToString().Contains("source_curves") &&
+                      prep["next_reads"]!["inspect_solid_topology"] != null, "The two inputs need separate readers.");
+            }
+            return Task.CompletedTask;
+        });
+
         await test("Agent contracts: editor targets and profile tuples retain native ownership and source pointers", () =>
         {
             const string owner = "{66666666-6666-4666-8666-666666666666}";

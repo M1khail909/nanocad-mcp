@@ -30,6 +30,7 @@ internal static class CadAssociativeArray441
         // These are current optional observations, not editable parameters or
         // binding identities; evaluation/status changes cannot stale this token.
         parameters.Remove("evaluation_observation"); parameters.Remove("item_geometry_observation");
+        parameters.Remove("insertion_observation");
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { parameters, root = EntityAdapter.StoredProperties(root) }, Wire.Json)));
     }
     static void CheckGeometry441(Entity entity, Action cancel)
@@ -386,6 +387,7 @@ internal static class CadAssociativeArray441
         void Requested(string field) { before.Remove(field); after.Remove(field); }
         Requested("array_token");
         Requested("evaluation_observation"); Requested("item_geometry_observation");
+        Requested("insertion_observation");
         if (plan.Edit is SetAssociativePolarArray441 edit && observed is AssociativePolarArrayObservation441 actual)
         {
             if (edit.Count is { } count) { Need(actual.count == count, "Native count setter did not retain its requested value.", "NATIVE_ARRAY_MISMATCH"); Requested("count"); Requested("fill_angle_degrees"); }

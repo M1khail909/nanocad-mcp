@@ -209,6 +209,8 @@ internal static class ModifySchema
         foreach (var erase443 in operations.OfType<JsonObject>().Where(value => value["properties"]?["operation"]?["const"]?.GetValue<string>() == "erase"))
             erase443["description"] = (erase443["description"]?.GetValue<string>() ?? "") + " " + ConstructionCurveSchema443.Scope;
         foreach (var operation in BasicModelingSchema.FaceOperations((JsonObject)solidEdit["properties"]!["transform"]!)) operations.Add(operation);
+        operations.Add(ModelScaleSchema.Operation(false));
+        operations.Add(ModelScaleSchema.Operation(true));
         foreach (var operation in ModelManufacturingSchema.Operations()) operations.Add(operation);
         var bodyName = Operation("name_model_body", ("name", new JsonObject { ["type"] = "string", ["minLength"] = 1, ["pattern"] = @"\S" }));
         bodyName["properties"]!["handles"]!["maxItems"] = 1;
@@ -263,6 +265,7 @@ internal static class ModifySchema
             operations.Add(leaf);
         }
         operations.Add(SolidImprintSchema393.Operation());
+        operations.Add(SolidImprintSchema393.Projection());
         operations.Add(BasicModelingSchema.BooleanOperation());
         operations.Add(SolidStockSchema353.OffsetOperation());
         operations.Add(SolidReplacementSchema409.Operation());

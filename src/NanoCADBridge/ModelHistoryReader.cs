@@ -119,7 +119,7 @@ internal static class ModelHistoryReader
                     bool verified = nativeSources.Details.TryGetValue(nodeId.ToString(), out var sourceDetail);
                     if (!verified && projectedSources.TryGetValue(nodeId.ToString(), out var source))
                     {
-                        verified = true; sourceDetail = new { kind = "projected_source", source.id, source.handle, source.projection_ids, source.revolution_axis_ids, source.rotation_anchor_ids, verification = "current_native_identity_and_projection_owner" };
+                        verified = true; sourceDetail = new { kind = "projected_source", source.id, source.handle, source.projection_ids, source.revolution_axis_ids, source.rotation_anchor_ids, source.scale_anchor_ids, verification = "current_native_identity_and_projection_owner" };
                     }
                     string? reason = nativeSources.Failures.TryGetValue(nodeId.ToString(), out var failure) ? failure : verified ? null : projectedFailure ?? "not_a_history_item_or_verified_source";
                     if (reason != null) complete = false;
@@ -149,6 +149,18 @@ internal static class ModelHistoryReader
                 var dependencies = focus?.ObservedDependencies(nodeId.ToString()) ?? node.GetDependsOn(false, false)?.Select(d => d.ToString()).ToArray();
                 if (dependencies == null) throw new DomainException("HISTORY_UNAVAILABLE", "MultiCAD did not return dependencies for a history item.");
                 object? parameters = null;
+                string? scaleFailure = null;
+                if (nodeId.GetObjectOfType<Multicad.Mc3D.AssocScaleFeature>() is { } scale)
+                {
+                    try { parameters = ModelScaleHistory.Parameters(scale); }
+                    catch (DomainException error) when (error.Error.code is "OUT_OF_SCOPE" or "MODEL_STATE_UNAVAILABLE")
+                    {
+                        // An imported pivot may be a vertex rather than a fixed WorkPoint.
+                        // Retain the node and flag the missing edit evidence for this node only.
+                        scaleFailure = error.Error.code + ": " + error.Error.message;
+                        parameters = new { kind = "associative_scale", center_mode = "unavailable" };
+                    }
+                }
                 if (requestedSketches.Contains(nodeId.ToString()))
                 {
                     var sketch = nodeId.GetObjectOfType<Multicad.Mc3D.PlanarSketch>();
@@ -258,6 +270,7 @@ internal static class ModelHistoryReader
                 }
                 string? nativeReferenceFailure = nativeSources.Failures.TryGetValue(nodeId.ToString(), out var referenceFailure) ? referenceFailure : null;
                 nativeReferenceFailure ??= focus?.DependencyProblem(nodeId.ToString());
+                nativeReferenceFailure ??= scaleFailure;
                 if (nativeReferenceFailure != null) complete = false;
                 nodes.Add(new
                 {

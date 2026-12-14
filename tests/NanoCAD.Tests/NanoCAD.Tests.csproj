@@ -4,6 +4,7 @@
   <ItemGroup><EmbeddedResource Include="WriteAlternatives.json" LogicalName="WriteAlternatives.json" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/NanoCADBridge/ModelExtentGuard.cs" Link="ModelExtentGuard.cs" />
+    <Compile Include="../../src/NanoCADBridge/GuidedLoftState.cs" Link="GuidedLoftState.cs" />
     <Compile Include="../../src/NanoCADBridge/ModelPatternSeedOrder.cs" Link="ModelPatternSeedOrder.cs" />
     <Compile Include="../../src/NanoCADBridge/RetainedDatumMetadata.cs" Link="RetainedDatumMetadata.cs" />
   </ItemGroup>

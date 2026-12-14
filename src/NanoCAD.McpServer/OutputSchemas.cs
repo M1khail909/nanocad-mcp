@@ -231,6 +231,9 @@ internal static class OutputSchemas
         data["properties"]!["associative_array_changes"] = Array(AssociativeArraySchema431.Change(Ref("ref")));
         data["properties"]!["model_sketch_changes"] = Array(Object(("body_ref", Ref("ref")), ("sketch_id", Text()), ("element_ids", Array(Text())), ("volume_before", Number()), ("volume_after", Number())));
         data["properties"]!["model_placement_changes"] = Array(Object(("body_ref", Ref("ref")), ("feature_id", Text()), ("kind", Text()), ("variable_ids", Array(Text())), ("anchor_ref", Nullable(Ref("ref")))));
+        data["properties"]!["model_scale_changes"] = Array(Object(("body_ref", Ref("ref")), ("feature_id", Text()), ("factor", Number()),
+            ("variable_id", Text()), ("center_mode", Text()), ("center", Point()), ("anchor_object_id", Nullable(Text())),
+            ("anchor_ref", Nullable(Ref("ref"))), ("former_anchor_ref", Nullable(Ref("ref")))));
         data["properties"]!["sketch_constraint_changes"] = Array(Object(("sketch_id", Text()), ("constraint_id", Text()), ("kind", Text()),
             ("first_element_id", Text()), ("second_element_id", Nullable(Text())), ("variable_id", Nullable(Text())), ("value", Nullable(Number()))));
         data["properties"]!["model_variables_created"] = Array(Object(("source_ref", Ref("ref")), ("variable_id", Text()), ("name", Text()), ("expression", Text()), ("value", Number()), ("value_unit", Text())));
@@ -262,6 +265,7 @@ internal static class OutputSchemas
         data["properties"]!["solid_boolean_results"] = Array(Object(("operation_index", Integer()), ("operator", Text()), ("target", Ref("ref")),
             ("tools", Array(Ref("ref"))), ("volume_before", Number()), ("volume_after", Number())));
         data["properties"]!["solid_imprint_changes"] = Array(SolidImprintSchema393.Change(Ref("ref")));
+        data["properties"]!["solid_projection_changes"] = Array(SolidImprintSchema393.ProjectionChange(Ref("ref")));
         data["properties"]!["solid_stock_changes"] = Array(SolidStockSchema353.Change(Ref("ref")));
         data["properties"]!["tolerance_changes"] = Array(ExtendedAnnotationSchema356.Change(Ref("ref")));
         data["properties"]!["table_cell_changes"] = Array(Object(("operation_index", Integer()), ("source", Ref("ref")),
@@ -939,7 +943,7 @@ internal static class OutputSchemas
         definitions["hatch"]!["properties"]!["hatch_style"] = Nullable(Text());
         foreach (var kind431 in new[] { "block_reference", "block_array" })
         {
-            definitions[kind431]!["properties"]!["associative_array"] = AssociativeArraySchema431.Observation();
+            definitions[kind431]!["properties"]!["associative_array"] = AssociativeArraySchema431.Observation(inspection: operation == "inspect_objects");
             definitions[kind431]!["properties"]!["dynamic_properties"] = Nullable(DynamicBlockPropertiesSchema.Inventory(Ref("ref")));
             definitions[kind431]!["properties"]!["dynamic_properties_unavailable_reason"] = Nullable(Text());
         }

@@ -20,7 +20,14 @@ public sealed record AssociativePathArrayObservation441(string array_token, stri
     double row_spacing, double level_spacing, double row_elevation, double[] native_base_point, double[] base_normal, double[] position_wcs, double[] scale_factors, double rotation,
     string path_direction_observation, string driver_expression_observation, AssociativePathBindingObservation441 path_binding_observation,
     AssociativeArrayItemsObservation446? item_geometry_observation = null,
-    AssociativeArrayEvaluationObservation446? evaluation_observation = null);
+    AssociativeArrayEvaluationObservation446? evaluation_observation = null)
+{
+    // Targeted editing reads attach this after the parameter token is computed.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PathArrayInsertionObservation? insertion_observation { get; init; }
+}
+public sealed record PathArrayInsertionObservation(string state, long? insertion_count, long? distinct_origin_count,
+    string? unavailable_reason);
 public sealed record AssociativeArrayItemsObservation446(long native_item_count, long active_item_count, long erased_item_count,
     string locator_transform_sha256, long? materialized_source_reference_count, string? source_owner_handle, string? representation_unavailable_reason, string scope,
     AssociativeArrayPitchObservation pitch_observation);

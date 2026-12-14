@@ -197,6 +197,20 @@ internal static class RetainedHistoryChecks
     internal enum SectionOperation { Base, Replace, Append, Remove }
     internal sealed record SectionEdit<T>(SectionOperation Operation, int Index, T Profile);
 
+    // Follow explicit predecessor assignments only. A branch through any
+    // of the three edges makes this local repair ambiguous.
+    internal static bool SingleLoftOrder<T>(IReadOnlyDictionary<T, T> previous,
+        T extrusion, T releasedSketch, T retainedSketch, T loft) where T : notnull
+    {
+        T[] chain = [extrusion, releasedSketch, retainedSketch, loft];
+        if (chain.Distinct().Count() != chain.Length || !previous.ContainsKey(extrusion)) return false;
+        var same = EqualityComparer<T>.Default;
+        for (int i = 1; i < chain.Length; i++)
+            if (!previous.TryGetValue(chain[i], out var before) || !same.Equals(before, chain[i - 1]) ||
+                previous.Values.Count(v => same.Equals(v, before)) != 1) return false;
+        return true;
+    }
+
     // SectionsCount includes the base. SetSection on an unchanged section
     // may return false, even after an earlier removal already succeeded.
     // Compute all edits against the verified inventory before any mutation.

@@ -6,6 +6,31 @@ namespace NanoCADBridge;
 // checks. They never establish a correspondence between native object IDs.
 internal static class ArrayPlacement
 {
+    internal static PathArrayInsertionObservation MissingOrigins(string reason) => new("unavailable", null, null, reason);
+
+    // Count exact WCS origins only. Near points, orientations and path stations
+    // require separate observations. A partial scan cannot give either total.
+    internal static PathArrayInsertionObservation ObserveOrigins(IEnumerable<(double X, double Y, double Z)> origins, Action cancel)
+    {
+        var distinct = new HashSet<(double, double, double)>();
+        long count = 0;
+        foreach (var point in origins)
+        {
+            cancel();
+            if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || !double.IsFinite(point.Z))
+                return MissingOrigins("nonfinite_insertion_origin");
+            distinct.Add(point);
+            count++;
+        }
+        return count == 0 ? MissingOrigins("no_materialized_insertions") : new("observed", count, distinct.Count, null);
+    }
+
+    internal static string? InsertionWarning(PathArrayInsertionObservation value) =>
+        value.state == "observed" && value.insertion_count > value.distinct_origin_count
+            ? $"PATH_ARRAY_COINCIDENT_ORIGINS: {value.insertion_count} non-erased nested insertions share {value.distinct_origin_count} distinct WCS origins. " +
+              "Origins alone cannot establish identical transforms or visible item count. Do not remove inserts on this evidence. Recheck after a DWG save and reopen."
+            : null;
+
     // nanoCAD 26 can expose repeated locators AND coincident nested inserts
     // after a DWG open. Check the two multisets independently. A location
     // never establishes correspondence between an insertion and a locator.
