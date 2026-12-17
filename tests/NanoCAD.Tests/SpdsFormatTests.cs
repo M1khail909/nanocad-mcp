@@ -9,13 +9,22 @@ internal static class SpdsFormatTests
             var token = new string('A', 64);
             object Item(string parameter, object before, object after) => new
             {
-                operation = SpdsFormat.Operation, handles = new[] { "506" }, expected_format_token = token,
-                parameter, expected_value = before, value = after
+                operation = SpdsFormat.Operation,
+                handles = new[] { "506" },
+                expected_format_token = token,
+                parameter,
+                expected_value = before,
+                value = after
             };
             ModifyArguments Parse(params object[] operations) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(), expected_revision = "1",
-                units = "Millimeters", target_space = "paper", operations
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = "paper",
+                operations
             }));
             static void Reject(Action action, string? code = null)
             {

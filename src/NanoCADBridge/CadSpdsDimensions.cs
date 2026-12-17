@@ -196,8 +196,10 @@ internal static partial class CadSpdsDimensions
 
     private static StairEdges UpdatedEdge(StairEdges edges, string parameter, double next) => parameter switch
     {
-        "start_left" => edges with { start_left = next }, "start_right" => edges with { start_right = next },
-        "end_left" => edges with { end_left = next }, "end_right" => edges with { end_right = next },
+        "start_left" => edges with { start_left = next },
+        "start_right" => edges with { start_right = next },
+        "end_left" => edges with { end_left = next },
+        "end_right" => edges with { end_right = next },
         _ => throw new InvalidOperationException("Unsupported native stair side width.")
     };
 
@@ -250,12 +252,12 @@ internal static partial class CadSpdsDimensions
 
     internal static object Read(Db.Entity entity, McPtObject native, DocumentState state, Db.Transaction tr, string instance, Action cancel) =>
         Observe(entity, native, state, tr, instance, cancel) switch
-    {
-        WallState wall => ReadWall(wall, entity, cancel),
-        StairState stair => ReadStair(stair, entity, cancel),
-        OpeningState opening => ReadOpening(opening, (McPTWallObjectBase)native, entity, cancel),
-        _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
-    };
+        {
+            WallState wall => ReadWall(wall, entity, cancel),
+            StairState stair => ReadStair(stair, entity, cancel),
+            OpeningState opening => ReadOpening(opening, (McPTWallObjectBase)native, entity, cancel),
+            _ => throw new InvalidOperationException("Unsupported SPDS dimensions.")
+        };
 
     private static object ReadWall(WallState wall, Db.Entity entity, Action cancel)
     {
@@ -266,9 +268,24 @@ internal static partial class CadSpdsDimensions
                 ? WallPropertyBlock(wall, parameter) ?? "SPDS_WALL_MATERIAL_CATALOG_UNAVAILABLE" : WallPropertyBlock(wall, parameter)))).ToArray();
         return new
         {
-            wall.kind, wall.@ref, wall.height, wall.thickness, wall.length, wall.floor, wall.is_arc, wall.baseline, template_id = TemplateId(wall.template_id),
-            wall.representation, wall.wall_type, wall.justification, baseline_offset = wall.baseline[7], components_are_reversed = wall.reversed,
-            wall.openings, wall.materials, material_choices = choices, bounds_wcs = ReadSpdsBounds(entity, cancel),
+            wall.kind,
+            wall.@ref,
+            wall.height,
+            wall.thickness,
+            wall.length,
+            wall.floor,
+            wall.is_arc,
+            wall.baseline,
+            template_id = TemplateId(wall.template_id),
+            wall.representation,
+            wall.wall_type,
+            wall.justification,
+            baseline_offset = wall.baseline[7],
+            components_are_reversed = wall.reversed,
+            wall.openings,
+            wall.materials,
+            material_choices = choices,
+            bounds_wcs = ReadSpdsBounds(entity, cancel),
             editable_parameters = eligibility.Where(item => item.Reason == null).Select(item => item.Key).ToArray(),
             blocked_parameters = eligibility.Where(item => item.Reason != null).ToDictionary(item => item.Key, item => item.Reason),
             minimum_height = wall.openings.All(item => item.height.HasValue) ? MinimumHeight(wall) : (double?)null,
@@ -282,8 +299,19 @@ internal static partial class CadSpdsDimensions
             "start_left", "start_right", "end_left", "end_right" };
         return new
         {
-            stair.kind, stair.@ref, stair.height, stair.width, stair.is_arc, stair.baseline, stair.justification,
-            stair.run, stair.step_count, stair.step_depth, stair.first_step_offset, stair.last_step_offset, stair.edge_widths,
+            stair.kind,
+            stair.@ref,
+            stair.height,
+            stair.width,
+            stair.is_arc,
+            stair.baseline,
+            stair.justification,
+            stair.run,
+            stair.step_count,
+            stair.step_depth,
+            stair.first_step_offset,
+            stair.last_step_offset,
+            stair.edge_widths,
             bounds_wcs = ReadSpdsBounds(entity, cancel),
             template_id = TemplateId(stair.template_id),
             editable_parameters = operations.Where(parameter => StairBlockReason(stair, parameter) == null).ToArray(),
@@ -308,7 +336,8 @@ internal static partial class CadSpdsDimensions
         {
             WallState wall => parameter switch
             {
-                "height" => wall.height, "length" => wall.length,
+                "height" => wall.height,
+                "length" => wall.length,
                 "layer_thickness" => edit.LayerIndex is int index && index < wall.materials.Length ? wall.materials[index].width :
                     throw new DomainException("SPDS_WALL_MATERIAL_LAYER_NOT_FOUND", "The observed wall material layer is unavailable."),
                 _ => wall.thickness
@@ -509,7 +538,8 @@ internal static partial class CadSpdsDimensions
                 throw new DomainException("SPDS_STAIR_STEP_READBACK_MISMATCH", "The recalculated tread depth was not retained.");
             return stair with
             {
-                step_depth = depth, step_count = parameter == "step_count" ? (int)actual : (int)StepCount(usable, depth),
+                step_depth = depth,
+                step_count = parameter == "step_count" ? (int)actual : (int)StepCount(usable, depth),
                 run = parameter == "run" ? actual : stair.run,
                 baseline = parameter == "run" ? VerifyEnd(stair.baseline, ((StairState)after).baseline, actual) : stair.baseline,
                 first_step_offset = parameter == "first_step_offset" ? actual : stair.first_step_offset,
@@ -552,7 +582,7 @@ internal static partial class CadSpdsDimensions
             return job.Error(started ? "WRITE_OUTCOME_UNKNOWN" : cause,
                 started ? "Inspect the current native object before any further edit." : error.Message,
                 started ? "unknown" : "not_started", context, new { cause, handle = operation.Handles[0], details = domain?.details }) with
-                { warnings = started ? [WriteRecovery.Warning] : [] };
+            { warnings = started ? [WriteRecovery.Warning] : [] };
         }
 
         try
@@ -641,8 +671,14 @@ internal static partial class CadSpdsDimensions
                     var changedFields = Wire.Element(expected).EnumerateObject().Where(field =>
                         field.Value.GetRawText() != observed.GetProperty(field.Name).GetRawText()).Select(field => field.Name).ToArray();
                     throw new DomainException("SPDS_DIMENSION_READBACK_MISMATCH", "Native readback did not confirm the requested size and retained SPDS data.",
-                        false, new { value_matches = valueMatches, retained_state_matches = retainedStateMatches, changed_fields = changedFields,
-                            previous_template_id = TemplateId(before.template_id), template_id = TemplateId(after.template_id) });
+                        false, new
+                        {
+                            value_matches = valueMatches,
+                            retained_state_matches = retainedStateMatches,
+                            changed_fields = changedFields,
+                            previous_template_id = TemplateId(before.template_id),
+                            template_id = TemplateId(after.template_id)
+                        });
                 }
 
                 var result = Result.Ok(job.OriginalRequestId, modification with

@@ -13,8 +13,11 @@ internal static class SpdsSchema
     private static JsonObject Array(JsonObject items) => new() { ["type"] = "array", ["items"] = items };
     private static JsonObject Nullable(JsonObject value) => new() { ["anyOf"] = new JsonArray(value, new JsonObject { ["type"] = "null" }) };
     private static JsonObject WallParameters() => new() { ["enum"] = new JsonArray("height", "thickness", "length", "layer_thickness") };
-    private static JsonObject WallPropertyParameters() => new() { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type",
-        "layer_material", "layer_position", "layer_priority", "components_are_reversed", "layer_insert", "layer_remove", "layer_hatch") };
+    private static JsonObject WallPropertyParameters() => new()
+    {
+        ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type",
+        "layer_material", "layer_position", "layer_priority", "components_are_reversed", "layer_insert", "layer_remove", "layer_hatch")
+    };
     private static JsonObject WallJustification() => new() { ["enum"] = new JsonArray("Left", "Center", "Right", "FromBaseLine") };
     private static JsonObject WallRepresentation() => new() { ["enum"] = new JsonArray("Full", "Contour", "Simple") };
     private static JsonObject WallType() => new() { ["enum"] = new JsonArray("Main", "Internal") };
@@ -41,15 +44,19 @@ internal static class SpdsSchema
                 {
                     ["type"] = new JsonObject { ["enum"] = new JsonArray("predefined", "custom") },
                     ["pattern"] = new JsonObject { ["type"] = "string", ["minLength"] = 1, ["maxLength"] = SpdsWallHatchSpec.MaximumPatternNameLength },
-                    ["scale"] = Positive(), ["angle"] = Number()
+                    ["scale"] = Positive(),
+                    ["angle"] = Number()
                 }),
                 Object(new JsonObject { ["type"] = new JsonObject { ["const"] = "lines" }, ["spacing"] = Positive(), ["angle"] = Number() }),
                 Object(new JsonObject { ["type"] = new JsonObject { ["enum"] = new JsonArray("solid", "none") } }))
         };
     }
 
-    private static JsonObject WallPropertyValue() => new() { ["anyOf"] = new JsonArray(Nullable(WallMaterialName()), WallAxisOffset(),
-        new JsonObject { ["type"] = "integer" }, new JsonObject { ["type"] = "boolean" }, WallHatchSettings()) };
+    private static JsonObject WallPropertyValue() => new()
+    {
+        ["anyOf"] = new JsonArray(Nullable(WallMaterialName()), WallAxisOffset(),
+        new JsonObject { ["type"] = "integer" }, new JsonObject { ["type"] = "boolean" }, WallHatchSettings())
+    };
     private static JsonObject BoundsWcs() => Nullable(Object(new JsonObject { ["min"] = Array(Number()), ["max"] = Array(Number()) }));
     private static JsonObject Object(JsonObject properties) => new()
     {
@@ -77,7 +84,8 @@ internal static class SpdsSchema
         });
         operation["properties"]!.AsObject()["allow_manual_numbering"] = new JsonObject
         {
-            ["type"] = "boolean", ["default"] = false,
+            ["type"] = "boolean",
+            ["default"] = false,
             ["description"] = "Permit the selected grid direction to switch from automatic to manual numbering while retaining the other labels. Set only when authorized."
         };
         operation["description"] = "Change one observed marker label on a native local SPDS axis or rectangular/polar axis grid in Model Space. Read inspect_objects with sections:[\"spds\"]. Copy the current token, direction, axis index, marker index and old label. An individual axis has direction standalone and index 0. Use a single-line literal label. Submit one operation per request. A native failure after mutation may leave a change; inspect again before retrying.";
@@ -138,9 +146,14 @@ internal static class SpdsSchema
         handles["maxItems"] = 1;
         var operation = Object(new JsonObject
         {
-            ["operation"] = new JsonObject { ["const"] = SpdsAxisProperties.Operation }, ["handles"] = handles,
-            ["expected_axis_token"] = Token(), ["direction"] = Direction(), ["axis_index"] = Index(),
-            ["parameter"] = AxisPropertyParameter(), ["expected_value"] = AxisPropertyValue(), ["value"] = AxisPropertyValue()
+            ["operation"] = new JsonObject { ["const"] = SpdsAxisProperties.Operation },
+            ["handles"] = handles,
+            ["expected_axis_token"] = Token(),
+            ["direction"] = Direction(),
+            ["axis_index"] = Index(),
+            ["parameter"] = AxisPropertyParameter(),
+            ["expected_value"] = AxisPropertyValue(),
+            ["value"] = AxisPropertyValue()
         });
         operation["description"] = "Edit one observed SPDS axis in Model Space. visible, markers_hidden and back_markers_hidden use booleans. spacing_from_previous edits a positive perpendicular distance in millimeters for an eligible rectangular-grid axis after the first. The native grid moves subsequent axes, stretches the perpendicular axes and recalculates marker centers. Read editable_parameters and the current value from inspect_objects with sections:[\"spds\"]. Preview with validate_only.";
         operation["allOf"] = new JsonArray(
@@ -151,8 +164,12 @@ internal static class SpdsSchema
 
     internal static JsonObject AxisPropertyChange(JsonObject reference) => Object(new JsonObject
     {
-        ["ref"] = reference.DeepClone(), ["direction"] = Direction(), ["axis_index"] = Index(),
-        ["parameter"] = AxisPropertyParameter(), ["previous_value"] = AxisPropertyValue(), ["value"] = AxisPropertyValue(),
+        ["ref"] = reference.DeepClone(),
+        ["direction"] = Direction(),
+        ["axis_index"] = Index(),
+        ["parameter"] = AxisPropertyParameter(),
+        ["previous_value"] = AxisPropertyValue(),
+        ["value"] = AxisPropertyValue(),
         ["expected_axis_token"] = Token()
     });
 
@@ -175,7 +192,8 @@ internal static class SpdsSchema
         if (!opening)
             operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject
             {
-                ["type"] = "boolean", ["default"] = false,
+                ["type"] = "boolean",
+                ["default"] = false,
                 ["description"] = "Allow the native dimension setter to detach the existing catalog template as part of the edit. Set only when authorized."
             };
         string scope = operationName switch
@@ -193,10 +211,14 @@ internal static class SpdsSchema
         if (stair) operation["allOf"]!.AsArray().Add(new JsonObject
         {
             ["if"] = new JsonObject { ["properties"] = new JsonObject { ["parameter"] = new JsonObject { ["const"] = "step_count" } } },
-            ["then"] = new JsonObject { ["properties"] = new JsonObject
+            ["then"] = new JsonObject
             {
-                ["expected_value"] = Index(), ["value"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
-            } }
+                ["properties"] = new JsonObject
+                {
+                    ["expected_value"] = Index(),
+                    ["value"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
+                }
+            }
         });
         if (!stair && !opening)
         {
@@ -215,28 +237,47 @@ internal static class SpdsSchema
     {
         ["kind"] = new JsonObject { ["const"] = "wall" },
         ["ref"] = reference.DeepClone(),
-        ["height"] = Number(), ["thickness"] = Number(), ["length"] = Number(), ["floor"] = Nullable(Text()), ["template_id"] = Nullable(Text()),
+        ["height"] = Number(),
+        ["thickness"] = Number(),
+        ["length"] = Number(),
+        ["floor"] = Nullable(Text()),
+        ["template_id"] = Nullable(Text()),
         ["is_arc"] = new JsonObject { ["type"] = "boolean" },
-        ["baseline"] = Array(Number()), ["representation"] = Text(), ["wall_type"] = Text(), ["justification"] = Text(),
-        ["baseline_offset"] = Number(), ["components_are_reversed"] = new JsonObject { ["type"] = "boolean" }, ["bounds_wcs"] = BoundsWcs(),
+        ["baseline"] = Array(Number()),
+        ["representation"] = Text(),
+        ["wall_type"] = Text(),
+        ["justification"] = Text(),
+        ["baseline_offset"] = Number(),
+        ["components_are_reversed"] = new JsonObject { ["type"] = "boolean" },
+        ["bounds_wcs"] = BoundsWcs(),
         ["openings"] = Array(Object(new JsonObject
         {
-            ["handle"] = Text(), ["bottom"] = Nullable(Number()), ["height"] = Nullable(Number()),
+            ["handle"] = Text(),
+            ["bottom"] = Nullable(Number()),
+            ["height"] = Nullable(Number()),
             ["placement"] = Nullable(Array(Number()))
         })),
         ["materials"] = Array(Object(new JsonObject
         {
-            ["name"] = Nullable(Text()), ["width"] = Number(), ["priority"] = Number(), ["color"] = Number(),
+            ["name"] = Nullable(Text()),
+            ["width"] = Number(),
+            ["priority"] = Number(),
+            ["color"] = Number(),
             ["hatch"] = Nullable(Object(new JsonObject
             {
-                ["pattern"] = Text(), ["scale"] = Number(), ["angle"] = Number(), ["double_pattern"] = new JsonObject { ["type"] = "boolean" },
-                ["native_type"] = Text(), ["settings"] = Nullable(WallHatchSettings())
+                ["pattern"] = Text(),
+                ["scale"] = Number(),
+                ["angle"] = Number(),
+                ["double_pattern"] = new JsonObject { ["type"] = "boolean" },
+                ["native_type"] = Text(),
+                ["settings"] = Nullable(WallHatchSettings())
             }))
         })),
         ["material_choices"] = Array(WallMaterialName()),
         ["editable_parameters"] = Array(new JsonObject { ["anyOf"] = new JsonArray(WallParameters(), WallPropertyParameters()) }),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
-        ["minimum_height"] = Nullable(Number()), ["expected_spds_token"] = Token()
+        ["minimum_height"] = Nullable(Number()),
+        ["expected_spds_token"] = Token()
     });
 
     internal static JsonObject WallPropertyOperation()
@@ -246,9 +287,12 @@ internal static class SpdsSchema
         handles["maxItems"] = 1;
         var operation = Object(new JsonObject
         {
-            ["operation"] = new JsonObject { ["const"] = SpdsWallProperties.Operation }, ["handles"] = handles,
-            ["expected_spds_token"] = Token(), ["parameter"] = WallPropertyParameters(),
-            ["expected_value"] = WallPropertyValue(), ["value"] = new JsonObject { ["anyOf"] = new JsonArray(WallPropertyValue(), WallLayerAddition()) }
+            ["operation"] = new JsonObject { ["const"] = SpdsWallProperties.Operation },
+            ["handles"] = handles,
+            ["expected_spds_token"] = Token(),
+            ["parameter"] = WallPropertyParameters(),
+            ["expected_value"] = WallPropertyValue(),
+            ["value"] = new JsonObject { ["anyOf"] = new JsonArray(WallPropertyValue(), WallLayerAddition()) }
         });
         operation["properties"]!.AsObject()["layer_index"] = Index();
         operation["properties"]!.AsObject()["allow_template_detach"] = new JsonObject { ["type"] = "boolean", ["default"] = false };
@@ -277,15 +321,21 @@ internal static class SpdsSchema
             ParameterValueRule(new JsonArray("layer_remove"), new JsonObject { ["type"] = "null" }, new JsonObject { ["type"] = "integer", ["minimum"] = 1 }),
             new JsonObject
             {
-                ["if"] = new JsonObject { ["properties"] = new JsonObject
-                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("layer_material", "layer_position", "layer_priority", "layer_insert", "layer_remove", "layer_hatch") } } },
+                ["if"] = new JsonObject
+                {
+                    ["properties"] = new JsonObject
+                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("layer_material", "layer_position", "layer_priority", "layer_insert", "layer_remove", "layer_hatch") } }
+                },
                 ["then"] = new JsonObject { ["required"] = new JsonArray("layer_index") },
                 ["else"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("layer_index") } }
             },
             new JsonObject
             {
-                ["if"] = new JsonObject { ["properties"] = new JsonObject
-                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type") } } },
+                ["if"] = new JsonObject
+                {
+                    ["properties"] = new JsonObject
+                    { ["parameter"] = new JsonObject { ["enum"] = new JsonArray("justification", "baseline_offset", "representation", "wall_type") } }
+                },
                 ["then"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("allow_template_detach") } }
             });
         return operation;
@@ -295,8 +345,11 @@ internal static class SpdsSchema
     {
         var result = Object(new JsonObject
         {
-            ["ref"] = reference.DeepClone(), ["parameter"] = WallPropertyParameters(), ["previous_value"] = WallPropertyValue(),
-            ["value"] = WallPropertyValue(), ["expected_spds_token"] = Token()
+            ["ref"] = reference.DeepClone(),
+            ["parameter"] = WallPropertyParameters(),
+            ["previous_value"] = WallPropertyValue(),
+            ["value"] = WallPropertyValue(),
+            ["expected_spds_token"] = Token()
         });
         result["properties"]!.AsObject()["layer_index"] = Index();
         result["properties"]!.AsObject()["template_detached"] = new JsonObject { ["type"] = "boolean" };
@@ -307,15 +360,26 @@ internal static class SpdsSchema
 
     internal static JsonObject StairInventory(JsonObject reference) => Object(new JsonObject
     {
-        ["kind"] = new JsonObject { ["const"] = "stair" }, ["ref"] = reference.DeepClone(),
-        ["height"] = Number(), ["width"] = Number(), ["template_id"] = Nullable(Text()),
-        ["is_arc"] = new JsonObject { ["type"] = "boolean" }, ["baseline"] = Array(Number()), ["justification"] = Text(),
-        ["run"] = Number(), ["step_count"] = Index(), ["step_depth"] = Number(),
-        ["first_step_offset"] = Number(), ["last_step_offset"] = Number(),
+        ["kind"] = new JsonObject { ["const"] = "stair" },
+        ["ref"] = reference.DeepClone(),
+        ["height"] = Number(),
+        ["width"] = Number(),
+        ["template_id"] = Nullable(Text()),
+        ["is_arc"] = new JsonObject { ["type"] = "boolean" },
+        ["baseline"] = Array(Number()),
+        ["justification"] = Text(),
+        ["run"] = Number(),
+        ["step_count"] = Index(),
+        ["step_depth"] = Number(),
+        ["first_step_offset"] = Number(),
+        ["last_step_offset"] = Number(),
         ["bounds_wcs"] = BoundsWcs(),
         ["edge_widths"] = Object(new JsonObject
         {
-            ["start_left"] = Number(), ["start_right"] = Number(), ["end_left"] = Number(), ["end_right"] = Number()
+            ["start_left"] = Number(),
+            ["start_right"] = Number(),
+            ["end_left"] = Number(),
+            ["end_right"] = Number()
         }),
         ["editable_parameters"] = Array(StairParameters()),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
@@ -326,11 +390,18 @@ internal static class SpdsSchema
     {
         var result = Object(new JsonObject
         {
-            ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair", "door", "window") },
-            ["parameter"] = new JsonObject { ["enum"] = new JsonArray("height", "thickness", "length", "layer_thickness", "width", "sill_height",
-                "step_depth", "step_count", "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right") },
-            ["previous_value"] = Number(), ["value"] = Number(), ["expected_spds_token"] = Token(),
-            ["previous_template_id"] = Nullable(Text()), ["template_id"] = Nullable(Text())
+            ["ref"] = reference.DeepClone(),
+            ["kind"] = new JsonObject { ["enum"] = new JsonArray("wall", "stair", "door", "window") },
+            ["parameter"] = new JsonObject
+            {
+                ["enum"] = new JsonArray("height", "thickness", "length", "layer_thickness", "width", "sill_height",
+                "step_depth", "step_count", "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right")
+            },
+            ["previous_value"] = Number(),
+            ["value"] = Number(),
+            ["expected_spds_token"] = Token(),
+            ["previous_template_id"] = Nullable(Text()),
+            ["template_id"] = Nullable(Text())
         });
         result["properties"]!["previous_step_count"] = Index();
         result["properties"]!["step_count"] = Index();
@@ -342,8 +413,11 @@ internal static class SpdsSchema
         return result;
     }
 
-    private static JsonObject StairParameters() => new() { ["enum"] = new JsonArray("height", "width", "step_depth", "step_count",
-        "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right") };
+    private static JsonObject StairParameters() => new()
+    {
+        ["enum"] = new JsonArray("height", "width", "step_depth", "step_count",
+        "run", "first_step_offset", "last_step_offset", "start_left", "start_right", "end_left", "end_right")
+    };
 
     private static JsonObject OpeningParameters() => new() { ["enum"] = new JsonArray("width", "height", "length", "sill_height") };
 
@@ -364,9 +438,12 @@ internal static class SpdsSchema
         handles["maxItems"] = 1;
         var operation = Object(new JsonObject
         {
-            ["operation"] = new JsonObject { ["const"] = SpdsOpeningProperties.Operation }, ["handles"] = handles,
-            ["expected_spds_token"] = Token(), ["parameter"] = OpeningPropertyParameters(),
-            ["expected_value"] = OpeningPropertyValue(), ["value"] = OpeningPropertyValue()
+            ["operation"] = new JsonObject { ["const"] = SpdsOpeningProperties.Operation },
+            ["handles"] = handles,
+            ["expected_spds_token"] = Token(),
+            ["parameter"] = OpeningPropertyParameters(),
+            ["expected_value"] = OpeningPropertyValue(),
+            ["value"] = OpeningPropertyValue()
         });
         operation["description"] = "Set one native SPDS door or window property. mirror_x and mirror_y are booleans. representation is Full or Simple. panel_position is a signed frame offset in millimeters for an attached window. station_from_wall_start moves an attached opening along a verified straight wall, in millimeters from the wall's native start point. Preview checks the wall footprint and overlap with other openings. Read current values and editable_parameters from inspect_objects with sections:[\"spds\"].";
         operation["allOf"] = new JsonArray(
@@ -385,8 +462,11 @@ internal static class SpdsSchema
 
     internal static JsonObject OpeningPropertyChange(JsonObject reference) => Object(new JsonObject
     {
-        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") },
-        ["parameter"] = OpeningPropertyParameters(), ["previous_value"] = OpeningPropertyValue(), ["value"] = OpeningPropertyValue(),
+        ["ref"] = reference.DeepClone(),
+        ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") },
+        ["parameter"] = OpeningPropertyParameters(),
+        ["previous_value"] = OpeningPropertyValue(),
+        ["value"] = OpeningPropertyValue(),
         ["expected_spds_token"] = Token()
     });
 
@@ -407,9 +487,12 @@ internal static class SpdsSchema
         handles["maxItems"] = 1;
         var operation = Object(new JsonObject
         {
-            ["operation"] = new JsonObject { ["const"] = SpdsOpeningCatalog.Operation }, ["handles"] = handles,
-            ["expected_catalog_token"] = Token(), ["parameter"] = CatalogParameter(),
-            ["expected_value"] = CatalogValue(), ["value"] = CatalogValue()
+            ["operation"] = new JsonObject { ["const"] = SpdsOpeningCatalog.Operation },
+            ["handles"] = handles,
+            ["expected_catalog_token"] = Token(),
+            ["parameter"] = CatalogParameter(),
+            ["expected_value"] = CatalogValue(),
+            ["value"] = CatalogValue()
         });
         operation["description"] = "Edit one observed native SPDS door or window catalog field in Model Space. Use catalog.fields and catalog.expected_catalog_token from inspect_objects with sections:[\"spds\"]. Edit only a field marked editable. For floor and template, use a listed choice. opening_angle is a native degrees string. Widths, quarter dimensions and elevations are millimeters. Editing either leaf width recalculates the other while preserving total opening width. Changing a detached opening's template can reset profile dimensions and change available fields. Preview with validate_only.";
         operation["allOf"] = new JsonArray(
@@ -423,9 +506,13 @@ internal static class SpdsSchema
 
     internal static JsonObject OpeningCatalogChange(JsonObject reference) => Object(new JsonObject
     {
-        ["ref"] = reference.DeepClone(), ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") },
-        ["parameter"] = CatalogParameter(), ["previous_value"] = CatalogValue(), ["value"] = CatalogValue(),
-        ["expected_catalog_token"] = Token(), ["changed_parameters"] = Array(Text())
+        ["ref"] = reference.DeepClone(),
+        ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") },
+        ["parameter"] = CatalogParameter(),
+        ["previous_value"] = CatalogValue(),
+        ["value"] = CatalogValue(),
+        ["expected_catalog_token"] = Token(),
+        ["changed_parameters"] = Array(Text())
     });
 
     private static JsonObject OpeningCatalogInventory() => Object(new JsonObject
@@ -434,33 +521,53 @@ internal static class SpdsSchema
         ["unavailable_fields"] = Array(Text()),
         ["fields"] = Array(Object(new JsonObject
         {
-            ["parameter"] = Text(), ["native_key"] = Text(), ["label"] = Text(),
+            ["parameter"] = Text(),
+            ["native_key"] = Text(),
+            ["label"] = Text(),
             ["value_type"] = new JsonObject { ["enum"] = new JsonArray("string", "number", "boolean") },
-            ["value"] = CatalogValue(), ["editable"] = new JsonObject { ["type"] = "boolean" },
-            ["blocked_reason"] = Nullable(Text()), ["choices"] = Array(Text())
+            ["value"] = CatalogValue(),
+            ["editable"] = new JsonObject { ["type"] = "boolean" },
+            ["blocked_reason"] = Nullable(Text()),
+            ["choices"] = Array(Text())
         }))
     });
 
     internal static JsonObject OpeningInventory(JsonObject reference) => Object(new JsonObject
     {
-        ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") }, ["ref"] = reference.DeepClone(),
-        ["height"] = Number(), ["sill_height"] = Number(), ["length"] = Number(), ["width"] = Number(),
-        ["origin"] = Array(Number()), ["insertion"] = Array(Number()), ["wall_handle"] = Nullable(Text()), ["wall_height"] = Nullable(Number()),
-        ["angle"] = Number(), ["scale"] = Array(Number()), ["mirror"] = new JsonObject { ["type"] = "boolean" },
-        ["mirror_x"] = new JsonObject { ["type"] = "boolean" }, ["mirror_y"] = new JsonObject { ["type"] = "boolean" },
-        ["representation"] = Text(), ["panel_position"] = Nullable(Number()),
+        ["kind"] = new JsonObject { ["enum"] = new JsonArray("door", "window") },
+        ["ref"] = reference.DeepClone(),
+        ["height"] = Number(),
+        ["sill_height"] = Number(),
+        ["length"] = Number(),
+        ["width"] = Number(),
+        ["origin"] = Array(Number()),
+        ["insertion"] = Array(Number()),
+        ["wall_handle"] = Nullable(Text()),
+        ["wall_height"] = Nullable(Number()),
+        ["angle"] = Number(),
+        ["scale"] = Array(Number()),
+        ["mirror"] = new JsonObject { ["type"] = "boolean" },
+        ["mirror_x"] = new JsonObject { ["type"] = "boolean" },
+        ["mirror_y"] = new JsonObject { ["type"] = "boolean" },
+        ["representation"] = Text(),
+        ["panel_position"] = Nullable(Number()),
         ["station_from_wall_start"] = Nullable(Number()),
-        ["catalog"] = Nullable(OpeningCatalogInventory()), ["catalog_unavailable_reason"] = Nullable(Text()),
+        ["catalog"] = Nullable(OpeningCatalogInventory()),
+        ["catalog_unavailable_reason"] = Nullable(Text()),
         ["bounds_wcs"] = BoundsWcs(),
         ["wall_link"] = new JsonObject { ["enum"] = new JsonArray("verified", "unverified", "detached") },
-        ["template_id"] = Nullable(Text()), ["editable_parameters"] = Array(
+        ["template_id"] = Nullable(Text()),
+        ["editable_parameters"] = Array(
             new JsonObject { ["anyOf"] = new JsonArray(OpeningParameters(), OpeningPropertyParameters()) }),
         ["blocked_parameters"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Text() },
         ["expected_spds_token"] = Token()
     });
 
-    private static JsonObject FormatParameter() => new() { ["enum"] = new JsonArray("sheet", "sheet_count", "centring_marks",
-        "horizontal", "zones", "additional_fields", "dimension_scale", "first_zone", "size") };
+    private static JsonObject FormatParameter() => new()
+    {
+        ["enum"] = new JsonArray("sheet", "sheet_count", "centring_marks",
+        "horizontal", "zones", "additional_fields", "dimension_scale", "first_zone", "size")
+    };
 
     private static JsonObject FormatSize() => new() { ["enum"] = new JsonArray("A0", "A1", "A2", "A3", "A4") };
 
@@ -477,9 +584,12 @@ internal static class SpdsSchema
         handles["maxItems"] = 1;
         var operation = Object(new JsonObject
         {
-            ["operation"] = new JsonObject { ["const"] = SpdsFormat.Operation }, ["handles"] = handles,
-            ["expected_format_token"] = Token(), ["parameter"] = FormatParameter(),
-            ["expected_value"] = FormatValue(), ["value"] = FormatValue()
+            ["operation"] = new JsonObject { ["const"] = SpdsFormat.Operation },
+            ["handles"] = handles,
+            ["expected_format_token"] = Token(),
+            ["parameter"] = FormatParameter(),
+            ["expected_value"] = FormatValue(),
+            ["value"] = FormatValue()
         });
         operation["description"] = "Edit one native SPDS format property in Model or on the active ordinary Paper sheet. Sheet numbers require manual numbering. Size and orientation apply to standard A0–A4 formats, with the original placement retained. first_zone also updates the derived last zone. Use the current token and the current value from inspect_objects, and preview with validate_only.";
         operation["allOf"] = new JsonArray(
@@ -493,22 +603,40 @@ internal static class SpdsSchema
 
     internal static JsonObject FormatInventory(JsonObject reference) => Object(new JsonObject
     {
-        ["kind"] = new JsonObject { ["const"] = "format" }, ["ref"] = reference.DeepClone(), ["designation"] = Text(),
-        ["centring_marks"] = new JsonObject { ["type"] = "boolean" }, ["size"] = Text(), ["format_type"] = Text(),
-        ["width"] = Index(), ["height"] = Index(), ["horizontal"] = new JsonObject { ["type"] = "boolean" },
-        ["origin"] = Array(Number()), ["direction"] = Array(Number()), ["autonumber"] = new JsonObject { ["type"] = "boolean" },
-        ["sheet"] = new JsonObject { ["type"] = "integer" }, ["sheet_count"] = new JsonObject { ["type"] = "integer" },
+        ["kind"] = new JsonObject { ["const"] = "format" },
+        ["ref"] = reference.DeepClone(),
+        ["designation"] = Text(),
+        ["centring_marks"] = new JsonObject { ["type"] = "boolean" },
+        ["size"] = Text(),
+        ["format_type"] = Text(),
+        ["width"] = Index(),
+        ["height"] = Index(),
+        ["horizontal"] = new JsonObject { ["type"] = "boolean" },
+        ["origin"] = Array(Number()),
+        ["direction"] = Array(Number()),
+        ["autonumber"] = new JsonObject { ["type"] = "boolean" },
+        ["sheet"] = new JsonObject { ["type"] = "integer" },
+        ["sheet_count"] = new JsonObject { ["type"] = "integer" },
         ["sheet_text"] = Nullable(Text()),
-        ["sheet_count_text"] = Nullable(Text()), ["dimension_scale"] = Number(), ["template"] = Number(),
-        ["zones"] = new JsonObject { ["type"] = "boolean" }, ["first_zone"] = new JsonObject { ["type"] = "integer" },
-        ["last_zone"] = new JsonObject { ["type"] = "integer" }, ["additional_fields"] = new JsonObject { ["type"] = "boolean" },
-        ["text_style"] = Nullable(Text()), ["print_area"] = new JsonObject { ["type"] = "integer" },
-        ["editable_parameters"] = Array(FormatParameter()), ["expected_format_token"] = Token()
+        ["sheet_count_text"] = Nullable(Text()),
+        ["dimension_scale"] = Number(),
+        ["template"] = Number(),
+        ["zones"] = new JsonObject { ["type"] = "boolean" },
+        ["first_zone"] = new JsonObject { ["type"] = "integer" },
+        ["last_zone"] = new JsonObject { ["type"] = "integer" },
+        ["additional_fields"] = new JsonObject { ["type"] = "boolean" },
+        ["text_style"] = Nullable(Text()),
+        ["print_area"] = new JsonObject { ["type"] = "integer" },
+        ["editable_parameters"] = Array(FormatParameter()),
+        ["expected_format_token"] = Token()
     });
 
     internal static JsonObject FormatChange(JsonObject reference) => Object(new JsonObject
     {
-        ["ref"] = reference.DeepClone(), ["parameter"] = FormatParameter(), ["previous_value"] = FormatValue(),
-        ["value"] = FormatValue(), ["expected_format_token"] = Token()
+        ["ref"] = reference.DeepClone(),
+        ["parameter"] = FormatParameter(),
+        ["previous_value"] = FormatValue(),
+        ["value"] = FormatValue(),
+        ["expected_format_token"] = Token()
     });
 }

@@ -140,8 +140,12 @@ internal static partial class CadSpdsAxisLabels
                 !Close(distance, actual) : observed.spacing_from_previous.HasValue))
                 throw new DomainException("SPDS_AXIS_SPACING_READBACK_MISMATCH", "The verified axes did not move to the requested pitch.",
                     false, new { direction = old.direction, axis_index = old.index, requested = wantedSpacing, actual = observed.spacing_from_previous });
-            axes[i] = old with { geometry = observed.geometry, spacing_from_previous = observed.spacing_from_previous,
-                markers = old.markers.Select((marker, index) => marker with { center_ocs = observed.markers[index].center_ocs }).ToArray() };
+            axes[i] = old with
+            {
+                geometry = observed.geometry,
+                spacing_from_previous = observed.spacing_from_previous,
+                markers = old.markers.Select((marker, index) => marker with { center_ocs = observed.markers[index].center_ocs }).ToArray()
+            };
         }
         return before with { axes = axes };
     }

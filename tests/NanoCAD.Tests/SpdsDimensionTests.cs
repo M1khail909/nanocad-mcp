@@ -11,13 +11,22 @@ internal static class SpdsDimensionTests
             var token = new string('A', 64);
             object Item(string parameter, object before, object after, string? expectedToken = null) => new
             {
-                operation = SpdsOpeningCatalog.Operation, handles = new[] { "40FD" },
-                expected_catalog_token = expectedToken ?? token, parameter, expected_value = before, value = after
+                operation = SpdsOpeningCatalog.Operation,
+                handles = new[] { "40FD" },
+                expected_catalog_token = expectedToken ?? token,
+                parameter,
+                expected_value = before,
+                value = after
             };
             ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
-                expected_revision = "1", units = "Millimeters", target_space = space, operations
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = space,
+                operations
             }));
             void Reject(string space, params object[] operations)
             {
@@ -25,10 +34,10 @@ internal static class SpdsDimensionTests
                 catch (DomainException) { return; }
                 throw new Exception("The invalid opening catalog edit was accepted.");
             }
-            if (((SpdsOpeningCatalogEdit)Parse("model", Item("position", "ОК1", "ОК2")).Operations.Single()).Value is not "ОК2" ||
+            if (((SpdsOpeningCatalogEdit)Parse("model", Item("position", "\u041E\u041A1", "\u041E\u041A2")).Operations.Single()).Value is not "\u041E\u041A2" ||
                 ((SpdsOpeningCatalogEdit)Parse("model", Item("frame_thickness", 95, 105)).Operations.Single()).Value is not 105d ||
                 ((SpdsOpeningCatalogEdit)Parse("model", Item("second_leaf_width", 370, 400)).Operations.Single()).Value is not 400d ||
-                ((SpdsOpeningCatalogEdit)Parse("model", Item("template_name", "Окно", "Окно с четвертью")).Operations.Single()).Value is not "Окно с четвертью" ||
+                ((SpdsOpeningCatalogEdit)Parse("model", Item("template_name", "\u041E\u043A\u043D\u043E", "\u041E\u043A\u043D\u043E \u0441 \u0447\u0435\u0442\u0432\u0435\u0440\u0442\u044C\u044E")).Operations.Single()).Value is not "\u041E\u043A\u043D\u043E \u0441 \u0447\u0435\u0442\u0432\u0435\u0440\u0442\u044C\u044E" ||
                 ((SpdsOpeningCatalogEdit)Parse("model", Item("show_swing_radius", false, true)).Operations.Single()).Value is not true)
                 throw new Exception("Typed opening catalog values did not round-trip.");
             Reject("model", Item("area", 1.21, 2));
@@ -37,10 +46,10 @@ internal static class SpdsDimensionTests
             Reject("model", Item("frame_thickness", 95, 0));
             Reject("model", Item("quarter_width", 120, 0));
             Reject("model", Item("second_leaf_width", 370, 0));
-            Reject("model", Item("leaf_type", "Глухое", "Остеклённое"));
+            Reject("model", Item("leaf_type", "\u0413\u043B\u0443\u0445\u043E\u0435", "\u041E\u0441\u0442\u0435\u043A\u043B\u0451\u043D\u043D\u043E\u0435"));
             Reject("model", Item("number", "1", "7", "bad-token"));
-            Reject("model", Item("note", "", "строка\nстрока"));
-            Reject("model", Item("number", "1", "7"), Item("name", "", "Окно"));
+            Reject("model", Item("note", "", "\u0441\u0442\u0440\u043E\u043A\u0430\n\u0441\u0442\u0440\u043E\u043A\u0430"));
+            Reject("model", Item("number", "1", "7"), Item("name", "", "\u041E\u043A\u043D\u043E"));
             Reject("paper", Item("number", "1", "7"));
 
             var schema = ToolCatalog.Tools.Single(tool => tool.Name == "nanocad.modify_entities").InputSchema;
@@ -55,13 +64,22 @@ internal static class SpdsDimensionTests
         {
             object Item(string parameter, object previous, object value) => new
             {
-                operation = SpdsOpeningProperties.Operation, handles = new[] { "40FF" },
-                expected_spds_token = new string('C', 64), parameter, expected_value = previous, value
+                operation = SpdsOpeningProperties.Operation,
+                handles = new[] { "40FF" },
+                expected_spds_token = new string('C', 64),
+                parameter,
+                expected_value = previous,
+                value
             };
             ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
-                expected_revision = "1", units = "Millimeters", target_space = space, operations
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = space,
+                operations
             }));
             void Reject(string space, params object[] operations)
             {
@@ -88,13 +106,23 @@ internal static class SpdsDimensionTests
             var token = new string('A', 64);
             object Item(string parameter = "height", double value = 3200, object? allowTemplateDetach = null) => new
             {
-                operation = SpdsDimensions.WallOperation, handles = new[] { "636" }, expected_spds_token = token,
-                parameter, expected_value = 3000, value, allow_template_detach = allowTemplateDetach ?? false
+                operation = SpdsDimensions.WallOperation,
+                handles = new[] { "636" },
+                expected_spds_token = token,
+                parameter,
+                expected_value = 3000,
+                value,
+                allow_template_detach = allowTemplateDetach ?? false
             };
             ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
-                expected_revision = "1", units = "Millimeters", target_space = space, operations
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = space,
+                operations
             }));
             static void Reject(Action action, string? code = null)
             {
@@ -114,8 +142,13 @@ internal static class SpdsDimensionTests
             Reject(() => Parse("model", Item("layer_thickness", 130)));
             object Layer(object index, string parameter = "layer_thickness") => new
             {
-                operation = SpdsDimensions.WallOperation, handles = new[] { "636" }, expected_spds_token = token,
-                parameter, expected_value = 100, value = 130, layer_index = index
+                operation = SpdsDimensions.WallOperation,
+                handles = new[] { "636" },
+                expected_spds_token = token,
+                parameter,
+                expected_value = 100,
+                value = 130,
+                layer_index = index
             };
             if (((SpdsDimensionEdit)Parse("model", Layer(1)).Operations.Single()).LayerIndex != 1)
                 throw new Exception("The layer index was lost.");
@@ -139,13 +172,22 @@ internal static class SpdsDimensionTests
         {
             object Item(string parameter, object before, object after) => new
             {
-                operation = SpdsWallProperties.Operation, handles = new[] { "636" }, expected_spds_token = new string('A', 64),
-                parameter, expected_value = before, value = after
+                operation = SpdsWallProperties.Operation,
+                handles = new[] { "636" },
+                expected_spds_token = new string('A', 64),
+                parameter,
+                expected_value = before,
+                value = after
             };
             ModifyArguments Parse(string space, object operation) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
-                expected_revision = "1", units = "Millimeters", target_space = space, operations = new[] { operation }
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = space,
+                operations = new[] { operation }
             }));
             void Reject(string space, object operation)
             {
@@ -164,45 +206,52 @@ internal static class SpdsDimensionTests
 
             Dictionary<string, object?> Layer(string parameter, object? previous, object value) => new()
             {
-                ["operation"] = SpdsWallProperties.Operation, ["handles"] = new[] { "636" },
-                ["expected_spds_token"] = new string('A', 64), ["parameter"] = parameter,
-                ["expected_value"] = previous, ["value"] = value, ["layer_index"] = 1
+                ["operation"] = SpdsWallProperties.Operation,
+                ["handles"] = new[] { "636" },
+                ["expected_spds_token"] = new string('A', 64),
+                ["parameter"] = parameter,
+                ["expected_value"] = previous,
+                ["value"] = value,
+                ["layer_index"] = 1
             };
-            var material = Layer("layer_material", null, "Бетон");
+            var material = Layer("layer_material", null, "\u0411\u0435\u0442\u043E\u043D");
             material["allow_template_detach"] = true;
             if (Parse("model", material).Operations.Single() is not SpdsWallPropertyEdit
-                    { LayerIndex: 1, ExpectedValue: null, Value: "Бетон", AllowTemplateDetach: true } ||
+                { LayerIndex: 1, ExpectedValue: null, Value: "\u0411\u0435\u0442\u043E\u043D", AllowTemplateDetach: true } ||
                 Parse("model", Layer("layer_position", 1, 0)).Operations.Single() is not SpdsWallPropertyEdit
-                    { LayerIndex: 1, ExpectedValue: 1, Value: 0 } ||
+                { LayerIndex: 1, ExpectedValue: 1, Value: 0 } ||
                 Parse("model", Layer("layer_priority", -1, 30)).Operations.Single() is not SpdsWallPropertyEdit
-                    { ExpectedValue: -1, Value: 30 } ||
+                { ExpectedValue: -1, Value: 30 } ||
                 Parse("model", Item("components_are_reversed", false, true)).Operations.Single() is not SpdsWallPropertyEdit
-                    { ExpectedValue: false, Value: true })
+                { ExpectedValue: false, Value: true })
                 throw new Exception("The layer operations lost a typed value or their source index.");
-            Reject("model", Item("layer_material", "Кирпич", "Бетон"));
-            Reject("model", Layer("layer_material", "Кирпич", "\r\n"));
+            Reject("model", Item("layer_material", "\u041A\u0438\u0440\u043F\u0438\u0447", "\u0411\u0435\u0442\u043E\u043D"));
+            Reject("model", Layer("layer_material", "\u041A\u0438\u0440\u043F\u0438\u0447", "\r\n"));
             Reject("model", Layer("layer_position", 1, -1));
             Reject("model", Layer("layer_priority", 10, 4.5));
             Reject("model", Layer("components_are_reversed", false, true));
             Reject("model", Layer("wall_type", "Main", "Internal"));
-            var inserted = Layer("layer_insert", 3, new { material = "Бетон", thickness = 62.5 });
+            var inserted = Layer("layer_insert", 3, new { material = "\u0411\u0435\u0442\u043E\u043D", thickness = 62.5 });
             var removed = Layer("layer_remove", 3, false);
             removed["value"] = null;
             if (Parse("model", inserted).Operations.Single() is not SpdsWallPropertyEdit
-                    { LayerIndex: 1, ExpectedValue: 3, Value: SpdsWallLayerAddition { Material: "Бетон", Thickness: 62.5 } } ||
+                { LayerIndex: 1, ExpectedValue: 3, Value: SpdsWallLayerAddition { Material: "\u0411\u0435\u0442\u043E\u043D", Thickness: 62.5 } } ||
                 Parse("model", removed).Operations.Single() is not SpdsWallPropertyEdit { LayerIndex: 1, ExpectedValue: 3, Value: null })
                 throw new Exception("Wall composition edits lost their index, layer count or material definition.");
-            Reject("model", Layer("layer_insert", 3, new { material = "Бетон", thickness = 0 }));
-            Reject("model", Layer("layer_insert", 3, new { material = "Бетон", thickness = 75, priority = 10 }));
-            Reject("model", Layer("layer_insert", 0, new { material = "Бетон", thickness = 75 }));
+            Reject("model", Layer("layer_insert", 3, new { material = "\u0411\u0435\u0442\u043E\u043D", thickness = 0 }));
+            Reject("model", Layer("layer_insert", 3, new { material = "\u0411\u0435\u0442\u043E\u043D", thickness = 75, priority = 10 }));
+            Reject("model", Layer("layer_insert", 0, new { material = "\u0411\u0435\u0442\u043E\u043D", thickness = 75 }));
             Reject("model", Layer("layer_remove", 3, 1));
             removed.Remove("value");
             Reject("model", removed);
-            var oldHatch = new { type = "custom", pattern = "Кирпич", scale = 0.2, angle = 0 };
+            var oldHatch = new { type = "custom", pattern = "\u041A\u0438\u0440\u043F\u0438\u0447", scale = 0.2, angle = 0 };
             if (Parse("model", Layer("layer_hatch", oldHatch, new { type = "predefined", pattern = "ANSI31", scale = 0.65, angle = Math.PI / 6 }))
-                    .Operations.Single() is not SpdsWallPropertyEdit { LayerIndex: 1,
-                    ExpectedValue: SpdsWallHatchSpec { type: "custom", pattern: "Кирпич", scale: 0.2 },
-                    Value: SpdsWallHatchSpec { type: "predefined", pattern: "ANSI31", scale: 0.65, angle: not null } } ||
+                    .Operations.Single() is not SpdsWallPropertyEdit
+                    {
+                        LayerIndex: 1,
+                        ExpectedValue: SpdsWallHatchSpec { type: "custom", pattern: "\u041A\u0438\u0440\u043F\u0438\u0447", scale: 0.2 },
+                        Value: SpdsWallHatchSpec { type: "predefined", pattern: "ANSI31", scale: 0.65, angle: not null }
+                    } ||
                 Parse("model", Layer("layer_hatch", oldHatch, new { type = "lines", spacing = 0.4, angle = 0 })).Operations.Single()
                     is not SpdsWallPropertyEdit { Value: SpdsWallHatchSpec { type: "lines", spacing: 0.4 } })
                 throw new Exception("Wall hatch edits lost the type, pattern, scale, angle or line spacing.");
@@ -217,8 +266,12 @@ internal static class SpdsDimensionTests
         {
             ModifyArguments Parse(string parameter, double value) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
-                expected_revision = "1", units = "Millimeters", target_space = "model",
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = "model",
                 operations = new[] { new { operation = SpdsDimensions.StairOperation, handles = new[] { "12EB" },
                     expected_spds_token = new string('B', 64), parameter, expected_value = parameter == "step_count" ? 11 : 1200, value } }
             }));
@@ -246,8 +299,12 @@ internal static class SpdsDimensionTests
         {
             ModifyArguments Parse(string parameter, double value) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
-                expected_revision = "1", units = "Millimeters", target_space = "model",
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = "model",
                 operations = new[] { new { operation = SpdsDimensions.OpeningOperation, handles = new[] { "40FF" },
                     expected_spds_token = new string('C', 64), parameter, expected_value = 900, value } }
             }));

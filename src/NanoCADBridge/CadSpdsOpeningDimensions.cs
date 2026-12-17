@@ -104,14 +104,29 @@ internal static partial class CadSpdsDimensions
         var catalog = ReadCatalog(native, opening, cancel);
         return new
         {
-            opening.kind, opening.@ref, opening.height, opening.sill_height, opening.length, opening.width,
-            opening.origin, opening.insertion, opening.angle, opening.scale, opening.mirror, opening.mirror_x, opening.mirror_y,
+            opening.kind,
+            opening.@ref,
+            opening.height,
+            opening.sill_height,
+            opening.length,
+            opening.width,
+            opening.origin,
+            opening.insertion,
+            opening.angle,
+            opening.scale,
+            opening.mirror,
+            opening.mirror_x,
+            opening.mirror_y,
             bounds_wcs = ReadSpdsBounds(entity, cancel),
-            opening.representation, opening.panel_position, opening.wall_handle, wall_height = opening.wall?.height,
+            opening.representation,
+            opening.panel_position,
+            opening.wall_handle,
+            wall_height = opening.wall?.height,
             station_from_wall_start = OpeningStation(opening),
             wall_link = opening.wall != null ? "verified" : opening.wall_handle != null ? "unverified" : "detached",
             template_id = TemplateId(opening.template_id),
-            catalog = catalog.Data, catalog_unavailable_reason = catalog.Error,
+            catalog = catalog.Data,
+            catalog_unavailable_reason = catalog.Error,
             editable_parameters = parameters.Where(parameter => OpeningBlockReason(opening, parameter) == null).ToArray(),
             blocked_parameters = parameters.Where(parameter => OpeningBlockReason(opening, parameter) != null)
                 .ToDictionary(parameter => parameter, parameter => OpeningBlockReason(opening, parameter)),
@@ -192,8 +207,11 @@ internal static partial class CadSpdsDimensions
         double depth = parameter == "length" ? actual : before.length;
         var wall = before.wall;
         if (wall != null)
-            wall = wall with { openings = wall.openings.Select(opening => opening.handle == before.@ref.handle
-                ? UpdatedOpening(opening) : opening).ToArray() };
+            wall = wall with
+            {
+                openings = wall.openings.Select(opening => opening.handle == before.@ref.handle
+                ? UpdatedOpening(opening) : opening).ToArray()
+            };
         return before with { height = height, sill_height = sill, width = width, length = depth, wall = wall };
 
         Opening UpdatedOpening(Opening opening)

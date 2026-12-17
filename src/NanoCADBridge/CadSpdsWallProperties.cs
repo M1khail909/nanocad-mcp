@@ -34,8 +34,10 @@ internal static partial class CadSpdsDimensions
 
     private static object? WallProperty(WallState wall, SpdsWallPropertyEdit edit) => edit.Parameter switch
     {
-        "justification" => wall.justification, "baseline_offset" => wall.baseline[7],
-        "representation" => wall.representation, "wall_type" => wall.wall_type,
+        "justification" => wall.justification,
+        "baseline_offset" => wall.baseline[7],
+        "representation" => wall.representation,
+        "wall_type" => wall.wall_type,
         "layer_material" => wall.materials[edit.LayerIndex!.Value].name,
         "layer_priority" => wall.materials[edit.LayerIndex!.Value].priority,
         "layer_hatch" => WallHatchSettings(wall.materials[edit.LayerIndex!.Value].hatch),
@@ -60,7 +62,8 @@ internal static partial class CadSpdsDimensions
             return names;
         }
         catch (Exception error) when (error is InvalidOperationException or ExternalException ||
-            error is DomainException { Error.code: "RESPONSE_LIMIT_EXCEEDED" }) { return []; }
+            error is DomainException { Error.code: "RESPONSE_LIMIT_EXCEEDED" })
+        { return []; }
     }
 
     private static double AxisReferenceOffset(WallState wall) => wall.justification switch
@@ -146,39 +149,39 @@ internal static partial class CadSpdsDimensions
             case "layer_insert": wall.Materials.Insert(edit.LayerIndex!.Value, prepared.Composition!.Insertion!); break;
             case "layer_remove": wall.Materials.RemoveAt(edit.LayerIndex!.Value); break;
             case "layer_hatch":
-            {
-                var layers = wall.Materials;
-                int index = edit.LayerIndex!.Value;
-                var layer = (MaterialLayer)layers[index].Clone();
-                using var geometry = UpdatedWallHatch(layer.Hatch, (SpdsWallHatchSpec)edit.Value!);
-                layer.Hatch = geometry;
-                layers[index] = layer;
-                break;
-            }
+                {
+                    var layers = wall.Materials;
+                    int index = edit.LayerIndex!.Value;
+                    var layer = (MaterialLayer)layers[index].Clone();
+                    using var geometry = UpdatedWallHatch(layer.Hatch, (SpdsWallHatchSpec)edit.Value!);
+                    layer.Hatch = geometry;
+                    layers[index] = layer;
+                    break;
+                }
             case "layer_position":
-            {
-                var layers = wall.Materials;
-                int index = edit.LayerIndex!.Value;
-                var moved = (MaterialLayer)layers[index].Clone();
-                layers.RemoveAt(index);
-                layers.Insert((int)edit.Value!, moved);
-                break;
-            }
+                {
+                    var layers = wall.Materials;
+                    int index = edit.LayerIndex!.Value;
+                    var moved = (MaterialLayer)layers[index].Clone();
+                    layers.RemoveAt(index);
+                    layers.Insert((int)edit.Value!, moved);
+                    break;
+                }
             case "layer_material":
             case "layer_priority":
-            {
-                var layers = wall.Materials;
-                int index = edit.LayerIndex!.Value;
-                var layer = (MaterialLayer)layers[index].Clone();
-                if (prepared.Material is { } material)
                 {
-                    layer.Material = material;
-                    layer.Hatch = material.Hatch;
+                    var layers = wall.Materials;
+                    int index = edit.LayerIndex!.Value;
+                    var layer = (MaterialLayer)layers[index].Clone();
+                    if (prepared.Material is { } material)
+                    {
+                        layer.Material = material;
+                        layer.Hatch = material.Hatch;
+                    }
+                    else layer.Priority = (int)edit.Value!;
+                    layers[index] = layer;
+                    break;
                 }
-                else layer.Priority = (int)edit.Value!;
-                layers[index] = layer;
-                break;
-            }
             default: throw new InvalidOperationException("Unsupported native wall property.");
         }
     }
@@ -211,8 +214,11 @@ internal static partial class CadSpdsDimensions
             if (!Near(after.baseline[0], before.baseline[0] + dx) || !Near(after.baseline[1], before.baseline[1] + dy) ||
                 !Near(after.baseline[3], before.baseline[3] + dx) || !Near(after.baseline[4], before.baseline[4] + dy))
                 throw new DomainException("SPDS_WALL_AXIS_READBACK_MISMATCH", "The wall reference line did not retain the verified alignment.");
-            expected = expected with { baseline = [after.baseline[0], after.baseline[1], before.baseline[2],
-                after.baseline[3], after.baseline[4], before.baseline[5], before.baseline[6], expected.baseline[7]] };
+            expected = expected with
+            {
+                baseline = [after.baseline[0], after.baseline[1], before.baseline[2],
+                after.baseline[3], after.baseline[4], before.baseline[5], before.baseline[6], expected.baseline[7]]
+            };
         }
         bool footprintMatches = afterBounds is { } observed && WallFootprintsMatch(prepared.ExpectedBounds, observed);
         var token = SpdsAxisLabels.Token(after);
@@ -222,8 +228,13 @@ internal static partial class CadSpdsDimensions
             var fields = Wire.Element(expected).EnumerateObject().Where(field =>
                 field.Value.GetRawText() != actual.GetProperty(field.Name).GetRawText()).Select(field => field.Name).ToArray();
             throw new DomainException("SPDS_WALL_PROPERTY_READBACK_MISMATCH", "The native wall property and retained wall footprint could not be verified.",
-                false, new { changed_fields = fields, footprint_matches = footprintMatches, expected_thickness = expected.thickness,
-                    actual_thickness = after.thickness });
+                false, new
+                {
+                    changed_fields = fields,
+                    footprint_matches = footprintMatches,
+                    expected_thickness = expected.thickness,
+                    actual_thickness = after.thickness
+                });
         }
         return new(after.@ref, edit.Parameter, edit.ExpectedValue, edit.Parameter == "layer_position" ? edit.Value! : WallProperty(after, edit)!, token)
         {

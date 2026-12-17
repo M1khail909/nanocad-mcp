@@ -14,17 +14,44 @@ internal static partial class CadSpdsDimensions
 
     private static readonly IReadOnlyDictionary<string, string> CatalogNames = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["Template"] = "template_name", ["Floor"] = "floor", ["wallOpeningMark"] = "number", ["sPosition"] = "position",
-        ["sFillType"] = "fill_type", ["sDesignation"] = "name", ["sNote"] = "note", ["Facade"] = "facade",
-        ["sStandart"] = "designation", ["massa"] = "mass", ["rHfloor"] = "height_from_floor", ["Elevation"] = "elevation",
-        ["Label"] = "label", ["rLength"] = "width", ["H1"] = "height", ["rS"] = "area",
-        ["Representation"] = "representation", ["hh"] = "frame_offset", ["rDisp"] = "offset",
-        ["l1"] = "frame_thickness", ["l2"] = "second_frame_thickness", ["ang"] = "opening_angle",
-        ["Lch"] = "quarter_length", ["Hch"] = "quarter_width", ["sFloor"] = "floor_description",
-        ["rLength1"] = "first_leaf_width", ["rLength2"] = "second_leaf_width",
-        ["Producer"] = "manufacturer", ["Finishing"] = "finish", ["Handles"] = "handles", ["Lock"] = "lock",
-        ["Closer"] = "closer", ["Hinges"] = "hinges", ["Threshold"] = "threshold", ["Ei"] = "fire_rating",
-        ["Canvastype"] = "leaf_type", ["Acs"] = "access_control", ["Status"] = "procurement_status"
+        ["Template"] = "template_name",
+        ["Floor"] = "floor",
+        ["wallOpeningMark"] = "number",
+        ["sPosition"] = "position",
+        ["sFillType"] = "fill_type",
+        ["sDesignation"] = "name",
+        ["sNote"] = "note",
+        ["Facade"] = "facade",
+        ["sStandart"] = "designation",
+        ["massa"] = "mass",
+        ["rHfloor"] = "height_from_floor",
+        ["Elevation"] = "elevation",
+        ["Label"] = "label",
+        ["rLength"] = "width",
+        ["H1"] = "height",
+        ["rS"] = "area",
+        ["Representation"] = "representation",
+        ["hh"] = "frame_offset",
+        ["rDisp"] = "offset",
+        ["l1"] = "frame_thickness",
+        ["l2"] = "second_frame_thickness",
+        ["ang"] = "opening_angle",
+        ["Lch"] = "quarter_length",
+        ["Hch"] = "quarter_width",
+        ["sFloor"] = "floor_description",
+        ["rLength1"] = "first_leaf_width",
+        ["rLength2"] = "second_leaf_width",
+        ["Producer"] = "manufacturer",
+        ["Finishing"] = "finish",
+        ["Handles"] = "handles",
+        ["Lock"] = "lock",
+        ["Closer"] = "closer",
+        ["Hinges"] = "hinges",
+        ["Threshold"] = "threshold",
+        ["Ei"] = "fire_rating",
+        ["Canvastype"] = "leaf_type",
+        ["Acs"] = "access_control",
+        ["Status"] = "procurement_status"
     };
 
     private static class CatalogPropertyApi
@@ -123,7 +150,7 @@ internal static partial class CadSpdsDimensions
         if (value == null || value is double d && !double.IsFinite(d)) return null;
         string kind = value is bool ? "boolean" : value is double ? "number" : "string";
         string label = property.DisplayName;
-        string parameter = key == "hid" && label is "Радиус" or "Radius" ? "show_swing_radius" :
+        string parameter = key == "hid" && label is "\u0420\u0430\u0434\u0438\u0443\u0441" or "Radius" ? "show_swing_radius" :
             CatalogNames.TryGetValue(key, out var known) ? known : "native:" + key;
         string? blocked = CatalogBlock(opening, parameter, kind, property.IsReadOnly);
         if (blocked == null && (kind == "number" ? property.PropertyType != typeof(double) : property.PropertyType != value.GetType()))
@@ -228,8 +255,12 @@ internal static partial class CadSpdsDimensions
         {
             var mismatches = ChangedFields(expected, after.fields);
             throw new DomainException("SPDS_CATALOG_READBACK_MISMATCH", "Native readback did not confirm the requested catalog value and retained opening.",
-                false, new { mismatches, bounds_match = boundsMatch,
-                    retained_opening = SpdsAxisLabels.Token(opening) == SpdsAxisLabels.Token(before.opening) });
+                false, new
+                {
+                    mismatches,
+                    bounds_match = boundsMatch,
+                    retained_opening = SpdsAxisLabels.Token(opening) == SpdsAxisLabels.Token(before.opening)
+                });
         }
         string[] changedFields = ChangedFields(after.fields, before.fields);
         return new(opening.@ref, opening.kind, edit.Parameter, edit.ExpectedValue, field.value, token, changedFields);

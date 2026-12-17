@@ -7,7 +7,7 @@ internal static class SpdsAxisLabelTests
     internal static async Task Run(Func<string, Func<Task>, Task> test)
     {
         var token = new string('A', 64);
-        object Labels(string direction, int axisIndex, int markerIndex, string label = "Б") => new
+        object Labels(string direction, int axisIndex, int markerIndex, string label = "\u0411") => new
         {
             operation = SpdsAxisLabels.Operation,
             handles = new[] { "579" },
@@ -15,7 +15,7 @@ internal static class SpdsAxisLabelTests
             direction,
             axis_index = axisIndex,
             marker_index = markerIndex,
-            expected_label = "А",
+            expected_label = "\u0410",
             label
         };
         ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
@@ -38,11 +38,11 @@ internal static class SpdsAxisLabelTests
         await test("SPDS marker editing publishes a focused single-label operation", () =>
         {
             var edit = (SpdsAxisLabelEdit)Parse("model", Labels("y", 1, 0)).Operations.Single();
-            if (edit.Handle != "579" || edit.Direction != "y" || edit.AxisIndex != 1 || edit.ExpectedLabel != "А" || edit.Label != "Б")
+            if (edit.Handle != "579" || edit.Direction != "y" || edit.AxisIndex != 1 || edit.ExpectedLabel != "\u0410" || edit.Label != "\u0411")
                 throw new Exception("Axis marker binding did not round-trip.");
             Reject(() => Parse("model", Labels("standalone", 1, 0)));
             Reject(() => Parse("model", Labels("x", 0, -1)));
-            Reject(() => Parse("model", Labels("x", 0, 0, "Б\nВ")));
+            Reject(() => Parse("model", Labels("x", 0, 0, "\u0411\n\u0412")));
             Reject(() => Parse("paper", Labels("standalone", 0, 0)), "OUT_OF_SCOPE");
             Reject(() => Parse("model", Labels("x", 0, 0), Labels("x", 0, 1)), "INVALID_OPERATION_ORDER");
 
@@ -61,21 +61,21 @@ internal static class SpdsAxisLabelTests
         await test("SPDS marker editing preserves geometry and other markers and rejects stale text", () =>
         {
             SpdsAxisItem[] before = [new("x", 0, "linear", [5, 0, 5], true, false,
-                [new(0, "А", [0, 0, 0], 5), new(1, "А1", [0, 5, 0], 5)]),
+                [new(0, "\u0410", [0, 0, 0], 5), new(1, "\u04101", [0, 5, 0], 5)]),
                 new("y", 0, "linear", [2, 0, 1], true, false, [new(0, "1", [1, 0, 0], 5)])];
             var edit = (SpdsAxisLabelEdit)Parse("model", Labels("x", 0, 0)).Operations[0];
             var after = SpdsAxisLabels.ExpectedAxes(before, edit);
-            if (after[0].markers[0].label != "Б" || before[0].markers[0].label != "А" ||
+            if (after[0].markers[0].label != "\u0411" || before[0].markers[0].label != "\u0410" ||
                 after[0].markers[1] != before[0].markers[1] || after[0].geometry != before[0].geometry || after[1] != before[1] ||
                 SpdsAxisLabels.Token(before) == SpdsAxisLabels.Token(after))
                 throw new Exception("Unexpected marker or axis geometry change.");
-            Reject(() => SpdsAxisLabels.ExpectedAxes(before, edit with { ExpectedLabel = "Б" }), "PRECONDITION_FAILED");
+            Reject(() => SpdsAxisLabels.ExpectedAxes(before, edit with { ExpectedLabel = "\u0411" }), "PRECONDITION_FAILED");
             Reject(() => SpdsAxisLabels.ExpectedAxes(before, edit with { MarkerIndex = 5 }), "SPDS_AXIS_MARKER_NOT_FOUND");
             var automatic = new[] { before[0] with { naming_mode = "automatic_from_start" },
                 before[0] with { index = 1, naming_mode = "automatic_from_start" }, before[1] with { naming_mode = "automatic_from_end" } };
             Reject(() => SpdsAxisLabels.ExpectedAxes(automatic, edit), "SPDS_AUTOMATIC_NUMBERING");
             var manual = SpdsAxisLabels.ExpectedAxes(automatic, edit with { AllowManualNumbering = true });
-            if (manual[0].naming_mode != "manual" || manual[0].markers[0].label != "Б" || manual[1].naming_mode != "manual" ||
+            if (manual[0].naming_mode != "manual" || manual[0].markers[0].label != "\u0411" || manual[1].naming_mode != "manual" ||
                 manual[1].markers != automatic[1].markers || manual[2] != automatic[2])
                 throw new Exception("Manual numbering changed another direction or label.");
             return Task.CompletedTask;
@@ -85,8 +85,14 @@ internal static class SpdsAxisLabelTests
         {
             object Property(string field, string direction, int index, object before, object after) => new
             {
-                operation = SpdsAxisProperties.Operation, handles = new[] { "579" }, expected_axis_token = token,
-                direction, axis_index = index, parameter = field, expected_value = before, value = after
+                operation = SpdsAxisProperties.Operation,
+                handles = new[] { "579" },
+                expected_axis_token = token,
+                direction,
+                axis_index = index,
+                parameter = field,
+                expected_value = before,
+                value = after
             };
             const string spacing = "spacing_from_previous";
             var edit = (SpdsAxisPropertyEdit)Parse("model", Property(spacing, "x", 1, 4800, 5400)).Operations.Single();

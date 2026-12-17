@@ -55,10 +55,31 @@ internal static class CadSpdsFormats
         if (format.first_zone > 0 && format.last_zone >= format.first_zone) editable.Add("first_zone");
         return new
         {
-            format.kind, format.@ref, format.designation, format.centring_marks, format.size, format.format_type, format.width, format.height,
-            format.horizontal, format.origin, format.direction, format.autonumber, format.sheet, format.sheet_count, format.sheet_text,
-            format.sheet_count_text, format.dimension_scale, format.zones, format.first_zone, format.last_zone,
-            format.template, format.additional_fields, format.text_style, format.print_area, editable_parameters = editable,
+            format.kind,
+            format.@ref,
+            format.designation,
+            format.centring_marks,
+            format.size,
+            format.format_type,
+            format.width,
+            format.height,
+            format.horizontal,
+            format.origin,
+            format.direction,
+            format.autonumber,
+            format.sheet,
+            format.sheet_count,
+            format.sheet_text,
+            format.sheet_count_text,
+            format.dimension_scale,
+            format.zones,
+            format.first_zone,
+            format.last_zone,
+            format.template,
+            format.additional_fields,
+            format.text_style,
+            format.print_area,
+            editable_parameters = editable,
             expected_format_token = SpdsAxisLabels.Token(format)
         };
     }
@@ -74,7 +95,11 @@ internal static class CadSpdsFormats
 
     private static (int Short, int Long)? StandardDimensions(string size) => size switch
     {
-        "A0" => (841, 1189), "A1" => (594, 841), "A2" => (420, 594), "A3" => (297, 420), "A4" => (210, 297),
+        "A0" => (841, 1189),
+        "A1" => (594, 841),
+        "A2" => (420, 594),
+        "A3" => (297, 420),
+        "A4" => (210, 297),
         _ => null
     };
 
@@ -137,8 +162,14 @@ internal static class CadSpdsFormats
                 string size = edit.Parameter == "size" ? (string)edit.Value : before.size;
                 bool horizontal = edit.Parameter == "horizontal" ? (bool)edit.Value : before.horizontal;
                 var (shortSide, longSide) = StandardDimensions(size)!.Value;
-                expected = before with { horizontal = horizontal, size = size, designation = edit.Parameter == "size" ? size : before.designation,
-                    width = horizontal ? longSide : shortSide, height = horizontal ? shortSide : longSide };
+                expected = before with
+                {
+                    horizontal = horizontal,
+                    size = size,
+                    designation = edit.Parameter == "size" ? size : before.designation,
+                    width = horizontal ? longSide : shortSide,
+                    height = horizontal ? shortSide : longSide
+                };
             }
         }
         else if (edit.Parameter == "first_zone")
@@ -196,7 +227,7 @@ internal static class CadSpdsFormats
             return job.Error(started ? "WRITE_OUTCOME_UNKNOWN" : cause,
                 started ? "Inspect the current native format before any further edit." : error.Message,
                 started ? "unknown" : "not_started", context, new { cause, handle = edit.Handle, details = domain?.details }) with
-                { warnings = started ? [WriteRecovery.Warning] : [] };
+            { warnings = started ? [WriteRecovery.Warning] : [] };
         }
 
         try
