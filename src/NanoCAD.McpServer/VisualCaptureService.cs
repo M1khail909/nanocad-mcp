@@ -130,9 +130,27 @@ public static class VisualCaptureService
     {
         ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
         if (png.Length < 33 || png.Length > MaxPngBytes || !png.AsSpan(0, 8).SequenceEqual(signature) || !png.AsSpan(12, 4).SequenceEqual("IHDR"u8) ||
+            BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(8, 4)) != 13 ||
             BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)) != width || BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)) != height ||
-            width < 1 || height < 1 || width > maxEdge || height > maxEdge)
+            width < 1 || height < 1 || width > maxEdge || height > maxEdge || !HasCompletePngData(png))
             throw new DomainException("CAPTURE_IMAGE_LIMIT", "PNG is invalid or exceeds the image budget; request a smaller max_edge.");
+    }
+
+    private static bool HasCompletePngData(ReadOnlySpan<byte> png)
+    {
+        bool hasImageData = false;
+        var chunks = png[33..];
+        while (chunks.Length >= 12)
+        {
+            int length = BinaryPrimitives.ReadInt32BigEndian(chunks);
+            if (length < 0 || length > chunks.Length - 12) return false;
+            var type = chunks.Slice(4, 4);
+            if (type.SequenceEqual("IEND"u8)) return hasImageData && length == 0 && chunks.Length == 12;
+            if (type.SequenceEqual("IHDR"u8)) return false;
+            if (type.SequenceEqual("IDAT"u8) && length > 0) hasImageData = true;
+            chunks = chunks[(12 + length)..];
+        }
+        return false;
     }
     public static byte[] DecodeImage(JsonElement remote, int width, int height, int maxEdge)
     {
@@ -163,11 +181,15 @@ public static class VisualCaptureService
         return (Pixels("width"), Pixels("height"), Pixels("source_width"), Pixels("source_height"));
     }
 
+    internal static bool IsSupportedHostProcessName(string processName) =>
+        string.Equals(processName, "nCad", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(processName, "nCadS", StringComparison.OrdinalIgnoreCase);
+
     private static IntPtr Target(Descriptor descriptor, IntPtr expected = default)
     {
         using var p = Process.GetProcessById(descriptor.process_id);
         if (p.HasExited || p.StartTime.ToUniversalTime().Ticks != descriptor.process_start_utc_ticks || p.SessionId != descriptor.session_id ||
-            !string.Equals(p.ProcessName, "nCad", StringComparison.OrdinalIgnoreCase)) throw new DomainException("BRIDGE_UNAVAILABLE", "nanoCAD process identity changed.");
+            !IsSupportedHostProcessName(p.ProcessName)) throw new DomainException("BRIDGE_UNAVAILABLE", "nanoCAD process identity changed.");
         var handle = p.MainWindowHandle;
         GetWindowThreadProcessId(handle, out uint owner);
         if (handle == IntPtr.Zero || !IsWindow(handle) || owner != (uint)descriptor.process_id || expected != IntPtr.Zero && handle != expected || !IsWindowVisible(handle) || IsIconic(handle))
@@ -260,6 +282,8 @@ public static class VisualCaptureService
             _lastCapture = args.SolidView != null ? null : new(args.BridgeId, args.DocumentId, cameraToken, digest, args.RequiresViewport, args.Bounds, args.SelectedSource, rasterInputs, args.InspectionStyle);
             string scope = args.SolidView != null ? "projected_current_solid_geometry" : args.NativeGraphics ? args.SelectedSource + "_render_with_current_camera" : args.Bounds != null ? "native_viewport_wcs_bounds_observation" :
                 args.ViewportOnly ? "native_viewport_observation" : "main_window_observation";
+            var diagnostics = args.NativeGraphics ? null : VisualWorkerReport.Diagnostics(remote, "capture_diagnostics");
+            if (diagnostics?.GetValueOrDefault("backend") is "desktop_bitblt") scope += "_from_visible_desktop";
             var data = new
             {
                 frame_id = id,
@@ -276,6 +300,7 @@ public static class VisualCaptureService
                 completed_at_utc = DateTime.UtcNow.ToString("O"),
                 frame_system_relative_ticks = timestamp,
                 capture_started_system_relative_ticks = captureStart,
+                capture_diagnostics = diagnostics,
                 document = afterData,
                 document_metadata_unchanged = true,
                 camera_consistency = cameraVerified ? "camera_metadata_unchanged" : "unverified",

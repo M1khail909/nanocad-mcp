@@ -253,6 +253,15 @@ internal static class ModifySchema
         operations.Add(TextFormatSchema442.Operation());
         operations.Add(MLeaderInstanceSchema442.Operation());
         operations.Add(DynamicBlockPropertiesSchema.Operation());
+        operations.Add(SpdsSchema.LabelOperation());
+        operations.Add(SpdsSchema.AxisPropertyOperation());
+        operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.WallOperation));
+        operations.Add(SpdsSchema.WallPropertyOperation());
+        operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.StairOperation));
+        operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.OpeningOperation));
+        operations.Add(SpdsSchema.OpeningPropertyOperation());
+        operations.Add(SpdsSchema.OpeningCatalogOperation());
+        operations.Add(SpdsSchema.FormatOperation());
         operations.Add(HatchPropertiesSchema.Edit());
         foreach (var fill in HatchFillSchema377.Operations()) operations.Add(fill!.DeepClone());
         foreach (var association in DimensionAssociationSchema385.Operations()) operations.Add(association!.DeepClone());

@@ -11,6 +11,18 @@ internal static class VisualCaptureTests
         var bridge = Guid.NewGuid().ToString("D"); var document = Guid.NewGuid().ToString("D");
         object Input(int edge = 1600) => new { bridge_instance_id = bridge, document_id = document, expected_revision = "18446744073709551615", max_edge = edge };
         void Deny(Action action, string? code = null) { try { action(); } catch (DomainException e) when (code == null || e.Error.code == code) { return; } throw new Exception("Unsafe visual input accepted"); }
+        await test("visual capture accepts the nanoCAD Platform and SPDS process names", () =>
+        {
+            foreach (var name in new[] { "nCad", "nCadS", "NCADS" })
+                if (!VisualCaptureService.IsSupportedHostProcessName(name))
+                    throw new Exception($"Supported host process rejected: {name}");
+
+            foreach (var name in new[] { "", "nCadSHelper", "OthernCad", "OtherProcess" })
+                if (VisualCaptureService.IsSupportedHostProcessName(name))
+                    throw new Exception($"Unexpected host process accepted: {name}");
+
+            return Task.CompletedTask;
+        });
         await test("visual capture input preserves identity precision and rejects unrelated window controls", () =>
         {
             var args = VisualCaptureSchema.Parse(Wire.Element(Input()));
@@ -102,7 +114,35 @@ internal static class VisualCaptureTests
             Deny(() => VisualCaptureService.DecodeImage(Wire.Element(new { png_base64 = "invalid!" }), 1, 1, 256), "CAPTURE_FAILED");
             Deny(() => VisualCaptureService.DecodeImage(Wire.Element(new { png_base64 = new string('A', 900000) }), 1, 1, 256), "CAPTURE_IMAGE_LIMIT");
             Deny(() => VisualCaptureService.RequirePng(png, 2, 1, 256)); Deny(() => VisualCaptureService.RequirePng(png[..20], 1, 1, 256));
+            Deny(() => VisualCaptureService.RequirePng(png[..^1], 1, 1, 256));
+            Deny(() => VisualCaptureService.RequirePng([.. png, 0], 1, 1, 256));
             var over = new byte[VisualCaptureService.MaxPngBytes + 1]; png.CopyTo(over, 0); Deny(() => VisualCaptureService.RequirePng(over, 1, 1, 256)); return Task.CompletedTask;
+        });
+        await test("visual capture only forwards bounded worker diagnostics", () =>
+        {
+            var report = Wire.Element(new
+            {
+                reason = "window_moved_or_resized",
+                hresult = -1,
+                diagnostics = new
+                {
+                    backend = "desktop_bitblt",
+                    stage = "wgc_frame",
+                    item_height = 1408,
+                    content_height = 1400,
+                    pool_resizes = 1,
+                    wgc_failure = @"C:\private\drawing.dwg",
+                    fallback_failure = new string('x', 80),
+                    surface_height = "1408",
+                    unrecognized_field = "private_value"
+                }
+            });
+            var safe = VisualWorkerReport.Diagnostics(report, "diagnostics");
+            if (safe == null || safe.Count != 5 || !Equals(safe["backend"], "desktop_bitblt") ||
+                !Equals(safe["content_height"], 1400) || VisualWorkerReport.Token(report, "reason") != "window_moved_or_resized" ||
+                VisualWorkerReport.Number(report, "hresult") != -1 || VisualWorkerReport.Diagnostics(report, "missing") != null)
+                throw new Exception("Capture diagnostics were lost or exceeded their schema.");
+            return Task.CompletedTask;
         });
         await test("desktop capture bridge accepts only opaque bounded internal tokens", () =>
         {
