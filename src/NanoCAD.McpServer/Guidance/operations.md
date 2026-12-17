@@ -170,6 +170,8 @@ For new Model Space Line/Circle/Arc/Ellipse/Spline/Polyline geometry, supply wor
 
 # modify_entities
 
+For an attached native SPDS door or open passage, use copy_spds_opening. Inspect the source and destination wall with sections=["spds"] and verify matching plan axes. Supply one source and one explicit destination per request. Reinspect the destination before the next copy. Ordinary copy does not rebind SPDS openings.
+
 For set_associative_path_array, omit path_handle when changing only count, spacing or alignment. This applies even when the path identity is unavailable after reopening a DWG. Reassigning the path can prevent regeneration. Supply a path only for an intended change of curve. Inspect its actual binding and geometry separately.
 
 Read associative_array_changes[].parameters.item_geometry_observation.pitch_observation from the edit receipt. On a supported straight path it compares the stored spacing with measured insertion intervals. A later inspect_objects can return a null item_geometry_observation. Check the drawing and inspect_block transforms. Reopened arrays may contain overlapping inserts. Use inspect_objects with sections=["editing"] and read geometry.associative_array.insertion_observation. When observed, report insertion_count and distinct_origin_count separately from the stored count. PATH_ARRAY_COINCIDENT_ORIGINS signals exact WCS origin matches. Orientations, visibility and station spacing need separate checks. An unavailable observation gives no count. NATIVE_ARRAY_RETAINED_OVERLAPS identifies pre-existing overlaps that survived a count increase. Never repeat a completed increase or delete an apparent duplicate based only on its coordinates.

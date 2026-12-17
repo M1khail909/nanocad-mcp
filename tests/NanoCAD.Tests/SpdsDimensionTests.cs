@@ -6,6 +6,55 @@ internal static class SpdsDimensionTests
 {
     internal static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("SPDS door copy requires two distinct targets, fresh tokens and a Model displacement", () =>
+        {
+            var item = new
+            {
+                operation = SpdsOpeningCopy.Operation,
+                handles = new[] { "ab", "cd" },
+                expected_spds_token = new string('a', 64),
+                expected_wall_token = new string('b', 64),
+                displacement = new[] { -12.5, 4000 }
+            };
+            ModifyArguments Parse(string space, params object[] operations) => ModifyValidation.Parse(Wire.Element(new
+            {
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = space,
+                operations
+            }));
+            void Reject(string space, params object[] operations)
+            {
+                try { Parse(space, operations); }
+                catch (DomainException) { return; }
+                throw new Exception("Invalid SPDS copy accepted.");
+            }
+            if (Parse("model", item).Operations.Single() is not SpdsOpeningCopyEdit
+                { Source: "AB", Target: "CD", Dx: -12.5, Dy: 4000 } copy ||
+                copy.SourceToken != new string('A', 64) || copy.TargetToken != new string('B', 64))
+                throw new Exception("Lost source, destination or translation.");
+            Reject("paper", item);
+            Reject("model", item, item);
+            Reject("model", item with { handles = ["AB"] });
+            Reject("model", item with { handles = ["ab", "AB"] });
+            Reject("model", item with { expected_wall_token = "invalid" });
+            Reject("model", item with { expected_spds_token = "" });
+            Reject("model", item with { displacement = [0, 0] });
+            Reject("model", item with { displacement = [1] });
+            Reject("model", item with { displacement = [1, 2, 3] });
+            Reject("model", item with { displacement = [1e10, 0] });
+            var schema = ToolCatalog.Tools.Single(tool => tool.Name == "nanocad.modify_entities").InputSchema;
+            var branch = schema.GetProperty("properties").GetProperty("operations").GetProperty("items").GetProperty("oneOf")
+                .EnumerateArray().Single(b => b.GetProperty("properties").GetProperty("operation").TryGetProperty("const", out var value)
+                    && value.GetString() == SpdsOpeningCopy.Operation);
+            if (branch.GetProperty("required").GetArrayLength() != 5)
+                throw new Exception("The published SPDS copy schema is incomplete.");
+            return Task.CompletedTask;
+        });
+
         await test("SPDS opening catalog edits retain literal field types and reject unverified writes", () =>
         {
             var token = new string('A', 64);

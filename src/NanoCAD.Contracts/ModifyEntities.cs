@@ -202,6 +202,7 @@ public static partial class ModifyValidation
                 case SpdsAxisProperties.Operation: edits.Add(SpdsAxisProperties.Parse(item, path, ids)); break;
                 case SpdsDimensions.WallOperation or SpdsDimensions.StairOperation or SpdsDimensions.OpeningOperation:
                     edits.Add(SpdsDimensions.Parse(item, path, ids, kind)); break;
+                case SpdsOpeningCopy.Operation: edits.Add(SpdsOpeningCopy.Parse(item, path, ids)); break;
                 case SpdsOpeningProperties.Operation:
                     edits.Add(SpdsOpeningProperties.Parse(item, path, ids)); break;
                 case SpdsOpeningCatalog.Operation:
@@ -470,7 +471,7 @@ public static partial class ModifyValidation
         if (edits.Any(edit => edit is ModelUserVariableEdit) && edits.Count != 1) throw Invalid("$.operations", "Creating a document variable must be the only operation.");
         if (edits.Any(edit => edit is ModelParameterNameEdit) && edits.Count != 1) throw Invalid("$.operations", "Parameter naming must be the only operation in the request.");
         if (edits.Any(edit => edit is SpdsAxisLabelEdit or SpdsAxisPropertyEdit or SpdsDimensionEdit or SpdsOpeningPropertyEdit or
-            SpdsOpeningCatalogEdit or SpdsWallPropertyEdit or SpdsFormatEdit)
+            SpdsOpeningCopyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit or SpdsFormatEdit)
             && edits.Count != 1)
             throw Invalid("$.operations", "Edit one native SPDS value per request and inspect the next token after commit.", "INVALID_OPERATION_ORDER");
         if (edits.Any(e => e is SolidFaceEditSpec) && edits.Count != 1) throw Invalid("$.operations", "Face edits require a fresh topology snapshot between operations.");

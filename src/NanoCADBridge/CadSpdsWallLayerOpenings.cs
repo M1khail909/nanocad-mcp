@@ -106,14 +106,18 @@ internal static partial class CadSpdsDimensions
         "Layer edits require an aligned native door or window with a verified link and placement on this wall.",
         false, new { opening_handle = handle });
 
-    private static void RequireClearWallCuts(Db.Entity wall, WallLayerOpenings proof, Action cancel)
+    private static void RequireClearWallCuts(Db.Entity wall, WallLayerOpenings proof, Action cancel) =>
+        CheckWallContours(wall, proof.Baseline, proof.CutStations, cancel, expectCut: true);
+
+    private static void CheckWallContours(Db.Entity wall, double[] baseline, double[] cutStations, Action cancel, bool expectCut)
     {
         using var contours = new Db.DBObjectCollection();
         try
         {
             wall.Explode(contours);
-            var direction = AxisVector(proof.Baseline).GetNormal();
+            var direction = AxisVector(baseline).GetNormal();
             int paths = 0;
+            var covered = expectCut ? null : new bool[cutStations.Length];
             foreach (var path in contours.OfType<Db.Polyline>())
             {
                 cancel();
@@ -132,7 +136,7 @@ internal static partial class CadSpdsDimensions
                 double Station(int index)
                 {
                     var point = path.GetPoint3dAt(index);
-                    return (point.X - proof.Baseline[0]) * direction.X + (point.Y - proof.Baseline[1]) * direction.Y;
+                    return (point.X - baseline[0]) * direction.X + (point.Y - baseline[1]) * direction.Y;
                 }
                 void CheckEdge(int index, double a, double b)
                 {
@@ -140,9 +144,14 @@ internal static partial class CadSpdsDimensions
                     if (!double.IsFinite(a) || !double.IsFinite(b) || !Near(bulge, 0))
                         throw new DomainException("SPDS_WALL_LAYER_CUT_UNVERIFIED", "The wall did not expose a straight usable plan contour.",
                             false, new { reason = "nonlinear_boundary", first_station = a, last_station = b, bulge });
-                    int sample = Array.BinarySearch(proof.CutStations, Math.Min(a, b) - 1e-8);
+                    int sample = Array.BinarySearch(cutStations, Math.Min(a, b) - 1e-8);
                     if (sample < 0) sample = ~sample;
-                    if (sample < proof.CutStations.Length && proof.CutStations[sample] <= Math.Max(a, b) + 1e-8)
+                    if (covered != null)
+                    {
+                        while (sample < cutStations.Length && cutStations[sample] <= Math.Max(a, b) + 1e-8)
+                            covered[sample++] = true;
+                    }
+                    else if (sample < cutStations.Length && cutStations[sample] <= Math.Max(a, b) + 1e-8)
                         throw new DomainException("SPDS_WALL_LAYER_CUT_UNVERIFIED", "The native wall outline crosses the interior of a door or window cut.",
                             false, new { reason = "boundary_in_cut", first_station = a, last_station = b });
                 }
@@ -150,6 +159,8 @@ internal static partial class CadSpdsDimensions
             if (paths == 0)
                 throw new DomainException("SPDS_WALL_LAYER_CUT_UNVERIFIED", "The wall did not expose plan outlines for its openings.",
                     false, new { reason = "no_polylines" });
+            if (covered != null && covered.Contains(false))
+                throw new DomainException("SPDS_COPY_WALL_GAP", "The destination does not expose a continuous wall at the proposed cut.");
         }
         finally
         {
