@@ -170,7 +170,7 @@ For new Model Space Line/Circle/Arc/Ellipse/Spline/Polyline geometry, supply wor
 
 # modify_entities
 
-For an attached native SPDS door or open passage, use copy_spds_opening. Inspect the source and destination wall with sections=["spds"] and verify matching plan axes. Supply one source and one explicit destination per request. Reinspect the destination before the next copy. Ordinary copy does not rebind SPDS openings.
+For an attached native SPDS window, door or open passage, use copy_spds_opening. Inspect the source opening and destination wall with sections=["spds"]. Supply one source and one different straight destination wall of matching thickness per request. Translate the insertion point onto the wall centerline. For a window on a nonparallel wall supply window_angle_degrees, measured counterclockwise from WCS +X toward the opposite jamb. Omit it on parallel walls to preserve orientation. Preview first. Reinspect both walls and the new opening after each copy. Ordinary copy does not rebind SPDS openings.
 
 For set_associative_path_array, omit path_handle when changing only count, spacing or alignment. This applies even when the path identity is unavailable after reopening a DWG. Reassigning the path can prevent regeneration. Supply a path only for an intended change of curve. Inspect its actual binding and geometry separately.
 

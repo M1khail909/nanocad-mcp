@@ -11,19 +11,24 @@ namespace NanoCADBridge;
 internal static partial class CadSpdsDimensions
 {
     private sealed record CopyPlan(Db.ObjectId Source, Db.ObjectId Target, Db.ObjectId Model,
-        OpeningState Opening, WallState Wall, Vector Shift, QueryEnvelope Bounds, double[] Cuts);
+        OpeningState Opening, WallState Wall, Vector Shift, double Angle, QueryEnvelope Bounds, double[] Cuts);
+
+    private static bool SameOpeningBounds(QueryEnvelope a, QueryEnvelope b) =>
+        Near(a.MinX, b.MinX) && Near(a.MaxX, b.MaxX) && Near(a.MinY, b.MinY) && Near(a.MaxY, b.MaxY);
 
     private static CopyPlan PrepareCopy(ModifyArguments args, SpdsOpeningCopyEdit edit, DocumentState state,
         Db.Transaction tr, Action cancel)
     {
         var (entity, model) = CadSpdsNative.EditableEntity(tr, state, edit.Source);
         var (target, _) = CadSpdsNative.EditableEntity(tr, state, edit.Target);
-        using var source = CadSpdsNative.Bind(entity, model, state, id => id.GetObjectOfType<McPTDoor>());
+        using var source = CadSpdsNative.Bind(entity, model, state, CadSpdsNative.Opening);
         using var wall = CadSpdsNative.Bind(target, model, state, id => id.GetObjectOfType<McPTWall>());
         var opening = ObserveOpeningState(entity, source, state, tr, args.BridgeId, cancel);
         var destination = ObserveWall(target, wall, state, args.BridgeId, cancel, tr);
         if (SpdsAxisLabels.Token(opening) != edit.SourceToken || SpdsAxisLabels.Token(destination) != edit.TargetToken)
-            throw new DomainException("STALE_SPDS_STATE", "Inspect both the door and target wall again.");
+            throw new DomainException("STALE_SPDS_STATE", "Inspect both the opening and target wall again.");
+        if (edit.WindowAngleDegrees.HasValue && source is not McPTWindow)
+            throw new DomainException("SPDS_WINDOW_REQUIRED", "Only windows support an explicit destination angle.");
         if (opening.wall is not { is_arc: false } original || original.@ref.handle == edit.Target ||
             destination.is_arc || !StraightRun(original.baseline, original.length) ||
             !StraightRun(destination.baseline, destination.length) || !Near(original.thickness, destination.thickness) ||
@@ -39,14 +44,52 @@ internal static partial class CadSpdsDimensions
         var normal = new Vector(-axis.Y, axis.X, 0);
         var delta = new Vector(opening.insertion[0] - destination.baseline[0],
             opening.insertion[1] - destination.baseline[1], opening.insertion[2] - destination.baseline[2]) + shift;
-        if (!Near(axis.Z, 0) || !Near(oldAxis.Z, 0) || !Near(Math.Abs(Dot(axis, oldAxis)), 1) ||
+        if (!Near(axis.Z, 0) || !Near(oldAxis.Z, 0) ||
+            (!edit.WindowAngleDegrees.HasValue && !Near(Math.Abs(Dot(axis, oldAxis)), 1)) ||
             !Near(delta.Z, 0) || !Near(Dot(delta, normal), -AxisReferenceOffset(destination)))
             throw new DomainException("SPDS_COPY_ALIGNMENT", "The translated insertion must lie on the destination wall centerline.");
 
         var bounds = OpeningBounds(entity, cancel);
-        var (start, end) = StationExtent(bounds, destination.baseline, axis);
-        start += Dot(shift, axis);
-        end += Dot(shift, axis);
+        double angle = edit.WindowAngleDegrees ?? opening.angle;
+        double start, end;
+        if (source is McPTWindow)
+        {
+            double x = opening.insertion[0], y = opening.insertion[1];
+            double length = 0, depth = 0;
+            if (!Near(axis.X * axis.Y, 0) || !Near(oldAxis.X * oldAxis.Y, 0))
+            {
+                var catalog = ObserveCatalog(source, opening, cancel);
+                if (catalog.fields.Any(f => f.parameter is "quarter_length" or "quarter_width"))
+                {
+                    if (CatalogField(catalog, "quarter_length").value is not double l ||
+                        CatalogField(catalog, "quarter_width").value is not double w ||
+                        l < 0 || w < 0 || 2 * l >= opening.width || w >= opening.length ||
+                        opening.mirror || opening.mirror_x || opening.mirror_y)
+                        throw new DomainException("SPDS_COPY_FOOTPRINT", "A diagonal rebated window needs verified unmirrored quarter dimensions.");
+                    length = l;
+                    depth = w;
+                }
+            }
+            var before = SpdsOpeningCopy.WindowFootprint(x, y, 0, oldAxis.X, oldAxis.Y, opening.angle,
+                opening.width, opening.length, length, depth);
+            if (!SameOpeningBounds(before.Bounds, bounds))
+                throw new DomainException("SPDS_COPY_FOOTPRINT", "The source window outline does not match its catalog geometry.");
+            (start, end, bounds) = SpdsOpeningCopy.WindowFootprint(x + shift.X, y + shift.Y, Dot(delta, axis),
+                axis.X, axis.Y, angle, opening.width, opening.length, length, depth);
+        }
+        else
+        {
+            (start, end) = StationExtent(bounds, destination.baseline, axis);
+            start += Dot(shift, axis);
+            end += Dot(shift, axis);
+            bounds = bounds with
+            {
+                MinX = bounds.MinX + shift.X,
+                MaxX = bounds.MaxX + shift.X,
+                MinY = bounds.MinY + shift.Y,
+                MaxY = bounds.MaxY + shift.Y
+            };
+        }
         if (start < -1e-8 || end > destination.length + 1e-8 || !Near(end - start, opening.width) ||
             !(Near(Dot(delta, axis), start) || Near(Dot(delta, axis), end)))
             throw new DomainException("SPDS_COPY_FOOTPRINT", "The opening width and endpoints must fit the straight destination wall.");
@@ -62,7 +105,7 @@ internal static partial class CadSpdsDimensions
         }
         double[] cuts = [start + opening.width / 4, start + opening.width / 2, start + opening.width * 3 / 4];
         CheckWallContours(target, destination.baseline, cuts, cancel, expectCut: false);
-        return new(entity.ObjectId, target.ObjectId, model, opening, destination, shift, bounds, cuts);
+        return new(entity.ObjectId, target.ObjectId, model, opening, destination, shift, angle, bounds, cuts);
     }
 
     private static Result ExecuteCopy(ModifyArguments args, SpdsOpeningCopyEdit edit, DocumentState state,
@@ -106,12 +149,13 @@ internal static partial class CadSpdsDimensions
                     entity.Database.DeepCloneObjects(ids, plan.Model, mapping, false);
                     copyId = mapping[plan.Source].Value;
                     if (copyId.IsNull || copyId == plan.Source || !mapping[plan.Source].IsCloned)
-                        throw new DomainException("SPDS_COPY_INSERT", "The host did not create an independent door.");
+                        throw new DomainException("SPDS_COPY_INSERT", "The host did not create an independent opening.");
                     var clone = (Db.Entity)tr.GetObject(copyId, Db.OpenMode.ForWrite);
                     created = clone.Handle.ToString();
-                    using var copy = CadSpdsNative.Bind(clone, plan.Model, state, id => id.GetObjectOfType<McPTDoor>());
+                    using var copy = CadSpdsNative.Bind(clone, plan.Model, state, CadSpdsNative.Opening);
                     wall.TryModify((uint)McDbObject.ObjChangesType.Geom);
                     copy.TryModify((uint)McDbObject.ObjChangesType.Geom);
+                    if (edit.WindowAngleDegrees.HasValue) copy.Angle = plan.Angle;
                     copy.InsertPoint += plan.Shift;
                     copy.WallID = wall.ID;
                     if (!wall.SubObjects.Contains(copy.ID)) wall.SubObjects.Add(copy.ID, 0);
@@ -140,8 +184,8 @@ internal static partial class CadSpdsDimensions
         var entity = (Db.Entity)tr.GetObject(plan.Source, Db.OpenMode.ForRead);
         var target = (Db.Entity)tr.GetObject(plan.Target, Db.OpenMode.ForRead);
         var clone = (Db.Entity)tr.GetObject(copyId, Db.OpenMode.ForRead);
-        using var source = CadSpdsNative.Bind(entity, plan.Model, state, id => id.GetObjectOfType<McPTDoor>());
-        using var copy = CadSpdsNative.Bind(clone, plan.Model, state, id => id.GetObjectOfType<McPTDoor>());
+        using var source = CadSpdsNative.Bind(entity, plan.Model, state, CadSpdsNative.Opening);
+        using var copy = CadSpdsNative.Bind(clone, plan.Model, state, CadSpdsNative.Opening);
         using var wall = CadSpdsNative.Bind(target, plan.Model, state, id => id.GetObjectOfType<McPTWall>());
         var original = ObserveOpeningState(entity, source, state, tr, args.BridgeId, cancel);
         var after = ObserveOpeningState(clone, copy, state, tr, args.BridgeId, cancel);
@@ -158,15 +202,15 @@ internal static partial class CadSpdsDimensions
                 reactors = plan.Wall.reactors,
                 children = plan.Wall.children
             }) != SpdsAxisLabels.Token(plan.Wall) ||
-            after.template_id != expected.template_id || after.layer != expected.layer ||
+            after.kind != expected.kind || after.template_id != expected.template_id || after.layer != expected.layer ||
+            after.panel_position != expected.panel_position ||
             !Near(after.width, expected.width) || !Near(after.length, expected.length) || !Near(after.height, expected.height) ||
-            !Near(after.sill_height, expected.sill_height) || !Near(after.angle, expected.angle) ||
+            !Near(after.sill_height, expected.sill_height) || !Near(Math.IEEERemainder(after.angle - plan.Angle, 360), 0) ||
             after.mirror != expected.mirror || after.mirror_x != expected.mirror_x || after.mirror_y != expected.mirror_y ||
             after.representation != expected.representation || !after.scale.SequenceEqual(expected.scale) ||
             !Near(after.insertion[0], expected.insertion[0] + shift.X) || !Near(after.insertion[1], expected.insertion[1] + shift.Y) ||
             !Near(after.insertion[2], expected.insertion[2]) ||
-            !Near(b.MinX, plan.Bounds.MinX + shift.X) || !Near(b.MaxX, plan.Bounds.MaxX + shift.X) ||
-            !Near(b.MinY, plan.Bounds.MinY + shift.Y) || !Near(b.MaxY, plan.Bounds.MaxY + shift.Y))
+            !SameOpeningBounds(b, plan.Bounds))
             throw new DomainException("SPDS_COPY_READBACK", "Could not verify the native copy, links, neighbors and retained source.");
         // SubObjects can be empty after regeneration. Require both the resolved host and a physical gap.
         CheckWallContours(target, host.baseline, plan.Cuts, cancel, expectCut: true);

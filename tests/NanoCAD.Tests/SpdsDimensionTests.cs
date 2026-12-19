@@ -6,7 +6,7 @@ internal static class SpdsDimensionTests
 {
     internal static async Task Run(Func<string, Func<Task>, Task> test)
     {
-        await test("SPDS door copy requires two distinct targets, fresh tokens and a Model displacement", () =>
+        await test("SPDS opening copy requires two distinct targets, fresh tokens and a Model displacement", () =>
         {
             var item = new
             {
@@ -33,7 +33,7 @@ internal static class SpdsDimensionTests
                 throw new Exception("Invalid SPDS copy accepted.");
             }
             if (Parse("model", item).Operations.Single() is not SpdsOpeningCopyEdit
-                { Source: "AB", Target: "CD", Dx: -12.5, Dy: 4000 } copy ||
+                { Source: "AB", Target: "CD", Dx: -12.5, Dy: 4000, WindowAngleDegrees: null } copy ||
                 copy.SourceToken != new string('A', 64) || copy.TargetToken != new string('B', 64))
                 throw new Exception("Lost source, destination or translation.");
             Reject("paper", item);
@@ -46,13 +46,58 @@ internal static class SpdsDimensionTests
             Reject("model", item with { displacement = [1] });
             Reject("model", item with { displacement = [1, 2, 3] });
             Reject("model", item with { displacement = [1e10, 0] });
+            object Window(object? angle) => new
+            {
+                item.operation,
+                item.handles,
+                item.expected_spds_token,
+                item.expected_wall_token,
+                item.displacement,
+                window_angle_degrees = angle
+            };
+            foreach (double angle in new[] { 0, 45, 135, 225, 270, 359.5 })
+                if (Parse("model", Window(angle)).Operations.Single() is not SpdsOpeningCopyEdit window ||
+                    window.WindowAngleDegrees != angle)
+                    throw new Exception("Lost the absolute window angle.");
+            Reject("model", Window(-1));
+            Reject("model", Window(360));
+            Reject("model", Window("90"));
+            Reject("model", Window(null));
             var schema = ToolCatalog.Tools.Single(tool => tool.Name == "nanocad.modify_entities").InputSchema;
             var branch = schema.GetProperty("properties").GetProperty("operations").GetProperty("items").GetProperty("oneOf")
                 .EnumerateArray().Single(b => b.GetProperty("properties").GetProperty("operation").TryGetProperty("const", out var value)
                     && value.GetString() == SpdsOpeningCopy.Operation);
-            if (branch.GetProperty("required").GetArrayLength() != 5)
+            if (branch.GetProperty("required").GetArrayLength() != 5 ||
+                branch.GetProperty("properties").GetProperty("window_angle_degrees").GetProperty("exclusiveMaximum").GetInt32() != 360)
                 throw new Exception("The published SPDS copy schema is incomplete.");
             return Task.CompletedTask;
+        });
+
+        await test("SPDS window copy keeps the jamb interval distinct from the rotated WCS envelope", () =>
+        {
+            double u = Math.Sqrt(0.5);
+            var forward = SpdsOpeningCopy.WindowFootprint(0, 0, 200, u, u, 45, 920, 640);
+            var reverse = SpdsOpeningCopy.WindowFootprint(920 * u, 920 * u, 1120, u, u, 225, 920, 640);
+            foreach (var (start, end, bounds) in new[] { forward, reverse })
+                if (start != 200 || end != 1120 || Math.Abs(bounds.MinX + 320 * u) > 1e-8 ||
+                    Math.Abs(bounds.MaxY - 1240 * u) > 1e-8)
+                    throw new Exception("Wrong diagonal opening footprint.");
+            foreach (double degrees in new[] { 45, 135, 225, 315 })
+            {
+                double dx = Math.Cos(degrees * Math.PI / 180), dy = Math.Sin(degrees * Math.PI / 180);
+                var (start, end, bounds) = SpdsOpeningCopy.WindowFootprint(0, 0, 100, dx, dy, degrees, 920, 640, 65, 120);
+                if (start != 100 || end != 1020 || Math.Abs(bounds.MaxX - bounds.MinX - 1495 * u) > 1e-8 ||
+                    Math.Abs(bounds.MaxY - bounds.MinY - 1495 * u) > 1e-8 ||
+                    Math.Abs(bounds.MaxX + bounds.MinX - (920 * dx + 65 * dy)) > 1e-8 ||
+                    Math.Abs(bounds.MaxY + bounds.MinY - (920 * dy - 65 * dx)) > 1e-8)
+                    throw new Exception("Wrong rebated window outline.");
+            }
+            var vertical = SpdsOpeningCopy.WindowFootprint(5000, 4000, 4000, 0, 1, 270, 1120, 640);
+            if (vertical.Start != 2880 || vertical.End != 4000 || Math.Abs(vertical.Bounds.MinX - 4680) > 1e-8)
+                throw new Exception("Wrong reverse window footprint.");
+            try { SpdsOpeningCopy.WindowFootprint(0, 0, 0, u, u, 90, 920, 640); }
+            catch (DomainException e) when (e.Error.code == "SPDS_COPY_ALIGNMENT") { return Task.CompletedTask; }
+            throw new Exception("A window across the wall was accepted.");
         });
 
         await test("SPDS opening catalog edits retain literal field types and reject unverified writes", () =>
