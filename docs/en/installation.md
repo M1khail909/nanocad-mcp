@@ -114,6 +114,26 @@ If the file already has settings, merge only the `nanocad` entry into its existi
 
 3. Save the file and reopen Claude Desktop.
 
+#### Antigravity
+
+1. Back up `%USERPROFILE%\.gemini\config\mcp_config.json` if it exists.
+2. Add or merge the `nanocad` entry into `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "nanocad": {
+      "command": "C:\\Tools\\nanoCAD-MCP\\server\\NanoCAD.McpServer.exe",
+      "args": []
+    }
+  }
+}
+```
+
+If you run a framework-dependent source build instead of a self-contained release, also add `"env": { "DOTNET_ROOT": "C:\\path\\to\\nanocad-mcp\\.tools\\dotnet" }` so the server finds the local .NET 10 runtime.
+
+3. Save the file and refresh MCP servers in Antigravity (**Additional Options (...) → MCP Servers → Refresh**) or start a new conversation.
+
 The installer targets Codex and Claude Desktop. Other MCP clients may support the same local STDIO transport, but their setup and compatibility are not established by this guide. The Claude website does not read this local configuration.
 
 ## Verify the connection
