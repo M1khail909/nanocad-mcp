@@ -10,6 +10,7 @@ internal static class GeometryAnalyzer
     public static object Read(GeometryAnalysisArguments args, DocumentState state, Transaction transaction,
         ObjectId modelId, string instance, CancellationToken cancellationToken)
     {
+        if (args.DraftingHygiene != null) return CadDraftingHygiene.Read(args, state, transaction, modelId, cancellationToken.ThrowIfCancellationRequested);
         if (args.Inspection != null) return CadInspection.Read(args, state, transaction, modelId, instance, cancellationToken.ThrowIfCancellationRequested);
         if (args.Continuity != null) return CadCurveContinuity.Read(args, state, transaction, modelId, instance, cancellationToken.ThrowIfCancellationRequested);
         if (args.Stations != null) return CadCurveStations.Read(args, state, transaction, instance, cancellationToken.ThrowIfCancellationRequested);

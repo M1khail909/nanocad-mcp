@@ -76,12 +76,19 @@ internal static class GeometryAnalysisSchema
         [{"if":{"required":["expectations"],"properties":{"expectations":{"contains":{"properties":{"expected":{"const":"G2"}}}}}},"then":{"required":["curvature_tolerance"]}}]
         """);
         continuity["description"] = "Read WCS endpoint gaps, oriented tangent angles and curvature vectors for ordered lines, arcs, ellipses, splines and lightweight polylines. Reverse selected handles for traversal only. Each polyline segment is a span. Joint 0 follows the first span. closed adds the seam and is automatic on a closed entity. Optional expectations use G0, G1, G2 or intentional corner. Defaults use kernel point and vector tolerances. G2 needs curvature_tolerance in inverse drawing units.";
+        var hygiene = (JsonObject)contours.DeepClone();
+        hygiene["properties"]!.AsObject().Remove("workplane");
+        hygiene["properties"]!.AsObject().Remove("consumer");
+        hygiene["properties"]!["mode"] = new JsonObject { ["const"] = NanoCAD.Contracts.DraftingHygiene.Mode };
+        hygiene["properties"]!["tolerance"] = new JsonObject { ["type"] = "number", ["minimum"] = 1e-9, ["maximum"] = 1000.0 };
+        hygiene["properties"]!["ignore_same_entity"] = new JsonObject { ["type"] = "boolean" };
+        hygiene["description"] = "Audit selected Model Space Line and lightweight Polyline segments for zero-length/degenerate geometry, exact duplicates and collinear overlapping spans across layers. Returns witness coordinates and entity handles without modifying the drawing.";
         return JsonSerializer.SerializeToElement(new JsonObject
         {
             ["type"] = "object",
             ["oneOf"] = new JsonArray(root, BoundaryTraceSchema408.Input(), SolidMeasurementSchema409.Input(),
             SolidSectionSchema.Input(false), SolidSectionSchema.Input(true), contours, guideContacts, stations, continuity, difference,
-            InspectionSchema.Wall(), InspectionSchema.Passage(), InspectionSchema.Helix(), InspectionSchema.Scan())
+            InspectionSchema.Wall(), InspectionSchema.Passage(), InspectionSchema.Helix(), InspectionSchema.Scan(), hygiene)
         });
     }
 }
