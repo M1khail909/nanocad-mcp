@@ -51,7 +51,9 @@ Run the following commands in PowerShell from the checkout root:
 .\scripts\build.ps1 -Configuration Release -NanoCadManagedDir 'C:\Program Files\Nanosoft AS\nanoCAD x64 26.0\bin'
 ```
 
-Replace the nanoCAD path if your installation is elsewhere. `bootstrap.ps1` downloads the SDK pinned by `global.json` into `.tools/dotnet` and verifies its archive against Microsoft's published SHA-512 value. If that SDK is already in `.tools/dotnet`, the build can use it directly.
+Replace the nanoCAD path if your installation is elsewhere (for example, `C:\Program Files\Nanosoft\nanoCAD x64 26.0\bin` instead of `Nanosoft AS`). `bootstrap.ps1` downloads the SDK pinned by `global.json` into `.tools/dotnet` and verifies its archive against Microsoft's published SHA-512 value. If that SDK is already in `.tools/dotnet`, the build can use it directly.
+
+For managed-only bridge work (such as SPDS features using installed `bin_nPlat\mapimgd.dll`) on a machine without the C++ `NCadSDK_260` headers, extract the three unchanged native helper DLLs from the matching local release package (`bridge/`) and pass `-PrebuiltNativeHelpersDir` to `scripts\build.ps1` (or `-p:PrebuiltNativeHelpersDir=...` to MSBuild) when supported by your branch; MSBuild verifies the released SHA-256 hashes before copying them.
 
 The build compiles the managed solution and native helpers, builds the visual worker, and writes runtime outputs under `artifacts/server` and `artifacts/bridge`. These are developer outputs: the server publish performed by this script is not a complete self-contained installer package. The build does not load a bridge into nanoCAD, change the assistant connection, or establish that CAD operations work.
 
