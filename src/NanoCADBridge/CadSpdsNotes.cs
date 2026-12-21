@@ -39,8 +39,13 @@ internal static partial class CadSpdsDimensions
         var note = ObserveNote(entity, value, state, instance, cancel);
         return new
         {
-            kind = "note", @ref = note.Reference, native_type = note.Type, fields = note.Fields,
-            independent = note.Independent, bounds_wcs = ReadSpdsBounds(entity, cancel), expected_spds_token = SpdsAxisLabels.Token(note)
+            kind = "note",
+            @ref = note.Reference,
+            native_type = note.Type,
+            fields = note.Fields,
+            independent = note.Independent,
+            bounds_wcs = ReadSpdsBounds(entity, cancel),
+            expected_spds_token = SpdsAxisLabels.Token(note)
         };
     }
 
@@ -105,7 +110,10 @@ internal static partial class CadSpdsDimensions
             var b = before.Bounds;
             RequireNative(WallFootprintsMatch(b with
             {
-                MinX = b.MinX + shift.X, MinY = b.MinY + shift.Y, MaxX = b.MaxX + shift.X, MaxY = b.MaxY + shift.Y
+                MinX = b.MinX + shift.X,
+                MinY = b.MinY + shift.Y,
+                MaxX = b.MaxX + shift.X,
+                MaxY = b.MaxY + shift.Y
             }, after.Bounds), "The native note did not translate as requested.", "SPDS_NOTE_READBACK");
         }
         else fields[edit.Parameter] = edit.Text;

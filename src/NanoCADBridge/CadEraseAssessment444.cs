@@ -43,7 +43,8 @@ internal static class CadEraseAssessment444
             // record used by admission. No job, request or write ID is allocated,
             // exposed, fingerprinted, cached or submitted by the read.
             var args = new ModifyArguments(instance, state.Id, state.Revision, Guid.Empty.ToString("D"),
-                "Millimeters", [new EraseSpec(handles)]) { TargetSpace = "model" };
+                "Millimeters", [new EraseSpec(handles)])
+            { TargetSpace = "model" };
             if (read.DetailSections?.Contains(SpdsAxisLabels.InspectSection, StringComparer.Ordinal) == true)
             {
                 if (handles.Length != 1)

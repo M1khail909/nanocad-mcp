@@ -275,8 +275,11 @@ public static class VisualCaptureService
                 response = await client.CallAsync(descriptor, new Request(Wire.Version, Guid.NewGuid().ToString("D"),
                     "capture_window", 9000, Wire.Element(new
                     {
-                        bridge_instance_id = args.BridgeId, capture_id = captureId, max_edge = args.MaxEdge,
-                        inline_image = true, viewport_only = true
+                        bridge_instance_id = args.BridgeId,
+                        capture_id = captureId,
+                        max_edge = args.MaxEdge,
+                        inline_image = true,
+                        viewport_only = true
                     })), deadline.Token);
             }
             if (args.RequiresViewport && response.error is { code: "INVALID_ARGUMENT", message: "Unknown capture argument." })

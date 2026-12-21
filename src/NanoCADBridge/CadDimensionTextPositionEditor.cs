@@ -66,8 +66,13 @@ internal static class CadDimensionTextPositionEditor
             .Where(p => !positioning || p.Name is not ("automatic_text_position" or "text_movement")).ToDictionary(p => p.Name, p => p.Value);
         return (Wire.Element(new
         {
-            snapshot.AssociationData, snapshot.Sources, snapshot.Containers, links,
-            appearance = snapshot.Dimension.GetProperty("appearance"), format = CadDimensionFormatEditor.Read(dimension), display
+            snapshot.AssociationData,
+            snapshot.Sources,
+            snapshot.Containers,
+            links,
+            appearance = snapshot.Dimension.GetProperty("appearance"),
+            format = CadDimensionFormatEditor.Read(dimension),
+            display
         }).GetRawText(), snapshot.Metadata);
     }
 
@@ -104,7 +109,11 @@ internal static class CadDimensionTextPositionEditor
             var position = d.TextPosition;
             return Wire.Element(new
             {
-                snapshot.Token, position.X, position.Y, position.Z, d.UsingDefaultTextPosition,
+                snapshot.Token,
+                position.X,
+                position.Y,
+                position.Z,
+                d.UsingDefaultTextPosition,
                 retained = Retained(d, association, transaction, cancel, false).State
             }).GetRawText();
         }

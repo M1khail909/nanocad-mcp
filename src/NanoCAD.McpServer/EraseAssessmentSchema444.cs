@@ -10,7 +10,8 @@ internal static class EraseAssessmentSchema444
 
     internal static JsonObject Input() => new()
     {
-        ["type"] = "boolean", ["default"] = false,
+        ["type"] = "boolean",
+        ["default"] = false,
         ["description"] = "Explicitly inspect current erase admission for all requested handles together in Model Space, without deleting or changing them. Returns data.erase_assessment; omitted by default. This performs additional dependency/ownership reads, independently of sections and prepare_for. Eligibility does not establish user authorization or that a source is unnecessary. The actual erase rechecks all guards."
     };
 
@@ -19,7 +20,9 @@ internal static class EraseAssessmentSchema444
     private static JsonObject Nullable(JsonObject item) => new() { ["anyOf"] = new JsonArray(item, new JsonObject { ["type"] = "null" }) };
     private static JsonObject Object(JsonObject properties, params string[] required) => new()
     {
-        ["type"] = "object", ["additionalProperties"] = false, ["properties"] = properties,
+        ["type"] = "object",
+        ["additionalProperties"] = false,
+        ["properties"] = properties,
         ["required"] = new JsonArray(required.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray())
     };
     internal static JsonObject Output()
@@ -28,13 +31,17 @@ internal static class EraseAssessmentSchema444
             "bridge_instance_id", "document_id", "handle");
         var target = Object(new JsonObject
         {
-            ["ref"] = reference, ["entity_type"] = Text(),
+            ["ref"] = reference,
+            ["entity_type"] = Text(),
             ["route"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("native_owner", "ordinary", "erase_spds_object") },
-            ["native_owner_id"] = Nullable(Text()), ["native_owned_history_ids"] = Array(Text())
+            ["native_owner_id"] = Nullable(Text()),
+            ["native_owned_history_ids"] = Array(Text())
         }, "ref", "entity_type", "route", "native_owner_id", "native_owned_history_ids");
         var blocker = Object(new JsonObject
         {
-            ["code"] = Text(), ["message"] = Text(), ["retryable"] = new JsonObject { ["type"] = "boolean" },
+            ["code"] = Text(),
+            ["message"] = Text(),
+            ["retryable"] = new JsonObject { ["type"] = "boolean" },
             ["details"] = new JsonObject { ["description"] = "Exact current admission error details where available; null is unobserved, never an empty dependency inventory." }
         }, "code", "message", "retryable", "details");
         return Object(new JsonObject
@@ -42,12 +49,16 @@ internal static class EraseAssessmentSchema444
             ["status"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("eligible", "blocked", "unavailable") },
             ["complete"] = new JsonObject { ["type"] = "boolean" },
             ["target_space"] = new JsonObject { ["const"] = "model" },
-            ["requested_handles"] = Array(Text()), ["targets"] = Array(target),
-            ["native_owned_scope"] = Array(Text()), ["blockers"] = Array(blocker),
+            ["requested_handles"] = Array(Text()),
+            ["targets"] = Array(target),
+            ["native_owned_scope"] = Array(Text()),
+            ["blockers"] = Array(blocker),
             ["first_blocker_only"] = new JsonObject { ["type"] = "boolean" },
-            ["coverage"] = Text(), ["authorization"] = new JsonObject { ["const"] = "not_assessed" },
+            ["coverage"] = Text(),
+            ["authorization"] = new JsonObject { ["const"] = "not_assessed" },
             ["provenance"] = new JsonObject { ["const"] = "not_assessed" },
-            ["write_guards"] = new JsonObject { ["const"] = "rechecked_at_write" }, ["detail"] = Text()
+            ["write_guards"] = new JsonObject { ["const"] = "rechecked_at_write" },
+            ["detail"] = Text()
         }, "status", "complete", "target_space", "requested_handles", "targets", "native_owned_scope", "blockers", "coverage", "authorization", "provenance", "write_guards");
     }
 }

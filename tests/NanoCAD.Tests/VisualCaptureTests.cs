@@ -13,8 +13,14 @@ internal static class VisualCaptureTests
         void Deny(Action action, string? code = null) { try { action(); } catch (DomainException e) when (code == null || e.Error.code == code) { return; } throw new Exception("Unsafe visual input accepted"); }
         await test("visual capture falls back only to a cropped editor view on explicit clone refusal", () =>
         {
-            var input = new { bridge_instance_id = bridge, document_id = document, expected_revision = "8",
-                source = "current_drawing", fallback_to_viewport = true };
+            var input = new
+            {
+                bridge_instance_id = bridge,
+                document_id = document,
+                expected_revision = "8",
+                source = "current_drawing",
+                fallback_to_viewport = true
+            };
             var args = VisualCaptureSchema.Parse(Wire.Element(input));
             if (VisualCaptureService.Fallback(args, "DRAWING_CLONE_UNSAFE") is not
                 { NativeGraphics: false, ViewportOnly: true, SelectedSource: VisualCaptureBridgeArguments.WindowSource, Revision: "8" } ||

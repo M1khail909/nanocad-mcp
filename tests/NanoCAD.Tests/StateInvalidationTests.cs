@@ -22,7 +22,7 @@ internal static class StateInvalidationTests
             var context = new ContextEpoch(); var first = new DocumentVersion(context); var second = new DocumentVersion(context);
             var pages = new SnapshotPages<EntityRef>(r => r.handle);
             var firstId = Guid.NewGuid().ToString("D");
-            EntityRef[] items = { new("bridge",firstId,"A"),new("bridge",firstId,"B") };
+            EntityRef[] items = { new("bridge", firstId, "A"), new("bridge", firstId, "B") };
             var page = pages.First(firstId, first.Revision, null, "model", items, 1);
             string oldFirst = first.Revision, oldSecond = second.Revision;
             second.Changed();
@@ -41,9 +41,9 @@ internal static class StateInvalidationTests
             if (revision != state.Revision || selection == state.SelectionRevision) throw new Exception("Selection changed geometry revision.");
             ulong previous = ulong.Parse(state.Revision);
             // Object erase/unappend/reappend and command completion all use Changed.
-            for (int i=0;i<6;i++) { state.Changed(); ulong now=ulong.Parse(state.Revision); if(now<=previous) throw new Exception("Revision went backwards."); previous=now; }
-            selection=state.SelectionRevision; context.Advance();
-            if (ulong.Parse(state.Revision)<=previous || state.SelectionRevision==selection) throw new Exception("Context did not invalidate both revision kinds.");
+            for (int i = 0; i < 6; i++) { state.Changed(); ulong now = ulong.Parse(state.Revision); if (now <= previous) throw new Exception("Revision went backwards."); previous = now; }
+            selection = state.SelectionRevision; context.Advance();
+            if (ulong.Parse(state.Revision) <= previous || state.SelectionRevision == selection) throw new Exception("Context did not invalidate both revision kinds.");
             return Task.CompletedTask;
         });
     }

@@ -10,8 +10,13 @@ internal static class SpdsDimensionTests
         {
             ModifyArguments Parse(params object[] operations) => ModifyValidation.Parse(Wire.Element(new
             {
-                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
-                expected_revision = "1", units = "Millimeters", target_space = "model", operations
+                bridge_instance_id = Guid.NewGuid(),
+                document_id = Guid.NewGuid(),
+                operation_id = Guid.NewGuid(),
+                expected_revision = "1",
+                units = "Millimeters",
+                target_space = "model",
+                operations
             }));
             void Reject(params object[] operations)
             {
@@ -19,14 +24,37 @@ internal static class SpdsDimensionTests
                 catch (DomainException) { return; }
                 throw new Exception("Invalid native operation accepted.");
             }
-            var wall = new { operation = SpdsLifecycle.CreateWall, handles = Array.Empty<string>(), start = new[] { 0, 0 },
-                end = new[] { 1000, 0 }, height = 3000, thickness = 350, material = "brick" };
+            var wall = new
+            {
+                operation = SpdsLifecycle.CreateWall,
+                handles = Array.Empty<string>(),
+                start = new[] { 0, 0 },
+                end = new[] { 1000, 0 },
+                height = 3000,
+                thickness = 350,
+                material = "brick"
+            };
             string[] handles = ["ab"];
             string expected_spds_token = new('a', 64);
-            var opening = new { operation = SpdsLifecycle.CreateOpening, handles, expected_spds_token,
-                opening_kind = "window", width = 900, height = 1320, start_station = 50, sill_height = 800 };
-            var endpoints = new { operation = SpdsLifecycle.Endpoints, handles, expected_spds_token,
-                start = new[] { 8.55, 0 }, end = new[] { 8.55, 8000 } };
+            var opening = new
+            {
+                operation = SpdsLifecycle.CreateOpening,
+                handles,
+                expected_spds_token,
+                opening_kind = "window",
+                width = 900,
+                height = 1320,
+                start_station = 50,
+                sill_height = 800
+            };
+            var endpoints = new
+            {
+                operation = SpdsLifecycle.Endpoints,
+                handles,
+                expected_spds_token,
+                start = new[] { 8.55, 0 },
+                end = new[] { 8.55, 8000 }
+            };
             var erase = new { operation = SpdsLifecycle.Erase, handles, expected_spds_token };
             if (Parse(wall).Operations.Single() is not SpdsNewWall { Thickness: 350 } ||
                 Parse(opening).Operations.Single() is not SpdsNewOpening { Handle: "AB", Sill: 800 } ||

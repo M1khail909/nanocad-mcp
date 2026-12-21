@@ -5,13 +5,12 @@ using NanoCAD.Contracts;
 using NanoCAD.Ipc;
 using Db = Teigha.DatabaseServices;
 using Point = Multicad.Geometry.Point3d;
-using Vector = Multicad.Geometry.Vector3d;
 
 namespace NanoCADBridge;
 
 internal static partial class CadSpdsDimensions
 {
-    // Native Russian catalog name for the unfilled doorway template.
+    // Exact catalog name for the unfilled doorway template.
     private const string PassageTemplate = "\u041F\u0440\u043E\u0451\u043C";
 
     private sealed record Jamb(OpeningState Before, double Station, double Direction, double Start);
@@ -148,8 +147,11 @@ internal static partial class CadSpdsDimensions
     {
         using var wall = new McPTWall
         {
-            StartPoint = new Point(edit.Start.X, edit.Start.Y, 0), EndPoint = new Point(edit.End.X, edit.End.Y, 0),
-            Width = edit.Thickness, Height = edit.Height, Justtify = McPTWall.WallJusttify.Center,
+            StartPoint = new Point(edit.Start.X, edit.Start.Y, 0),
+            EndPoint = new Point(edit.End.X, edit.End.Y, 0),
+            Width = edit.Thickness,
+            Height = edit.Height,
+            Justtify = McPTWall.WallJusttify.Center,
             Representation = WallRepresentation.Full
         };
         RequireNative(wall.DbEntity.AddToCurrentDocument(), "Wall insertion failed.");

@@ -103,7 +103,8 @@ public static class VisualCaptureSchema
 
         input["properties"]!["fallback_to_viewport"] = new JsonObject
         {
-            ["type"] = "boolean", ["default"] = false,
+            ["type"] = "boolean",
+            ["default"] = false,
             ["description"] = "For plain current_drawing only. On DRAWING_CLONE_UNSAFE allow a viewport-only capture of the nanoCAD window, which can include editor overlays. Check the actual source and warning."
         };
         input["allOf"]!.AsArray().Add(JsonNode.Parse("""

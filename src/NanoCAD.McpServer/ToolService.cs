@@ -80,13 +80,21 @@ public sealed class ToolService
                     {
                         var fields = JsonNode.Parse(input.GetRawText())!.AsObject();
                         fields.Remove("expected_revision");
-                        var retry = request with { requestId = Guid.NewGuid().ToString("D"), arguments = Wire.Element(fields),
-                            timeoutMs = RequestTimeoutMilliseconds - (int)watch.ElapsedMilliseconds };
+                        var retry = request with
+                        {
+                            requestId = Guid.NewGuid().ToString("D"),
+                            arguments = Wire.Element(fields),
+                            timeoutMs = RequestTimeoutMilliseconds - (int)watch.ElapsedMilliseconds
+                        };
                         var current = await _client.CallAsync(descriptor, retry, cancellationToken);
                         if (current.success && current.context is { } observed && observed.document_id == original.document_id &&
                             observed.bridge_instance_id == original.bridge_instance_id)
-                            result = current with { request_id = id, warnings = [.. current.warnings,
-                                "STALE_DOCUMENT_REFRESHED: returned a fresh read of the same drawing. Recheck earlier references against this revision."] };
+                            result = current with
+                            {
+                                request_id = id,
+                                warnings = [.. current.warnings,
+                                "STALE_DOCUMENT_REFRESHED: returned a fresh read of the same drawing. Recheck earlier references against this revision."]
+                            };
                     }
                     if (options?.ReturnState == true && result.success)
                     {
