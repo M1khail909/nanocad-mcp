@@ -34,11 +34,12 @@ internal static class CadSpdsNative
         using var native = Bind<McEntity>(entity, model, state, id =>
             (McEntity?)id.GetObjectOfType<McAxisEntity>() ?? (McEntity?)id.GetObjectOfType<McSpdsGridRect>() ??
             (McEntity?)id.GetObjectOfType<McSpdsGridPolar>() ?? (McEntity?)id.GetObjectOfType<McPTWall>() ??
-            (McEntity?)id.GetObjectOfType<McPTStair>() ?? (McEntity?)Opening(id) ?? id.GetObjectOfType<McFormat>());
+            (McEntity?)id.GetObjectOfType<McPTStair>() ?? (McEntity?)Opening(id) ?? (McEntity?)id.GetObjectOfType<McFormat>() ?? CadSpdsDimensions.Note(id));
         return native switch
         {
             McPtObject element => CadSpdsDimensions.Read(entity, element, state, transaction, instance, cancel),
             McFormat format => CadSpdsFormats.Read(entity, format, state, instance, cancel),
+            _ when CadSpdsDimensions.IsNote(native) => CadSpdsDimensions.ReadNote(entity, native, state, instance, cancel),
             _ => CadSpdsAxisLabels.Read(entity, native, state, instance, cancel)
         };
     }

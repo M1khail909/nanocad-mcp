@@ -202,7 +202,7 @@ public static partial class ModifyValidation
                 case SpdsAxisProperties.Operation: edits.Add(SpdsAxisProperties.Parse(item, path, ids)); break;
                 case SpdsDimensions.WallOperation or SpdsDimensions.StairOperation or SpdsDimensions.OpeningOperation:
                     edits.Add(SpdsDimensions.Parse(item, path, ids, kind)); break;
-                case SpdsLifecycle.CreateWall or SpdsLifecycle.Endpoints or SpdsLifecycle.CreateOpening or SpdsLifecycle.Erase:
+                case SpdsLifecycle.CreateWall or SpdsLifecycle.Endpoints or SpdsLifecycle.CreateOpening or SpdsLifecycle.Note or SpdsLifecycle.Erase:
                     edits.Add(SpdsLifecycle.Parse(item, path, ids, kind)); break;
                 case SpdsOpeningCopy.Operation: edits.Add(SpdsOpeningCopy.Parse(item, path, ids)); break;
                 case SpdsOpeningProperties.Operation:

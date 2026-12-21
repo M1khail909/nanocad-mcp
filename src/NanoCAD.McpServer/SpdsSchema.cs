@@ -233,6 +233,13 @@ internal static class SpdsSchema
         return operation;
     }
 
+    internal static JsonObject NoteInventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["const"] = "note" }, ["ref"] = reference.DeepClone(),
+        ["native_type"] = Text(), ["fields"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Nullable(Text()) },
+        ["bounds_wcs"] = BoundsWcs(), ["expected_spds_token"] = Token(), ["independent"] = new JsonObject { ["type"] = "boolean" }
+    });
+
     internal static JsonObject WallInventory(JsonObject reference) => Object(new JsonObject
     {
         ["kind"] = new JsonObject { ["const"] = "wall" },
@@ -470,6 +477,11 @@ internal static class SpdsSchema
             ["else"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("sill_height") } }
         });
         yield return opening;
+        yield return Build(SpdsLifecycle.Note, "Translate one native SPDS note by WCS XY displacement in millimeters or set one supported text field.", new()
+        {
+            ["parameter"] = new JsonObject { ["enum"] = new JsonArray("displacement", "knot", "sheet", "note", "first_line", "second_line") },
+            ["value"] = new JsonObject { ["oneOf"] = new JsonArray(Pair(), WallMaterialName()) }
+        });
         yield return Build(SpdsLifecycle.Erase, "Erase one supported SPDS object. No cascade. Remove attached openings separately before their wall.", new());
     }
 

@@ -88,7 +88,7 @@ internal static class TargetedReadSchema407
             ["owner_ref"] = reference.DeepClone(),
             ["geometry"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
             ["drawing_dependencies"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
-            ["spds"] = new JsonObject { ["oneOf"] = new JsonArray(SpdsSchema.Inventory(reference), SpdsSchema.WallInventory(reference), SpdsSchema.StairInventory(reference), SpdsSchema.OpeningInventory(reference), SpdsSchema.FormatInventory(reference)) },
+            ["spds"] = new JsonObject { ["oneOf"] = new JsonArray(SpdsSchema.Inventory(reference), SpdsSchema.WallInventory(reference), SpdsSchema.NoteInventory(reference), SpdsSchema.StairInventory(reference), SpdsSchema.OpeningInventory(reference), SpdsSchema.FormatInventory(reference)) },
             ["properties"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
             ["warnings"] = new JsonObject { ["type"] = "array", ["items"] = Text() }
         }, "ref", "type", "runtime_type", "layer", "space", "detail_support", "coordinate_system", "owner_ref");

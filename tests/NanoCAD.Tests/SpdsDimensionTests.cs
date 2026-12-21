@@ -35,6 +35,9 @@ internal static class SpdsDimensionTests
             Reject(wall with { handles = handles }); Reject(wall with { end = wall.start }); Reject(wall with { thickness = 0 });
             Reject(opening with { opening_kind = "door" }); Reject(opening with { start_station = -1 });
             Reject(endpoints with { end = endpoints.start }); Reject(erase with { expected_spds_token = "" });
+            var note = new { operation = SpdsLifecycle.Note, handles, expected_spds_token, parameter = "displacement", value = new[] { 10, -5 } };
+            if (Parse(note).Operations.Single() is not SpdsNoteEdit { Shift.Y: -5 }) throw new Exception("Lost displacement.");
+            Reject(note with { value = [0, 0] }); Reject(note with { parameter = "knot" });
             Reject(erase with { handles = [] }); Reject(wall, opening); Reject(endpoints, erase);
             return Task.CompletedTask;
         });

@@ -12,11 +12,15 @@ public sealed record SpdsNewOpening(string Handle, string Token, string Kind, do
 public sealed record SpdsErase(string Handle, string Token)
     : SpdsNativeEdit(SpdsLifecycle.Erase, [Handle]);
 
+public sealed record SpdsNoteEdit(string Handle, string Token, string Parameter, string? Text, Point2? Shift)
+    : SpdsNativeEdit(SpdsLifecycle.Note, [Handle]);
+
 public static class SpdsLifecycle
 {
     public const string CreateWall = "create_spds_wall";
     public const string Endpoints = "set_spds_wall_endpoints";
     public const string CreateOpening = "create_spds_opening";
+    public const string Note = "edit_spds_note";
     public const string Erase = "erase_spds_object";
 
     internal static SpdsNativeEdit Parse(JsonElement input, string path, string[] handles, string operation)
@@ -57,6 +61,22 @@ public static class SpdsLifecycle
             throw InputError.Create(path + ".expected_spds_token", "Inspect the native object again.");
         SpdsNativeEdit result;
         if (operation == Erase) result = new SpdsErase(handles[0], token);
+        else if (operation == Note)
+        {
+            string parameter = Text("parameter");
+            if (parameter == "displacement")
+            {
+                var shift = Point("value");
+                if (shift.X == 0 && shift.Y == 0) throw InputError.Create(path + ".value", "Supply a nonzero translation.");
+                result = new SpdsNoteEdit(handles[0], token, parameter, null, shift);
+            }
+            else
+            {
+                if (parameter is not ("knot" or "sheet" or "note" or "first_line" or "second_line"))
+                    throw InputError.Create(path + ".parameter", "Choose an inspected note field.");
+                result = new SpdsNoteEdit(handles[0], token, parameter, Text("value"), null);
+            }
+        }
         else if (operation == CreateOpening)
         {
             string kind = Text("opening_kind");

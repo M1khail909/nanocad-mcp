@@ -13,7 +13,7 @@ internal static partial class CadSpdsDimensions
 {
     private sealed record Jamb(OpeningState Before, double Station, double Direction, double Start);
     private sealed record NativePlan(Db.ObjectId Model, WallState? Wall = null, Jamb[]? Openings = null,
-        IMaterial? Material = null, Db.ObjectId Erased = default);
+        IMaterial? Material = null, Db.ObjectId Erased = default, NoteState? Note = null);
 
     private static void RequireNative(bool valid, string message, string code = "SPDS_GEOMETRY_SCOPE")
     {
@@ -64,6 +64,12 @@ internal static partial class CadSpdsDimensions
             return new(model, Material: ResolveWallMaterial(create.Material));
 
         var (entity, _) = CadSpdsNative.EditableEntity(tr, state, edit.Handles.Single());
+        if (edit is SpdsNoteEdit or SpdsErase)
+        {
+            using var note = Note(McObjectId.FromOldIdPtr(entity.ObjectId.OldIdPtr));
+            if (note != null) return PrepareNote(entity, model, state, args, edit, cancel);
+            if (edit is SpdsNoteEdit) throw new DomainException("SPDS_NOTE_REQUIRED", "Select a supported SPDS note.");
+        }
         ElementState before;
         using (var element = CadSpdsNative.Bind<McPtObject>(entity, model, state,
             id => (McPtObject?)id.GetObjectOfType<McPTWall>() ?? CadSpdsNative.Opening(id)))
@@ -177,6 +183,11 @@ internal static partial class CadSpdsDimensions
 
     private static string? ApplyNative(SpdsNativeEdit edit, NativePlan plan, DocumentState state, Db.Transaction tr)
     {
+        if (plan.Note != null)
+        {
+            ApplyNote(edit, plan, state, tr);
+            return null;
+        }
         if (edit is SpdsNewWall create) return AddWall(create, plan.Material!);
         if (edit is SpdsErase erase)
         {
@@ -229,6 +240,13 @@ internal static partial class CadSpdsDimensions
         var modified = new List<EntityRef>();
         if (edit is SpdsErase)
             RequireNative(plan.Erased.IsErased, "The selected object was not erased.", "SPDS_ERASE_READBACK");
+        if (edit is SpdsNoteEdit note)
+        {
+            var (target, _) = CadSpdsNative.EditableEntity(tr, state, note.Handle);
+            using var value = CadSpdsNative.Bind(target, plan.Model, state, Note);
+            VerifyNote(plan.Note!, ObserveNote(target, value, state, args.BridgeId, cancel), note);
+            modified.Add(Ref(note.Handle));
+        }
         string? handle = edit is SpdsNewWall ? created : plan.Wall?.@ref.handle;
         if (handle != null)
         {
