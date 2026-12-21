@@ -714,6 +714,24 @@ internal static class OutputSchemas
              "properties":{"mode":{"const":"selected_contours"},"components":{"type":"array"},"nearest_gaps":{"type":"array"},"contacts":{"type":"array"},"confirmed_hole_count":{"type":"integer"},"classification_complete":{"type":"boolean"},
              "hatch_boundary":{"type":"object","required":["status"],"oneOf":[{"required":["boundary_groups"],"properties":{"status":{"const":"ordered"},"boundary_groups":{"type":"array","minItems":1,"items":{"type":"array","minItems":1,"items":{"type":"string"}}}}},{"required":["reason"],"properties":{"status":{"const":"unavailable"},"reason":{"type":"string"},"component":{"type":"integer"}}}]}}}
             """));
+        result["oneOf"]!.AsArray().Add(JsonNode.Parse("""
+            {"type":"object","additionalProperties":false,
+             "required":["mode","coordinate_system","units","tolerance","ignore_same_entity","checked_entities","checked_segments","skipped_curved_segments","zero_length_count","overlap_count","zero_length_segments","overlaps"],
+             "properties":{
+               "mode":{"const":"drafting_hygiene"},
+               "coordinate_system":{"const":"WCS"},
+               "units":{"type":"object"},
+               "tolerance":{"type":"number"},
+               "ignore_same_entity":{"type":"boolean"},
+               "checked_entities":{"type":"integer","minimum":0},
+               "checked_segments":{"type":"integer","minimum":0},
+               "skipped_curved_segments":{"type":"integer","minimum":0},
+               "zero_length_count":{"type":"integer","minimum":0},
+               "overlap_count":{"type":"integer","minimum":0},
+               "zero_length_segments":{"type":"array"},
+               "overlaps":{"type":"array"}
+             }}
+            """));
         return result;
     }
     private static JsonObject MTextFormattingOutput()

@@ -10,6 +10,7 @@ public sealed record GeometryAnalysisArguments(Arguments Read, string Mode, doub
     public CurveStations? Stations { get; init; }
     public CurveContinuityRequest? Continuity { get; init; }
     public InspectionPlan? Inspection { get; init; }
+    public DraftingHygieneRequest? DraftingHygiene { get; init; }
     public bool IncludeComponents { get; init; }
     public bool PrepareHatchBoundary { get; init; }
     public string? GuideHandle { get; init; }
@@ -23,10 +24,12 @@ public static class GeometryAnalysisValidation
     public static IReadOnlyList<string> Modes { get; } = CurveModes.Concat(SolidGeometryAnalysisValidation.Modes)
         .Append(TraceBoundaryMode).Concat(SolidMeasurementValidation409.Modes)
         .Concat([SolidSectionAnalysis.Section, SolidSectionAnalysis.Intervals, SelectedContours.Mode, LoftGuideContacts.Mode, CurveStations.Mode,
-            GeometryReview.Continuity, GeometryReview.Difference, InspectionPlan.Wall, InspectionPlan.Passage, InspectionPlan.Helix, SectionScan.Mode]).ToArray();
+            GeometryReview.Continuity, GeometryReview.Difference, InspectionPlan.Wall, InspectionPlan.Passage, InspectionPlan.Helix, SectionScan.Mode, DraftingHygiene.Mode]).ToArray();
     public static GeometryAnalysisArguments Parse(JsonElement input)
     {
         if (input.ValueKind != JsonValueKind.Object) throw new DomainException("INVALID_ARGUMENT", "Arguments must be an object.");
+        if (input.TryGetProperty("mode", out var hygiene) && hygiene.ValueKind == JsonValueKind.String && hygiene.GetString() == DraftingHygiene.Mode)
+            return DraftingHygiene.Parse(input);
         if (input.TryGetProperty("mode", out var inspection) && inspection.ValueKind == JsonValueKind.String &&
             inspection.GetString() is InspectionPlan.Wall or InspectionPlan.Passage or InspectionPlan.Helix or SectionScan.Mode)
             return InspectionPlan.Parse(input, inspection.GetString()!);

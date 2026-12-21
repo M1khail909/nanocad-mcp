@@ -56,6 +56,8 @@ Understand an existing block's definition, placement and attributes before reusi
 
 # analyze_geometry
 
+Use `drafting_hygiene` to check Model Space lines and lightweight polylines for zero lengths, duplicate segments and collinear overlaps in WCS. Select up to 2048 segments including skipped arcs. The default tolerance is 0.001 drawing units. Set `ignore_same_entity=false` to compare segments of the same polyline. Reduce the selection if it exceeds 1024 overlaps or the response budget.
+
 Use `metrics` for curves. For a Solid3d read `inspect_objects` with `sections=["geometry"]` for volume, centroid and bounds.
 
 Use minimum_wall with sections of local probe segments to locate the thinnest observed material interval and its two WCS boundary points. Include both voids around each wall in the probe. Check completeness and sample other directions or stations where thickness may vary. Use passage_sections with the solid, path_handle and increasing distances along the guide to check radial clearance in local sections. Supply the requested minimum_radius when known. For a cylindrical winding use helix_deviation with the retained spline and design axis, start direction, radius, pitch, turns and handedness. Supply a radius_tolerance only when specified. Read topic=schema and topic=result_schema with the mode as variant to interpret unavailable stations or unverified regions.

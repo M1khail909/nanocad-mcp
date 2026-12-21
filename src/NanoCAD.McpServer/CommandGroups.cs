@@ -138,7 +138,7 @@ internal static class CommandGroups
         new("curve_analysis",
             "Curve geometry, intersections, continuity, contours and path observations.",
             "inspect_objects",
-            "metrics intersections distance relations containment trace_boundary selected_contours loft_guide_contacts curve_stations curve_continuity helix_deviation"),
+            "metrics intersections distance relations containment trace_boundary selected_contours loft_guide_contacts curve_stations curve_continuity helix_deviation drafting_hygiene"),
         new("solid_analysis",
             "Body, face, wall, bore, fit and section measurements.",
             "inspect_objects inspect_solid_topology",
