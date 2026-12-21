@@ -42,6 +42,7 @@ internal static partial class CadSpdsDimensions
             kind = "note",
             @ref = note.Reference,
             native_type = note.Type,
+            multilayer = value is McNoteMultilayer layers ? CadSpdsSectionRoom.ReadMultilayerNote(layers, cancel) : null,
             fields = note.Fields,
             independent = note.Independent,
             bounds_wcs = ReadSpdsBounds(entity, cancel),

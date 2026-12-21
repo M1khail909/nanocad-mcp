@@ -233,16 +233,22 @@ internal static class SpdsSchema
         return operation;
     }
 
-    internal static JsonObject NoteInventory(JsonObject reference) => Object(new JsonObject
+    internal static JsonObject NoteInventory(JsonObject reference)
     {
-        ["kind"] = new JsonObject { ["const"] = "note" },
-        ["ref"] = reference.DeepClone(),
-        ["native_type"] = Text(),
-        ["fields"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Nullable(Text()) },
-        ["bounds_wcs"] = BoundsWcs(),
-        ["expected_spds_token"] = Token(),
-        ["independent"] = new JsonObject { ["type"] = "boolean" }
-    });
+        var schema = Object(new JsonObject
+        {
+            ["kind"] = new JsonObject { ["const"] = "note" },
+            ["ref"] = reference.DeepClone(),
+            ["native_type"] = Text(),
+            ["fields"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = Nullable(Text()) },
+            ["bounds_wcs"] = BoundsWcs(),
+            ["expected_spds_token"] = Token(),
+            ["independent"] = new JsonObject { ["type"] = "boolean" }
+        });
+
+        schema["properties"]!["multilayer"] = Nullable(MultilayerNoteInventory());
+        return schema;
+    }
 
     internal static JsonObject WallInventory(JsonObject reference) => Object(new JsonObject
     {
@@ -733,5 +739,59 @@ internal static class SpdsSchema
         ["previous_value"] = FormatValue(),
         ["value"] = FormatValue(),
         ["expected_format_token"] = Token()
+    });
+
+    internal static JsonObject RoomInventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["const"] = "room" },
+        ["ref"] = reference.DeepClone(),
+        ["number"] = Text(),
+        ["description"] = Text(),
+        ["floor"] = Text(),
+        ["group"] = Text(),
+        ["category"] = Text(),
+        ["apartment"] = Text(),
+        ["label_flooring"] = Text(),
+        ["finished_area"] = Number(),
+        ["draw_boundary"] = new JsonObject { ["type"] = "boolean" },
+        ["display_hatch"] = new JsonObject { ["type"] = "boolean" },
+        ["standard_markers_count"] = Index(),
+        ["bounds_wcs"] = BoundsWcs(),
+        ["expected_spds_token"] = Token()
+    });
+
+    internal static JsonObject SectionMarkInventory(JsonObject reference) => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["const"] = "section_mark" },
+        ["ref"] = reference.DeepClone(),
+        ["points"] = Array(Array(Number())),
+        ["direction"] = new JsonObject { ["type"] = "integer" },
+        ["length"] = Number(),
+        ["is_section"] = new JsonObject { ["type"] = "boolean" },
+        ["is_draw_section_line"] = new JsonObject { ["type"] = "boolean" },
+        ["is_sheet_on_start"] = new JsonObject { ["type"] = "boolean" },
+        ["text_size"] = Number(),
+        ["small_text_size"] = Number(),
+        ["text_style"] = Text(),
+        ["bounds_wcs"] = BoundsWcs(),
+        ["expected_spds_token"] = Token()
+    });
+
+    internal static JsonObject MultilayerNoteInventory() => Object(new JsonObject
+    {
+        ["kind"] = new JsonObject { ["const"] = "multilayer_note" },
+        ["start"] = Array(Number()),
+        ["end"] = Array(Number()),
+        ["angle"] = Number(),
+        ["text_size"] = Number(),
+        ["text_style"] = Text(),
+        ["arrow"] = Text(),
+        ["is_vertical_line"] = new JsonObject { ["type"] = "boolean" },
+        ["is_on_up_corner"] = new JsonObject { ["type"] = "boolean" },
+        ["units"] = Array(Object(new JsonObject
+        {
+            ["text"] = Text(),
+            ["horizontal_alignment"] = Text()
+        }))
     });
 }

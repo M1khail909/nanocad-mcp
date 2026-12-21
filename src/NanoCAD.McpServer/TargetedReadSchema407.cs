@@ -51,7 +51,7 @@ internal static class TargetedReadSchema407
             ["type"] = "array",
             ["uniqueItems"] = true,
             ["items"] = Enum("geometry", "editing", "appearance", "drawing_dependencies", "spds"),
-            ["description"] = "Omit for standard full detail. [] reads identities and owner only. geometry reads shape. editing adds available native editing metadata and tokens. On a path array root explicitly request editing for geometry.associative_array.insertion_observation with raw insertion and distinct WCS origin counts. appearance reads stored display properties. drawing_dependencies reads selected curve reactors, verified Hatch loop members and native dimension point roles, or an insertion and its current shared definition and direct references. Use sections:[\"spds\"] to read native SPDS axes, wall and opening dimensions, stair dimensions and step layout, or sheet format properties. Independent annotations and model history require separate inspection. No geometry arrays/history/fields are read for identity-only or appearance-only requests."
+            ["description"] = "Omit for standard full detail. [] reads identities and owner only. geometry reads shape. editing adds available native editing metadata and tokens. On a path array root explicitly request editing for geometry.associative_array.insertion_observation with raw insertion and distinct WCS origin counts. appearance reads stored display properties. drawing_dependencies reads selected curve reactors, verified Hatch loop members and native dimension point roles, or an insertion and its current shared definition and direct references. Use sections:[\"spds\"] to read native SPDS axes, walls, openings, stairs, formats, rooms, section marks and notes (including multilayer). Independent annotations and model history require separate inspection. No geometry arrays/history/fields are read for identity-only or appearance-only requests."
         }
     };
     // Root catalog integration can call this once after building ordinary input;
@@ -88,7 +88,7 @@ internal static class TargetedReadSchema407
             ["owner_ref"] = reference.DeepClone(),
             ["geometry"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
             ["drawing_dependencies"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
-            ["spds"] = new JsonObject { ["oneOf"] = new JsonArray(SpdsSchema.Inventory(reference), SpdsSchema.WallInventory(reference), SpdsSchema.NoteInventory(reference), SpdsSchema.StairInventory(reference), SpdsSchema.OpeningInventory(reference), SpdsSchema.FormatInventory(reference)) },
+            ["spds"] = new JsonObject { ["oneOf"] = new JsonArray(SpdsSchema.Inventory(reference), SpdsSchema.WallInventory(reference), SpdsSchema.StairInventory(reference), SpdsSchema.OpeningInventory(reference), SpdsSchema.FormatInventory(reference), SpdsSchema.RoomInventory(reference), SpdsSchema.SectionMarkInventory(reference), SpdsSchema.NoteInventory(reference)) },
             ["properties"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = true },
             ["warnings"] = new JsonObject { ["type"] = "array", ["items"] = Text() }
         }, "ref", "type", "runtime_type", "layer", "space", "detail_support", "coordinate_system", "owner_ref");

@@ -134,7 +134,7 @@ internal static partial class CadSpdsDimensions
         };
     }
 
-    private static object? ReadSpdsBounds(Db.Entity entity, Action cancel) =>
+    internal static object? ReadSpdsBounds(Db.Entity entity, Action cancel) =>
         CadTargetedRead407.ReadBounds(entity, cancel) is { } box &&
             double.IsFinite(box.MinZ) && double.IsFinite(box.MaxZ) && box.MinZ <= box.MaxZ
             ? new { min = new[] { box.MinX, box.MinY, box.MinZ }, max = new[] { box.MaxX, box.MaxY, box.MaxZ } } : null;
