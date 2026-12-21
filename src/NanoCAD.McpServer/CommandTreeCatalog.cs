@@ -95,7 +95,7 @@ internal static class CommandTreeCatalog
                 break;
             case "2d":
                 title = "2D drawing and structure"; purpose = "Curves, source constraints, dimensions and callouts, masks, native groups, blocks and arrays within their published scope.";
-                foreach (var tool in new[] { "query_objects", "inspect_objects", "analyze_geometry", "inspect_block", "inspect_constraints", "get_structure",
+                foreach (var tool in new[] { "get_document", "query_objects", "inspect_objects", "analyze_geometry", "inspect_block", "inspect_constraints", "get_structure",
                     "get_drawing_views", "inspect_model_history", "inspect_solid_topology" }) Add(tool);
                 Branch("create_entities", name => !Model(name) && !DirectKinds.Contains(name));
                 Branch("modify_entities", name => !Model(name) && !InternalSketch(name) && !RetainedDrawingModel(name) && !DirectEdits.Contains(name) && name != "transform_point_cloud");
@@ -122,9 +122,9 @@ internal static class CommandTreeCatalog
                 Branch("modify_structure", name => Sheet(name) || Annotation(name));
                 break;
             case "spds":
-                title = "Native SPDS objects"; purpose = "Inspect and edit supported SPDS axis markers, walls, stairs, doors, windows and sheet formats.";
+                title = "Native SPDS objects"; purpose = "Create walls and openings, copy or erase supported objects, and edit native axes, walls, stairs, doors, windows, notes and sheet formats.";
                 Add("query_objects"); Add("inspect_objects"); Add("manage_document");
-                Branch("modify_entities", name => name.StartsWith("set_spds_", StringComparison.Ordinal));
+                Branch("modify_entities", name => name.Contains("_spds_", StringComparison.Ordinal));
                 break;
             case "point_clouds":
                 title = "PointCloud"; purpose = "Read cloud metadata, stored features, raw points, sections, statistics and actual indexed measurements. Cloud data remains unchanged.";

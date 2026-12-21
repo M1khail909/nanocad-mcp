@@ -111,6 +111,12 @@ internal static class OperationReadHints
             Hint("inspect_objects", "Request editing on the Hatch and match geometry.editing.hatch_token and source_handles.");
         else if (Has("table_token"))
             Hint("inspect_objects", "Request editing on the selected table for geometry.editing.table_token and inspect the affected cell range.");
+        else if (variant == "set_wipeout_frame")
+            Hint("get_document", "Use wipeout_frame as expected_value. Changing it affects all masks in the drawing.");
+        else if (variant == "erase_spds_object")
+            Hint("inspect_objects", "Request sections=[spds] and erase_assessment=true on one handle. Require a complete eligible erase_spds_object assessment and the current expected_spds_token.");
+        else if (Has("expected_spds_token"))
+            Hint("inspect_objects", "Read sections=[spds] on each selected handle for native parameters and expected_spds_token. For a copy read the destination wall token separately.");
         else if (variant == "set_wipeout_boundary")
             Hint("inspect_objects", "Use geometry.geometry_token with the ordered geometry.boundary_world on the existing wipeout plane.");
         else if (Has("expected_geometry_token"))
