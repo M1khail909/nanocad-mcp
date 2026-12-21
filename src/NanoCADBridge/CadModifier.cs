@@ -10,7 +10,7 @@ internal static class CadModifier
 {
     internal sealed record PropertyIds(ObjectId Layer, ObjectId Linetype);
     internal sealed record Resolved(ObjectId Model, Dictionary<string, ObjectId> Sources, Dictionary<int, PropertyIds> Properties,
-        Dictionary<string, CadBlockMover.Resolved> Blocks, HashSet<string> DocumentedSolids, HashSet<string> PointClouds, Dictionary<string, ObjectId> AssociatedDiameterLabels,
+        Dictionary<string, CadBlockMover.Resolved> Blocks, HashSet<string> DocumentedSolids, HashSet<string> PointClouds, Dictionary<string, ObjectId> AssociatedDimensions,
         CadSolidGroupMembership SolidGroups, CadCurveHatchFollowers CurveHatches)
     {
         internal CadLegacyPolyline408.Plan? LegacyPolyline { get; init; }
@@ -290,8 +290,24 @@ internal static class CadModifier
                         associatedLabels.Add(handle, association);
                     }
                 }
-                else CadDimensionTextEditor.CheckSource(entity, allowCreatedLength: sourceOperations.All(op => op is ReplaceDimensionTextSpec));
-                if (args.Operations.Any(op => op is SetDimensionLineSpec && op.Handles.Contains(handle))) CadDimensionLineEditor.CheckSource(entity);
+                else
+                {
+                    var dimension = (Dimension)entity;
+                    var association = CadDimensionTextPositionEditor.CheckResident(dimension, db, tr, cancel, positioning: false);
+                    bool associated = !association.IsNull;
+                    CadDimensionTextEditor.CheckSource(entity, sourceOperations.All(op => op is ReplaceDimensionTextSpec), associated);
+                    if (sourceOperations.Any(op => op is SetDimensionLineSpec)) CadDimensionLineEditor.CheckSource(entity, associated);
+                    if (associated)
+                    {
+                        if (args.Operations.Length != 1)
+                            throw new DomainException("INVALID_OPERATION_ORDER", "Use a separate request for each associative dimension text or line edit.");
+                        if (sourceOperations[0] is SetDimensionLineSpec line)
+                            _ = DimensionLineGeometry.Expected(Wire.Element(DimensionGeometryReader.Definition(dimension)), line);
+                        if (sourceOperations[0] is ReplaceDimensionTextSpec text && dimension.DimensionText != text.ExpectedText)
+                            throw new DomainException("TEXT_CONTENT_CHANGED", "Inspect the current dimension text.");
+                        associatedLabels.Add(handle, association);
+                    }
+                }
             }
             else if (planeTransformFrame != null) CadPlaneCurveTransforms394.Check(entity, planeTransformFrame, cancel);
             else if (polylineFrame != null) CadPolylineWorkplane431.Check(entity, polylineFrame, cancel);
@@ -494,7 +510,7 @@ internal static class CadModifier
             {
                 cancel();
                 // A detached Dimension does not carry the source's resident DimAssoc.
-                if (resolved.AssociatedDiameterLabels.ContainsKey(source.Key)) continue;
+                if (resolved.AssociatedDimensions.ContainsKey(source.Key)) continue;
                 // Placement needs the resident cloud insertion, never a detached clone.
                 if (resolved.PointClouds.Contains(source.Key)) continue;
                 // Resolve planned the resident Vertex2d graph. Detached child
@@ -527,7 +543,7 @@ internal static class CadModifier
                 var operation = args.Operations[i];
                 foreach (var handle in operation.Handles)
                 {
-                    if (resolved.AssociatedDiameterLabels.ContainsKey(handle)) continue;
+                    if (resolved.AssociatedDimensions.ContainsKey(handle)) continue;
                     if (resolved.PointClouds.Contains(handle)) continue;
                     if (resolved.LegacyPolyline?.Sources.ContainsKey(handle) == true) continue;
                     cancel();
@@ -939,12 +955,10 @@ internal static class CadModifier
                         }
                         else CadTableSizeEditor.Apply((Table)entity, tableSize, job.CheckCancellation, true);
                     }
+                    else if (resolved.AssociatedDimensions.TryGetValue(handle, out var association))
+                        CadDimensionTextPositionEditor.ApplyAssociated((Dimension)entity, operation, association, tr, job.CheckCancellation);
                     else if (operation is SetDimensionTextPositionSpec label)
-                    {
-                        if (resolved.AssociatedDiameterLabels.TryGetValue(handle, out var association))
-                            CadDimensionTextPositionEditor.MoveAssociated((Dimension)entity, label, association, tr, job.CheckCancellation);
-                        else CadDimensionTextPositionEditor.Apply(entity, label, job.CheckCancellation, true);
-                    }
+                        CadDimensionTextPositionEditor.Apply(entity, label, job.CheckCancellation, true);
                     else if (operation is SetDimensionLineSpec dimensionLine) CadDimensionLineEditor.Apply(entity, dimensionLine, job.CheckCancellation, true);
                     else if (operation is ReplaceDimensionTextSpec dimensionText) CadDimensionTextEditor.Apply(entity, dimensionText, job.CheckCancellation, true);
                     else if (operation is ReplaceTextSpec text) CadTextEditor407.Apply(entity, text, entity.Database, job.CheckCancellation);

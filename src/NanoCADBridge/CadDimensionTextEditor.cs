@@ -6,7 +6,7 @@ namespace NanoCADBridge;
 internal static class CadDimensionTextEditor
 {
     internal static bool Supported(Type type) => type == typeof(AlignedDimension) || type == typeof(RotatedDimension) || type == typeof(RadialDimension) || type == typeof(DiametricDimension);
-    internal static void CheckSource(Entity entity, bool allowCreatedLength = false)
+    internal static void CheckSource(Entity entity, bool allowCreatedLength = false, bool associated = false)
     {
         if (!Supported(entity.GetType()) || entity is not Dimension d || d.HasFields || !DimensionTextContent.IsPlain(d.DimensionText, allowCreatedLength ? DimensionTextContent.CreatedOverrideLength : DimensionTextContent.EditLength))
             throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Requires a supported native dimension with plain text and no fields.");
@@ -17,7 +17,7 @@ internal static class CadDimensionTextEditor
         if (!placement)
             throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Requires automatic aligned/rotated/radial placement, or a manual diametric dimension already using DIMTMOVE=2.");
         using var reactors = d.GetPersistentReactorIds();
-        if (reactors.Count != 0) throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Dimensions with persistent dependencies are outside this text-edit scope.");
+        if (!associated && reactors.Count != 0) throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Dimensions with persistent dependencies are outside this text-edit scope.");
         if (d.Normal.X != 0 || d.Normal.Y != 0 || d.Normal.Z != 1 || d.Elevation != 0 || d.TextPosition.Z != 0 ||
             !double.IsFinite(d.TextPosition.X) || !double.IsFinite(d.TextPosition.Y) || Math.Abs(d.TextPosition.X) > 1e9 || Math.Abs(d.TextPosition.Y) > 1e9 ||
             !double.IsFinite(d.TextRotation) || d.DimensionStyle.IsNull || !d.DimensionStyle.IsValid || d.DimensionStyle.IsErased)
@@ -34,16 +34,16 @@ internal static class CadDimensionTextEditor
                 throw new DomainException("INVALID_GEOMETRY", "Nonfinite or excessive dimension definition.");
         }
     }
-    internal static void Apply(Entity entity, ReplaceDimensionTextSpec edit, Action cancel, bool regenerate)
+    internal static void Apply(Entity entity, ReplaceDimensionTextSpec edit, Action cancel, bool regenerate, bool associated = false)
     {
-        cancel(); CheckSource(entity, allowCreatedLength: true); var dimension = (Dimension)entity;
+        cancel(); CheckSource(entity, allowCreatedLength: true, associated: associated); var dimension = (Dimension)entity;
         if (dimension.DimensionText != edit.ExpectedText) throw new DomainException("TEXT_CONTENT_CHANGED", "Dimension text differs from expected_text after preceding edits.");
         var before = Wire.Element(DimensionGeometryReader.Definition(dimension));
         var style = dimension.DimensionStyle; var rotation = dimension.TextRotation; var normal = dimension.Normal; var elevation = dimension.Elevation;
         var defaultPosition = dimension.UsingDefaultTextPosition; var position = dimension.TextPosition;
         dimension.DimensionText = edit.Text;
         if (regenerate) dimension.RecomputeDimensionBlock(true);
-        cancel(); CheckSource(dimension);
+        cancel(); CheckSource(dimension, associated: associated);
         var after = Wire.Element(DimensionGeometryReader.Definition(dimension));
 #if DIMENSION_TEXT_FAILURE_PROBE
         DimensionTextFailureProbe.RecordComparison(new{handle=dimension.Handle.ToString(),old_definition=before,new_definition=after,old_style=style.Handle.ToString(),new_style=dimension.DimensionStyle.Handle.ToString(),old_rotation=rotation,new_rotation=dimension.TextRotation,

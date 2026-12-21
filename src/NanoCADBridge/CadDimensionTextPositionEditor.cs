@@ -15,22 +15,22 @@ internal static class CadDimensionTextPositionEditor
         if (!double.IsFinite(d.TextPosition.X) || !double.IsFinite(d.TextPosition.Y) || d.TextPosition.Z != 0)
             throw new DomainException("INVALID_GEOMETRY", "Dimension text position is unavailable.");
     }
-    internal static ObjectId CheckResident(Dimension dimension, Database db, Transaction tr, Action cancel)
+    internal static ObjectId CheckResident(Dimension dimension, Database db, Transaction tr, Action cancel, bool positioning = true)
     {
         using var reactors = dimension.GetPersistentReactorIds();
-        if (dimension is DiametricDimension && (reactors.Count != 0 || !dimension.ExtensionDictionary.IsNull))
+        if (reactors.Count != 0 || !dimension.ExtensionDictionary.IsNull)
         {
             var association = CadDimensionAssociation385.FindId(dimension, db, tr, cancel);
             if (!association.IsNull)
             {
-                CheckSource(dimension, ordinaryAssociation: true);
+                if (positioning) CheckSource(dimension, ordinaryAssociation: true);
                 if (reactors.Cast<ObjectId>().Any(id => id != association))
-                    throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "The diameter has another persistent dependency.");
-                _ = Retained(dimension, association, tr, cancel);
+                    throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "The dimension has another persistent dependency.");
+                _ = Retained(dimension, association, tr, cancel, positioning);
                 return association;
             }
         }
-        CheckSource(dimension);
+        if (positioning) CheckSource(dimension);
         return ObjectId.Null;
     }
 
@@ -50,28 +50,67 @@ internal static class CadDimensionTextPositionEditor
             throw new DomainException("PRECONDITION_FAILED", "Read the dimension's current text_position before moving its label.");
     }
 
-    private static string Retained(Dimension dimension, ObjectId association, Transaction tr, Action cancel)
+    private static string Retained(Dimension dimension, ObjectId association, Transaction tr, Action cancel, bool positioning)
     {
-        if (dimension.Dimtmove != 2)
-            throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Moving the label of an associated diameter requires an existing effective DIMTMOVE of 2.");
+        if (positioning && dimension.Dimtmove != 2)
+            throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Moving the label of an associated dimension requires an existing effective DIMTMOVE of 2.");
         var snapshot = CadDimensionAssociation385.Capture(dimension, dimension.Database, tr, cancel);
-        CadDimensionAssociation385.Need(snapshot.Association == association && snapshot.Active && snapshot.Points.All(p =>
-            p.Snap == ObjectSnapModes.ModeQuad && CadDimensionAssociation385.DefinitionPoint(dimension, p.Role).DistanceTo(p.Evaluated) <= 1e-7),
-            "The diameter must retain its actual local Circle quadrants at its measured endpoints.");
+        CadDimensionAssociation385.Need(snapshot.Association == association && snapshot.Active &&
+            (dimension is not DiametricDimension || snapshot.Points.All(p => p.Snap == ObjectSnapModes.ModeQuad)),
+            "A complete ordinary local association with matching measured endpoints is required.");
+        CadDimensionAssociation385.MatchPoints(dimension, snapshot.Points);
         CadDimensionAssociation385.CheckCircleDiameter(dimension, snapshot, tr);
         var links = CadDimensionAssociation385.Connections(dimension, association, snapshot.Points, tr, cancel);
-        CadDimensionAssociation385.VerifyConnections(links, "retained_diameter_label");
+        CadDimensionAssociation385.VerifyConnections(links, "retained_dimension_edit");
         var display = Wire.Element(CadDimensionEditing341.ReadDisplay(dimension)).EnumerateObject()
             .Where(p => p.Name != "automatic_text_position").ToDictionary(p => p.Name, p => p.Value);
-        return Wire.Element(new { snapshot.Token, snapshot.Containers, links, format = CadDimensionFormatEditor.Read(dimension), display }).GetRawText();
+        return Wire.Element(new
+        {
+            snapshot.AssociationData, snapshot.Sources, snapshot.Metadata, snapshot.Containers, links,
+            appearance = snapshot.Dimension.GetProperty("appearance"), format = CadDimensionFormatEditor.Read(dimension), display
+        }).GetRawText();
     }
 
-    internal static void MoveAssociated(Dimension dimension, SetDimensionTextPositionSpec edit, ObjectId association, Transaction tr, Action cancel)
+    internal static void ApplyAssociated(Dimension dimension, EditSpec edit, ObjectId association, Transaction tr, Action cancel)
     {
-        var before = Retained(dimension, association, tr, cancel);
-        Apply(dimension, edit, cancel, true, ordinaryAssociation: true);
-        if (Retained(dimension, association, tr, cancel) != before)
-            throw new DomainException("NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "Moving the diameter label changed its retained source, snap, dimension metadata or format.");
+        bool positioning = edit is SetDimensionTextPositionSpec;
+        var before = Retained(dimension, association, tr, cancel, positioning);
+        double measurement = dimension.Measurement;
+        switch (edit)
+        {
+            case SetDimensionTextPositionSpec label: Apply(dimension, label, cancel, true, ordinaryAssociation: true); break;
+            case SetDimensionLineSpec line: CadDimensionLineEditor.Apply(dimension, line, cancel, true, associated: true); break;
+            case ReplaceDimensionTextSpec text: CadDimensionTextEditor.Apply(dimension, text, cancel, true, associated: true); break;
+            default: throw new DomainException("INVALID_OPERATION_ORDER", "Unsupported associated dimension edit.");
+        }
+        if (!double.IsFinite(measurement) || !double.IsFinite(dimension.Measurement) ||
+            Math.Abs(dimension.Measurement - measurement) > Math.Max(1e-7, Math.Abs(measurement) * 1e-9) ||
+            Retained(dimension, association, tr, cancel, positioning) != before)
+            throw new DomainException("NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "Dimension editing changed the retained measurement, source, snap, metadata or format.");
+    }
+
+    internal static Action VerifyAfterClose(Dimension dimension, ObjectId association, Transaction tr, Action cancel)
+    {
+        var db = dimension.Database;
+        var id = dimension.ObjectId;
+        string Observe(Dimension d, Transaction transaction)
+        {
+            var snapshot = CadDimensionAssociation385.Capture(d, db, transaction, cancel);
+            var position = d.TextPosition;
+            return Wire.Element(new
+            {
+                snapshot.Token, position.X, position.Y, position.Z, d.UsingDefaultTextPosition,
+                retained = Retained(d, association, transaction, cancel, false)
+            }).GetRawText();
+        }
+        var expected = Observe(dimension, tr);
+        return () =>
+        {
+            using var final = db.TransactionManager.StartTransaction();
+            using var binding = CadNativeDimensionBinding357.Bind((Entity)final.GetObject(id, OpenMode.ForRead));
+            if (binding.Value is not Dimension current || Observe(current, final) != expected)
+                throw new DomainException("NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "Dimension or source links changed on close.");
+        };
     }
 
     internal static void Apply(Entity entity, SetDimensionTextPositionSpec edit, Action cancel, bool regenerate, bool ordinaryAssociation = false)

@@ -882,6 +882,7 @@ internal static class CadDimensionAssociation385
         // Finish the actual dimension's own notifications as well as those
         // of its sources. Only this operation's newly posted record may change.
         if (dimension.IsWriteEnabled) dimension.DowngradeOpen();
+        Need(Live(posted), "Closing the dimension invalidated its new DimAssoc.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");
         using var native = CadNativeDimAssocBinding434.TryBind(tr.GetObject(posted, OpenMode.ForWrite));
         Need(native != null && native.Value.ObjectId == posted && native.Value.DimObjId == dimension.ObjectId,
             "The newly posted DimAssoc changed during dimension close notification.", "NATIVE_DIMENSION_ASSOCIATION_MISMATCH");

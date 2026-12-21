@@ -689,6 +689,11 @@ internal sealed class CadWriter
                     var precedingPlaneVerification = verifyAfterCommit;
                     verifyAfterCommit = () => { precedingPlaneVerification?.Invoke(); CadPlaneCurveTransforms394.VerifyCommitted(planeChecks, state.Document.Database, job.CheckCancellation); };
                 }
+                foreach (var (handle, association) in resolved.AssociatedDimensions)
+                {
+                    using var binding = CadNativeDimensionBinding357.Bind((Entity)tr.GetObject(resolved.Sources[handle], OpenMode.ForRead));
+                    createdAssociationChecks.Add(CadDimensionTextPositionEditor.VerifyAfterClose((Dimension)binding.Value, association, tr, job.CheckCancellation));
+                }
                 if (resolved.CurveHatches.Any)
                     createdAssociationChecks.Add(() => resolved.CurveHatches.VerifyCommitted(state.Document.Database, job.CheckCancellation));
                 if (((ModifiedEntities)data).tolerance_changes is { Length: > 0 } toleranceChanges)
