@@ -11,6 +11,9 @@ namespace NanoCADBridge;
 
 internal static partial class CadSpdsDimensions
 {
+    // Native Russian catalog name for the unfilled doorway template.
+    private const string PassageTemplate = "\u041F\u0440\u043E\u0451\u043C";
+
     private sealed record Jamb(OpeningState Before, double Station, double Direction, double Start);
     private sealed record NativePlan(Db.ObjectId Model, WallState? Wall = null, Jamb[]? Openings = null,
         IMaterial? Material = null, Db.ObjectId Erased = default, NoteState? Note = null);
@@ -164,7 +167,7 @@ internal static partial class CadSpdsDimensions
             WithCatalog(native, properties =>
             {
                 var property = CatalogPropertyApi.Property.Invoke(properties, ["Template"]);
-                CatalogPropertyApi.Write.Invoke(property, ["Проём"]);
+                CatalogPropertyApi.Write.Invoke(property, [PassageTemplate]);
                 return true;
             });
         native.InsertPoint = OnCenter(wall, edit.Start);
@@ -302,7 +305,7 @@ internal static partial class CadSpdsDimensions
                     var result = ObserveOpeningState(child, opening, state, tr, args.BridgeId, cancel);
                     var template = CatalogField(ObserveCatalog(opening, result, cancel), "template_name").value as string;
                     RequireNative(result.wall_handle == handle && after.openings.Any(o => o.handle == created && o.placement != null) &&
-                        result.kind == (insert.Kind == "window" ? "window" : "door") && (template == "Проём") == (insert.Kind == "passage") &&
+                        result.kind == (insert.Kind == "window" ? "window" : "door") && (template == PassageTemplate) == (insert.Kind == "passage") &&
                         Near(result.width, insert.Width) && Near(result.height, insert.Height) && Near(result.length, after.thickness) &&
                         (insert.Kind != "window" || Near(result.sill_height, insert.Sill)) &&
                         result.insertion.Zip(Coordinates(OnCenter(after, insert.Start)), Near).All(x => x),

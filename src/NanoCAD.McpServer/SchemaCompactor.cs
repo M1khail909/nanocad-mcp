@@ -323,25 +323,25 @@ internal static class SchemaCompactor
         switch (operation)
         {
             case "get_document":
-                Hint("include_view", "Include the current camera and token for view changes and capture.");
+                Hint("include_view", "Include camera and token.");
                 break;
             case "get_model_variables":
                 Hint("feature_id", "Current feature ID for inputs.");
                 Hint("variable_id", "Trace consumers and driver_review for this variable.");
                 break;
             case "query_objects":
-                Hint("space", "Model by default. Paper selects the active paper sheet outside its model viewport.");
-                Hint("bounds", "WCS XY or XYZ corners in drawing units. Filters extents; unavailable bounds are counted separately.");
-                Hint("text", "Literal notes or explicit dimension overrides. Defaults to case-insensitive contains.");
-                Hint("block_definition", "Exact handle or name of the definition; both must match when supplied.");
+                Hint("space", "Model by default. Paper requires the active sheet outside a viewport.");
+                Hint("bounds", "WCS XY/XYZ extent filter in drawing units. Unavailable bounds counted separately.");
+                Hint("text", "Notes or dimension overrides. Default case-insensitive substring.");
+                Hint("block_definition", "Exact handle or name. If both supplied, match both.");
                 Hint("body_name", "Exact case-insensitive native part name or legacy label. Check body_name_match_source.");
-                Hint("cursor", "Keep all filters and the revision unchanged. Expires after two minutes of inactivity.");
+                Hint("cursor", "Keep filters and revision. Two-minute idle expiry.");
                 Hint("summary_only", "Sum page counts by type/layer and union their bounds until complete=true.");
                 break;
             case "inspect_block":
-                Hint("handle", "Block definition handle from get_structure or top-level insertion from query_objects. Definition geometry uses its parent frame.");
-                Hint("occurrence_path", "Use the path returned for a block node to read its accumulated placement.");
-                Hint("max_depth", "Additional levels; defaults to four for the root and zero for a selected occurrence.");
+                Hint("handle", "get_structure definition or query_objects insertion. Geometry in parent frame.");
+                Hint("occurrence_path", "Reuse node path for accumulated placement.");
+                Hint("max_depth", "Extra levels. Default 4 at root, 0 at occurrence.");
                 break;
             case "inspect_point_cloud":
                 Hint("handle", "One top-level Model cloud insertion.");
@@ -376,30 +376,31 @@ internal static class SchemaCompactor
                 Hint("cursor", "Reuse the same bridge, operation ID and mode.");
                 break;
             case "capture_view":
-                Hint("source", "Default window. Choose current_drawing for unsaved edits and saved_drawing for the named DWG on disk.");
-                Hint("drawing_style", "Model tab with a drawing source only. Optional contrast shading for shape inspection.");
+                Hint("source", "Default window. current_drawing includes edits, saved_drawing uses disk.");
+                Hint("fallback_to_viewport", "Allow viewport capture on unsafe current_drawing clone.");
+                Hint("drawing_style", "Model drawing only. Contrast shading.");
                 Hint("solid_view", "Isolated edges or section. Use current_drawing with inspection and supply a workplane or origin and normal.");
                 Hint("raster_pixels", "Trace linked true-color PNG inputs in a drawing-backed view.");
                 Hint("bounds", "Fully visible XY rectangle at WCS z in an orthographic Model window. Requires millimeters.");
                 break;
             case "inspect_objects":
-                Hint("sections", "Omit for standard detail. [] reads identity and owner. editing adds geometry and tokens. Request editing explicitly on path arrays for insertion_observation with insertion and distinct origin counts. Omitted sections are unobserved.");
+                Hint("sections", "[] for identity and owner, editing for geometry, tokens and path array insertion_observation, spds for native SPDS.");
                 Hint("erase_assessment", "Check technical admission for the full selected Model erase set. Keep permissions and external review separate.");
                 Hint("dimension_coverage", "Check selected centers, diameters and explicit depth evidence against the given datums.");
-                Hint("prepare_for", "Optional hints from this read. Verify eligibility and select actual new values before writing.");
+                Hint("prepare_for", "Hints only. Verify eligibility and choose new values.");
                 break;
             case "get_drawing_views":
-                Hint("dimension_crossings", "Select dimension handles on one sheet to check stored text bounds against text, lines and arcs.");
+                Hint("dimension_crossings", "One sheet. Check text bounds against text, lines and arcs.");
                 Hint("dimension_coverage", "Check projected hole sizes, positions and chains against explicit datums.");
                 Hint("drawing_review", "Review view health and dimension evidence across the sheet. Follow the page index.");
                 Hint("section_material_check", "Compare a straight or stepped cut with projected and selected paper hatch loops.");
                 Hint("source_body_handle", "Trace one Model solid to views and dimension anchors on the selected paper layout.");
-                Hint("sheet_placement", "Paper XY. Select the root and include_aligned_group to preview related views. Read label conflicts before applying suggested_operations.");
-                Hint("geometry_source_marker", "Use a current view geometry marker and the same drawing revision.");
-                Hint("marker_dimensions", "Find dimensions anchored to the selected view marker. Follow the returned page index.");
+                Hint("sheet_placement", "Paper XY. Use root and include_aligned_group. Check conflicts before suggested_operations.");
+                Hint("geometry_source_marker", "Current marker at same revision.");
+                Hint("marker_dimensions", "Page dimensions anchored to this marker.");
                 break;
             case "inspect_solid_topology":
-                Hint("face_query", "Choose model IDs for part features or brep IDs for direct solids. Query planar or cylindrical faces; cylinder_role uses a physical section.");
+                Hint("face_query", "Planar/cylindrical faces. Model IDs for parts, brep for solids. cylinder_role uses a section.");
                 Hint("edge_query", "Edges of a current face. Reacquire IDs after a rebuild.");
                 Hint("bore_query", "Bore profile from a cylindrical B-rep face ID and snapshot.");
                 Hint("recognition_query", "Inspect candidate geometry. Check scope and page evidence.");
@@ -424,9 +425,9 @@ internal static class SchemaCompactor
                 Hint("expected_expression", "Exact current stored expression from get_model_variables.");
                 Hint("value", "Updates a literal in the owning control's verified units. Counts must be positive integers.");
                 Hint("expression", "Use known variable names, numbers, parentheses and + - * /. This can replace a formula.");
-                Hint("observe_dimension_handles", "Compare stored anchors and before/after measurements for selected paper dimensions on views of affected parts.");
-                Hint("scope_handles", "Include the selected body and every affected or referenced part in the same native MCS network.");
-                Hint("propagate", "Allow changes to supported downstream variables in the explicitly selected scope.");
+                Hint("observe_dimension_handles", "Compare anchors and measurements of selected paper dimensions.");
+                Hint("scope_handles", "Include body and all affected/referenced parts in the same MCS network.");
+                Hint("propagate", "Allow downstream edits within scope.");
                 break;
             case "analyze_point_cloud":
                 Hint("handle", "Select the Model cloud insertion handle.");
