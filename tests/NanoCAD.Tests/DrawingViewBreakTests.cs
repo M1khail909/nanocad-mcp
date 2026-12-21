@@ -14,7 +14,9 @@ internal static class DrawingViewBreakTests
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Nanosoft AS", "nanoCAD x64 26.0", "bin");
             using var assembly = File.OpenRead(Path.Combine(managed, "..", "bin_nPlat", "mapinet.dll"));
             const string reviewedHash = "AE5AF483BE83FAA9AE826379A1C4AC689D0B097F7780AFC5D98FB3A05868CA75";
-            if (Convert.ToHexString(SHA256.HashData(assembly)) != reviewedHash)
+            const string reviewed7714 = "12CAFBA109F832F89A058010A638FED047E9510F838A9B934425A16FE04A340B";
+            string hash = Convert.ToHexString(SHA256.HashData(assembly));
+            if (hash is not (reviewedHash or reviewed7714))
                 throw new Exception("Installed custom class changed; getter review is stale.");
             assembly.Position = 0;
             using var pe = new PEReader(assembly);
@@ -27,6 +29,21 @@ internal static class DrawingViewBreakTests
                 var bytes = pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes();
                 if (bytes is not { Length: 7 } || bytes[0] != 0x02 || bytes[1] != 0x7B || bytes[6] != 0x2A)
                     throw new Exception("Getter is not reviewed ldarg.0/ldfld/ret: " + name);
+                if (hash == reviewed7714)
+                {
+                    var field = System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(BitConverter.ToInt32(bytes, 2));
+                    string expected = name switch
+                    {
+                        "get_BreakType" or "get_BreakTypeIndex" => "m_breakType",
+                        "get_GapBetweenLines" => "m_gapBetweenLines",
+                        "get_VectSkew" => "m_vectSkew",
+                        "get_TargetDrawingViewId" => "m_drawingViewId",
+                        _ => throw new InvalidOperationException()
+                    };
+                    if (field.Kind != HandleKind.FieldDefinition ||
+                        !metadata.StringComparer.Equals(metadata.GetFieldDefinition((FieldDefinitionHandle)field).Name, expected))
+                        throw new Exception("Unexpected Break2d field for " + name);
+                }
             }
             return Task.CompletedTask;
         });
