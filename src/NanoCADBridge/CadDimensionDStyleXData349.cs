@@ -19,6 +19,11 @@ internal static class CadDimensionDStyleXData349
     internal static bool MetadataPreserved(JsonElement before, JsonElement current, JsonElement requested, Action cancel)
         => Preserved(before, current, () => Requested(requested, cancel), cancel);
 
+    internal static bool TextMovementPreserved(JsonElement before, JsonElement after, Action cancel) =>
+        before.GetProperty("records").GetRawText() == after.GetProperty("records").GetRawText() &&
+        Preserved(before.GetProperty("root"), after.GetProperty("root"),
+            () => new() { [279] = Wire.Element(new { code = 1070, value = 2 }) }, cancel, requireChangedOverride: true);
+
     // The frame has its own input vocabulary. Admit only explicitly requested
     // DIMTXT, DIMSCALE and DIMGAP values, after checking the effective native
     // settings and both shared style records independently.

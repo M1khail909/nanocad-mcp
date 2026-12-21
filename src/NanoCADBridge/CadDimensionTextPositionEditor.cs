@@ -50,10 +50,10 @@ internal static class CadDimensionTextPositionEditor
             throw new DomainException("PRECONDITION_FAILED", "Read the dimension's current text_position before moving its label.");
     }
 
-    private static string Retained(Dimension dimension, ObjectId association, Transaction tr, Action cancel, bool positioning)
+    private static (string State, System.Text.Json.JsonElement Metadata) Retained(Dimension dimension, ObjectId association, Transaction tr, Action cancel, bool positioning)
     {
-        if (positioning && dimension.Dimtmove != 2)
-            throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Moving the label of an associated dimension requires an existing effective DIMTMOVE of 2.");
+        if (positioning && dimension is not (AlignedDimension or RotatedDimension) && dimension.Dimtmove != 2)
+            throw new DomainException("UNSUPPORTED_DIMENSION_CONTENT", "Moving an associated radial or diameter label requires an existing effective DIMTMOVE of 2.");
         var snapshot = CadDimensionAssociation385.Capture(dimension, dimension.Database, tr, cancel);
         CadDimensionAssociation385.Need(snapshot.Association == association && snapshot.Active &&
             (dimension is not DiametricDimension || snapshot.Points.All(p => p.Snap == ObjectSnapModes.ModeQuad)),
@@ -63,18 +63,19 @@ internal static class CadDimensionTextPositionEditor
         var links = CadDimensionAssociation385.Connections(dimension, association, snapshot.Points, tr, cancel);
         CadDimensionAssociation385.VerifyConnections(links, "retained_dimension_edit");
         var display = Wire.Element(CadDimensionEditing341.ReadDisplay(dimension)).EnumerateObject()
-            .Where(p => p.Name != "automatic_text_position").ToDictionary(p => p.Name, p => p.Value);
-        return Wire.Element(new
+            .Where(p => !positioning || p.Name is not ("automatic_text_position" or "text_movement")).ToDictionary(p => p.Name, p => p.Value);
+        return (Wire.Element(new
         {
-            snapshot.AssociationData, snapshot.Sources, snapshot.Metadata, snapshot.Containers, links,
+            snapshot.AssociationData, snapshot.Sources, snapshot.Containers, links,
             appearance = snapshot.Dimension.GetProperty("appearance"), format = CadDimensionFormatEditor.Read(dimension), display
-        }).GetRawText();
+        }).GetRawText(), snapshot.Metadata);
     }
 
     internal static void ApplyAssociated(Dimension dimension, EditSpec edit, ObjectId association, Transaction tr, Action cancel)
     {
         bool positioning = edit is SetDimensionTextPositionSpec;
         var before = Retained(dimension, association, tr, cancel, positioning);
+        bool changesMovement = positioning && dimension.Dimtmove != 2;
         double measurement = dimension.Measurement;
         switch (edit)
         {
@@ -83,9 +84,13 @@ internal static class CadDimensionTextPositionEditor
             case ReplaceDimensionTextSpec text: CadDimensionTextEditor.Apply(dimension, text, cancel, true, associated: true); break;
             default: throw new DomainException("INVALID_OPERATION_ORDER", "Unsupported associated dimension edit.");
         }
-        if (!double.IsFinite(measurement) || !double.IsFinite(dimension.Measurement) ||
+        var after = Retained(dimension, association, tr, cancel, positioning);
+        bool metadataMatches = changesMovement
+            ? CadDimensionDStyleXData349.TextMovementPreserved(before.Metadata, after.Metadata, cancel)
+            : before.Metadata.GetRawText() == after.Metadata.GetRawText();
+        if (!metadataMatches || !double.IsFinite(measurement) || !double.IsFinite(dimension.Measurement) ||
             Math.Abs(dimension.Measurement - measurement) > Math.Max(1e-7, Math.Abs(measurement) * 1e-9) ||
-            Retained(dimension, association, tr, cancel, positioning) != before)
+            after.State != before.State)
             throw new DomainException("NATIVE_DIMENSION_ASSOCIATION_MISMATCH", "Dimension editing changed the retained measurement, source, snap, metadata or format.");
     }
 
@@ -100,7 +105,7 @@ internal static class CadDimensionTextPositionEditor
             return Wire.Element(new
             {
                 snapshot.Token, position.X, position.Y, position.Z, d.UsingDefaultTextPosition,
-                retained = Retained(d, association, transaction, cancel, false)
+                retained = Retained(d, association, transaction, cancel, false).State
             }).GetRawText();
         }
         var expected = Observe(dimension, tr);
