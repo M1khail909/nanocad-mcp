@@ -324,7 +324,7 @@ internal static partial class CadSpdsDimensions
             if (job.CommittedResult is { } committed) return committed;
             string cause = (error as DomainException)?.Error.code ?? (error is OperationCanceledException ? "CANCELLED" : "SPDS_UPDATE_FAILED");
             return job.Error(started ? "WRITE_OUTCOME_UNKNOWN" : cause,
-                started ? "Inspect the wall and affected objects before retrying." : error.Message,
+                started ? "Inspect affected objects and their dependencies before retrying." : error.Message,
                 started ? "unknown" : "not_started", context, new { cause, created, details = (error as DomainException)?.Error.details }) with
             { warnings = started ? [WriteRecovery.Warning] : [] };
         }

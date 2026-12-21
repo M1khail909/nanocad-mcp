@@ -60,13 +60,24 @@ internal static partial class CadSpdsDimensions
     private static void ApplyNote(SpdsNativeEdit edit, NativePlan plan, DocumentState state, Db.Transaction tr)
     {
         var (entity, _) = CadSpdsNative.EditableEntity(tr, state, edit.Handles.Single());
-        if (edit is SpdsNoteEdit { Shift: { } shift })
+        using var native = CadSpdsNative.Bind(entity, plan.Model, state, Note);
+        if (edit is SpdsNoteEdit { Shift: { } shift } && native is McNoteKnot node)
         {
-            entity.UpgradeOpen();
-            entity.TransformBy(Teigha.Geometry.Matrix3d.Displacement(new Teigha.Geometry.Vector3d(shift.X, shift.Y, 0)));
+            var vector = new Multicad.Geometry.Vector3d(shift.X, shift.Y, 0);
+            var center = node.Center + vector;
+            var rack = node.Rack + vector;
+            node.TryModify((uint)McDbObject.ObjChangesType.Geom);
+            node.Center = center;
+            node.Rack = rack;
+            RequireNative(node.DbEntity.Update(), "Node mark regeneration failed.");
             return;
         }
-        using var native = CadSpdsNative.Bind(entity, plan.Model, state, Note);
+        if (edit is SpdsNoteEdit { Shift: { } translation })
+        {
+            entity.UpgradeOpen();
+            entity.TransformBy(Teigha.Geometry.Matrix3d.Displacement(new Teigha.Geometry.Vector3d(translation.X, translation.Y, 0)));
+            return;
+        }
         if (edit is SpdsErase)
         {
             RequireNative(native.DbEntity.Erase(), "Native note erase refused.", "NATIVE_ERASE_FAILED");
