@@ -197,6 +197,15 @@ public static class VisualCaptureService
         if (!IsWindowEnabled(handle)) throw new DomainException("HOST_BUSY", "Close the modal dialog before requesting a document image.", true);
         return handle;
     }
+    internal static VisualCaptureArguments? Fallback(VisualCaptureArguments args, string? code) =>
+        code == "DRAWING_CLONE_UNSAFE" && args is
+        {
+            FallbackToViewport: true, NativeGraphics: true, SelectedSource: VisualCaptureBridgeArguments.CurrentDrawing,
+            SolidView: null, InspectionStyle: false, ExternalPng: false, Bounds: null
+        }
+        ? args with { SelectedSource = VisualCaptureBridgeArguments.WindowSource, NativeGraphics = false, ViewportOnly = true, FallbackToViewport = false }
+        : null;
+
     public static async Task<(Result Result, byte[] Image)> CaptureAsync(BridgeClient client, string id, JsonElement input, CancellationToken cancellation)
     {
         var args = VisualCaptureSchema.Parse(input);
@@ -256,6 +265,20 @@ public static class VisualCaptureService
             }
             var response = await client.CallAsync(descriptor, new Request(Wire.Version, Guid.NewGuid().ToString("D"), "capture_window", 9000,
                 Wire.Element(workerInput)), deadline.Token);
+            var fallback = Fallback(args, response.error?.code);
+            if (fallback != null)
+            {
+                var refreshed = await Context();
+                RequireUnchanged(beforeData, Wire.Element(refreshed.data!));
+                args = fallback;
+                captureId = Guid.NewGuid().ToString("N");
+                response = await client.CallAsync(descriptor, new Request(Wire.Version, Guid.NewGuid().ToString("D"),
+                    "capture_window", 9000, Wire.Element(new
+                    {
+                        bridge_instance_id = args.BridgeId, capture_id = captureId, max_edge = args.MaxEdge,
+                        inline_image = true, viewport_only = true
+                    })), deadline.Token);
+            }
             if (args.RequiresViewport && response.error is { code: "INVALID_ARGUMENT", message: "Unknown capture argument." })
                 throw args.NativeGraphics ? new DomainException("NATIVE_GRAPHICS_UNAVAILABLE", "The loaded bridge does not support native graphics capture.") : args.Bounds != null
                     ? new DomainException("CAPTURE_BOUNDS_UNAVAILABLE", "The loaded bridge does not support WCS bounds capture.")
@@ -310,6 +333,8 @@ public static class VisualCaptureService
                 ? new[]{"Visual observation only: verify dimensions and write outcomes with exact APIs; separate dialogs/menus may be absent.",
                     "CAPTURE_IDENTICAL_AFTER_CAMERA_CHANGE: Pixels match the previous frame despite a different camera token. Inspect the actual image; rendering may not have updated. This does not imply a CAD write failure."}
                 : new[] { "Visual observation only: verify dimensions and write outcomes with exact APIs; separate dialogs/menus may be absent." };
+            if (fallback != null)
+                warnings = [.. warnings, "DRAWING_CLONE_UNSAFE: captured the nanoCAD viewport instead. Editor overlays may be visible."];
             object resultData = data;
             if (offscreenObservation is { } observation)
             {

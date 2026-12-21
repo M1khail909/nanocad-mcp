@@ -15,6 +15,7 @@ public sealed record VisualCaptureArguments(string BridgeId, string DocumentId, 
     public JsonElement? SolidView { get; init; }
     public bool ViewportOnly { get; init; }
     public CaptureWorldBounds? Bounds { get; init; }
+    public bool FallbackToViewport { get; init; }
     public bool RequiresViewport => NativeGraphics || ViewportOnly || Bounds != null;
 }
 public static class VisualCaptureSchema
@@ -22,7 +23,7 @@ public static class VisualCaptureSchema
     public static VisualCaptureArguments Parse(JsonElement input)
     {
         DomainException Invalid() => new("INVALID_ARGUMENT", "capture_view requires bridge_instance_id, document_id, expected_revision and accepts source, max_edge 256..2048, expected_camera_token, viewport_only, bounds, drawing_style, solid_view or raster_pixels.");
-        if (input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Any(p => p.Name is not ("bridge_instance_id" or "document_id" or "expected_revision" or "max_edge" or "expected_camera_token" or "viewport_only" or "bounds" or "source" or "raster_pixels" or "drawing_style" or "solid_view"))) throw Invalid();
+        if (input.ValueKind != JsonValueKind.Object || input.EnumerateObject().Any(p => p.Name is not ("bridge_instance_id" or "document_id" or "expected_revision" or "max_edge" or "expected_camera_token" or "viewport_only" or "bounds" or "source" or "raster_pixels" or "drawing_style" or "solid_view" or "fallback_to_viewport"))) throw Invalid();
         if (input.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != input.EnumerateObject().Count()) throw Invalid();
         string Id(string name) { if (!input.TryGetProperty(name, out var p) || p.ValueKind != JsonValueKind.String || !Guid.TryParseExact(p.GetString(), "D", out var id) || id == Guid.Empty) throw Invalid(); return id.ToString("D"); }
         string bridge = Id("bridge_instance_id"), document = Id("document_id");
@@ -65,7 +66,15 @@ public static class VisualCaptureSchema
             SolidInspectionView.Parse(solid);
             solidView = solid.Clone();
         }
-        return new(bridge, document, revision, edge, token) { ViewportOnly = viewportOnly, Bounds = bounds, NativeGraphics = native, SelectedSource = selected, ExternalPng = external, InspectionStyle = inspection, SolidView = solidView };
+        bool fallback = false;
+        if (input.TryGetProperty("fallback_to_viewport", out var mode))
+        {
+            if (mode.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw Invalid();
+            fallback = mode.GetBoolean();
+            if (fallback && (selected != VisualCaptureBridgeArguments.CurrentDrawing || inspection || external))
+                throw new DomainException("INVALID_ARGUMENT", "Viewport fallback requires plain current_drawing without a special projection, drawing style or external pixels.");
+        }
+        return new(bridge, document, revision, edge, token) { FallbackToViewport = fallback, ViewportOnly = viewportOnly, Bounds = bounds, NativeGraphics = native, SelectedSource = selected, ExternalPng = external, InspectionStyle = inspection, SolidView = solidView };
     }
     public static Tool Tool()
     {
@@ -92,6 +101,16 @@ public static class VisualCaptureSchema
             {"if":{"required":["solid_view"]},"then":{"required":["source","drawing_style"],"properties":{"source":{"const":"current_drawing"},"viewport_only":{"const":false}},"not":{"required":["bounds"]}}}
             """));
 
+        input["properties"]!["fallback_to_viewport"] = new JsonObject
+        {
+            ["type"] = "boolean", ["default"] = false,
+            ["description"] = "For plain current_drawing only. On DRAWING_CLONE_UNSAFE allow a viewport-only capture of the nanoCAD window, which can include editor overlays. Check the actual source and warning."
+        };
+        input["allOf"]!.AsArray().Add(JsonNode.Parse("""
+            {"if":{"required":["fallback_to_viewport"],"properties":{"fallback_to_viewport":{"const":true}}},
+             "then":{"required":["source"],"properties":{"source":{"const":"current_drawing"}},
+             "not":{"anyOf":[{"required":["drawing_style"]},{"required":["solid_view"]},{"required":["raster_pixels"]}]}}}
+            """));
         input["properties"]!["viewport_only"] = new JsonObject
         {
             ["type"] = "boolean",
