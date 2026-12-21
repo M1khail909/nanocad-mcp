@@ -431,6 +431,34 @@ internal static class SpdsSchema
             new JsonObject { ["type"] = "number", ["minimum"] = -SpdsDimensions.Maximum, ["maximum"] = SpdsDimensions.Maximum })
     };
 
+    internal static JsonObject OpeningCopyOperation()
+    {
+        var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });
+        handles["minItems"] = 2;
+        handles["maxItems"] = 2;
+        handles["uniqueItems"] = true;
+        var displacement = Array(new JsonObject { ["type"] = "number", ["minimum"] = -SpdsDimensions.Maximum, ["maximum"] = SpdsDimensions.Maximum });
+        displacement["minItems"] = 2;
+        displacement["maxItems"] = 2;
+        var operation = Object(new JsonObject
+        {
+            ["operation"] = new JsonObject { ["const"] = SpdsOpeningCopy.Operation },
+            ["handles"] = handles,
+            ["expected_spds_token"] = Token(),
+            ["expected_wall_token"] = Token(),
+            ["displacement"] = displacement
+        });
+        operation["properties"]!["window_angle_degrees"] = new JsonObject
+        {
+            ["type"] = "number",
+            ["minimum"] = 0,
+            ["exclusiveMaximum"] = 360,
+            ["description"] = "Windows only. Absolute WCS angle in degrees CCW from +X, from insertion to opposite jamb along the destination wall. Omit to keep the direction."
+        };
+        operation["description"] = "Copy one native SPDS window, door or open passage to a different straight wall of equal thickness in Model. Walls must be parallel unless window_angle_degrees is supplied for a window. Use this instead of ordinary copy. handles in order: source opening, destination wall. Read sections:[\"spds\"] on both. Pass their expected_spds_token as expected_spds_token and expected_wall_token respectively. displacement is a nonzero WCS [dx,dy] translation of the insertion point in mm to the destination centerline. Sole operation. Preview first. Reinspect both walls and the created opening after commit. A started failure can leave a partial copy.";
+        return operation;
+    }
+
     internal static JsonObject OpeningPropertyOperation()
     {
         var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });

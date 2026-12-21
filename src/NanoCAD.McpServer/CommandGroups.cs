@@ -50,7 +50,7 @@ internal static class CommandGroups
         new("spds",
             "Inspect native SPDS properties with sections:[\"spds\"] before editing axes, walls, stairs, openings or sheet formats.",
             "query_objects inspect_objects manage_document",
-            "set_spds_axis_label set_spds_axis_properties set_spds_wall_dimensions set_spds_wall_properties set_spds_stair_dimensions set_spds_opening_dimensions set_spds_opening_properties set_spds_opening_catalog_property set_spds_format_properties"),
+            "set_spds_axis_label set_spds_axis_properties set_spds_wall_dimensions set_spds_wall_properties set_spds_stair_dimensions set_spds_opening_dimensions set_spds_opening_properties copy_spds_opening set_spds_opening_catalog_property set_spds_format_properties"),
         new("drawing_constraints",
             "Constrain drawing geometry, control driving dimensions and expressions. For a sketch inside a part use part_sketches.",
             "inspect_constraints inspect_objects",
