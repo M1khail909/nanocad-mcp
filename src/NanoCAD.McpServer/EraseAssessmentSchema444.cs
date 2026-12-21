@@ -29,7 +29,7 @@ internal static class EraseAssessmentSchema444
         var target = Object(new JsonObject
         {
             ["ref"] = reference, ["entity_type"] = Text(),
-            ["route"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("native_owner", "ordinary") },
+            ["route"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("native_owner", "ordinary", "erase_spds_object") },
             ["native_owner_id"] = Nullable(Text()), ["native_owned_history_ids"] = Array(Text())
         }, "ref", "entity_type", "route", "native_owner_id", "native_owned_history_ids");
         var blocker = Object(new JsonObject

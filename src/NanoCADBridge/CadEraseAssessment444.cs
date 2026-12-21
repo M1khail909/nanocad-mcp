@@ -44,6 +44,21 @@ internal static class CadEraseAssessment444
             // exposed, fingerprinted, cached or submitted by the read.
             var args = new ModifyArguments(instance, state.Id, state.Revision, Guid.Empty.ToString("D"),
                 "Millimeters", [new EraseSpec(handles)]) { TargetSpace = "model" };
+            if (read.DetailSections?.Contains(SpdsAxisLabels.InspectSection, StringComparer.Ordinal) == true)
+            {
+                if (handles.Length != 1)
+                    throw new DomainException("UNSUPPORTED_SPDS_BATCH", "Assess one native SPDS target at a time.");
+                if ((int)state.Document.Database.Insunits != 4)
+                    throw new DomainException("UNSUPPORTED_UNITS", "Native SPDS geometry requires millimeters.");
+                var (entity, model) = CadSpdsNative.EditableEntity(transaction, state, handles[0]);
+                var snapshot = Wire.Element(CadSpdsNative.Read(entity, model, state, transaction, instance, Cancel));
+                if (!snapshot.TryGetProperty("kind", out var kind) || kind.GetString() is not ("wall" or "door" or "window" or "note") ||
+                    !snapshot.TryGetProperty("expected_spds_token", out var token) || token.GetString() is not { Length: 64 } current)
+                    throw new DomainException("UNSUPPORTED_SPDS_OBJECT", "Select an inspected wall, opening or note.");
+                CadSpdsDimensions.Preflight(args with { Operations = [new SpdsErase(handles[0], current)] }, state, transaction, Cancel);
+                return EraseAssessment444.Eligible(handles, [new(new(instance, state.Id, handles[0]), kind.GetString()!,
+                    "erase_spds_object", null, [])], []);
+            }
             if (ModelBodyEraseWriter429.Handles(args, state, transaction))
                 return ModelBodyEraseWriter429.ReadAssessment(args, state, transaction, Cancel);
 
@@ -62,7 +77,7 @@ internal static class CadEraseAssessment444
         catch (DomainException error) when (error.Error.code is not ("CANCELLED" or "STALE_DOCUMENT" or "DOCUMENT_NOT_ACTIVE" or "DOCUMENT_CLOSED"))
         {
             bool blocked = error.Error.code is "DOCUMENT_READ_ONLY" or "OUT_OF_SCOPE" or "LAYER_UNAVAILABLE" or
-                "MODEL_HAS_EXTERNAL_DEPENDENTS" or "MODEL_ERASE_SHARED_INPUT" or "OBJECT_NOT_FOUND" or "OBJECT_ERASED" ||
+                "SPDS_DEPENDENCY" or "SPDS_WALL_LENGTH_NEARBY_WALL" or "MODEL_HAS_EXTERNAL_DEPENDENTS" or "MODEL_ERASE_SHARED_INPUT" or "OBJECT_NOT_FOUND" or "OBJECT_ERASED" ||
                 error.Error.code.StartsWith("UNSUPPORTED_", StringComparison.Ordinal) ||
                 error.Error.code.StartsWith("INVALID_", StringComparison.Ordinal);
             return EraseAssessment444.Failed(handles, blocked ? "blocked" : "unavailable", error.Error);
