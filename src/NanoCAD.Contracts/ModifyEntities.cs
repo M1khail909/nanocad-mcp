@@ -170,7 +170,7 @@ public static partial class ModifyValidation
             // budget already bounds their storage. Published names can grow.
             string kind = Text(item, "operation", path);
             var targets = Required(item, "handles", path);
-            if (targets.ValueKind != JsonValueKind.Array || targets.GetArrayLength() < 1 && kind != SpdsLifecycle.CreateWall) throw Invalid(path + ".handles", "Expected a nonempty handle list.");
+            if (targets.ValueKind != JsonValueKind.Array || targets.GetArrayLength() < 1 && kind is not (SpdsLifecycle.CreateWall or "set_wipeout_frame")) throw Invalid(path + ".handles", "Expected a nonempty handle list.");
             var handles = new List<string>(); var unique = new HashSet<string>(StringComparer.Ordinal);
             foreach (var target in targets.EnumerateArray())
             {
@@ -226,6 +226,7 @@ public static partial class ModifyValidation
                 case "set_sketch_constraint_parameter": edits.Add(ModelSketchConstraintParameterValidation379.Parse(item, path, ids)); break;
                 case "create_associative_rectangular_array": case "set_associative_rectangular_array": edits.Add(AssociativeArrayValidation431.Parse(item, path, ids, kind)); break;
                 case "create_associative_polar_array": case "set_associative_polar_array": case "create_associative_path_array": case "set_associative_path_array": edits.Add(AssociativeArrayValidation441.Parse(item, path, ids, kind)); break;
+                case "set_wipeout_frame": edits.Add(WipeoutValidation431.ParseFrame(item, path, ids)); break;
                 case "set_wipeout_boundary": edits.Add(WipeoutValidation431.ParseEdit(item, path, ids)); break;
                 case "edit_mleader_topology": edits.Add(MLeaderTopologyValidation431.Parse(item, path, ids)); break;
                 case "delete_sketch_constraints": edits.Add(ModelSketchConstraintRemovalValidation430.Parse(item, path, ids)); break;

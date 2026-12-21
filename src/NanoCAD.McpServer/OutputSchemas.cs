@@ -64,6 +64,7 @@ internal static class OutputSchemas
     {
         var data = Object(("document_id", Text()), ("name", Text()), ("path", Nullable(Text())), ("is_named", Bool()), ("is_read_only", Bool()),
             ("units", Object(("name", Text()), ("value", Integer()))), ("active_space", Text()), ("revision", Text()), ("fingerprint_guid", Text()));
+        data["properties"]!["wipeout_frame"] = Nullable(Integer());
         data["properties"]!["view"] = Nullable(CameraViewData());
         data["properties"]!["view_unavailable_reason"] = Nullable(Text());
         data["properties"]!["render_camera"] = Nullable(CameraRendererData370());

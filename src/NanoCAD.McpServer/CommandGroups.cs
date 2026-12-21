@@ -26,7 +26,7 @@ internal static class CommandGroups
         new("fills_regions",
             "Regions, hatches, their boundaries and masks. Distinguish appearance from associativity.",
             "inspect_objects",
-            "Region Hatch Wipeout boolean_region set_hatch_pattern set_hatch_fill set_hatch_properties set_hatch_boundary set_hatch_association set_wipeout_boundary"),
+            "Region Hatch Wipeout boolean_region set_hatch_pattern set_hatch_fill set_hatch_properties set_hatch_boundary set_hatch_association set_wipeout_boundary set_wipeout_frame"),
         new("dimensions",
             "Create or revise dimension geometry, annotation and association. For a driving value use drawing_constraints or part_sketches.",
             "inspect_objects get_drawing_views",

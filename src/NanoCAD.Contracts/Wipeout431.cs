@@ -4,6 +4,7 @@ namespace NanoCAD.Contracts;
 
 public sealed record WipeoutSpec431(Point2[] Boundary,string LayerName):EntitySpec("Wipeout",LayerName);
 public sealed record WipeoutBoundaryEdit431(string[] Targets,string ExpectedGeometryToken,Point3[] BoundaryWorld):EditSpec("set_wipeout_boundary",Targets);
+public sealed record WipeoutFrameEdit(short Expected, short Value) : EditSpec("set_wipeout_frame", []);
 public static class WipeoutValidation431
 {
     static DomainException Bad(string path,string message)=>new("INVALID_ARGUMENT",path+": "+message,false,new{path});
@@ -36,6 +37,19 @@ public static class WipeoutValidation431
             return new Point3(Coordinate(p[0],at+"[0]"),Coordinate(p[1],at+"[1]"),Coordinate(p[2],at+"[2]"));
         }).ToArray();var edit=new WipeoutBoundaryEdit431(handles,token.ToUpperInvariant(),points);SerializedCapacity357.Check(edit);return edit;
     }
+    public static WipeoutFrameEdit ParseFrame(JsonElement input, string path, string[] handles)
+    {
+        Shape(input, path, "operation", "handles", "scope", "expected_value", "value");
+        if (handles.Length != 0 || Text(Required(input, "scope", path), path) != "drawing")
+            throw Bad(path, "Frame display applies to every Wipeout in this drawing. Use scope=drawing and handles=[].");
+        short Mode(string key)
+        {
+            var number = Required(input, key, path);
+            return number.ValueKind == JsonValueKind.Number && number.TryGetInt16(out short value) && value is >= 0 and <= 2
+                ? value : throw Bad(path + "." + key, "Use a native WIPEOUTFRAME value from 0 to 2.");
+        }
+        return new(Mode("expected_value"), Mode("value"));
+    }
     public static void Batch(IReadOnlyCollection<EditSpec> edits)
-    {if(edits.Any(e=>e is WipeoutBoundaryEdit431)&&edits.Count!=1)throw new DomainException("INVALID_OPERATION_ORDER","Use one complete token-bound Wipeout boundary edit; refresh its geometry before placement changes.");}
+    {if(edits.Any(e=>e is WipeoutBoundaryEdit431 or WipeoutFrameEdit)&&edits.Count!=1)throw new DomainException("INVALID_OPERATION_ORDER","Use one complete token-bound Wipeout boundary edit; refresh its geometry before placement changes.");}
 }

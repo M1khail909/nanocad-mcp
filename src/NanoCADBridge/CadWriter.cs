@@ -29,7 +29,7 @@ internal sealed class CadWriter
             throw new DomainException(_documents.IsOpen(args.DocumentId) ? "DOCUMENT_NOT_ACTIVE" : "DOCUMENT_CLOSED", "Requested document is no longer the active open document.");
         DocumentState.RequireRevision(args.ExpectedRevision, state.Revision);
         if (doc.IsReadOnly) throw new DomainException("DOCUMENT_READ_ONLY", "The document is read-only.");
-        bool settingsOnly = args is ModifyArguments settings && settings.Operations.All(op => op is EraseSpec or PropertiesSpec or ModelSketchVisibilitySpec436 or ModelBodyNameEdit or SpdsAxisLabelEdit or SpdsFormatEdit ||
+        bool settingsOnly = args is ModifyArguments settings && settings.Operations.All(op => op is WipeoutFrameEdit or EraseSpec or PropertiesSpec or ModelSketchVisibilitySpec436 or ModelBodyNameEdit or SpdsAxisLabelEdit or SpdsFormatEdit ||
             op is SpdsAxisPropertyEdit { Parameter: not "spacing_from_previous" })
             || args is StructureWriteArguments structureSettings && StructureWriteValidation.IsSettingsOnly(structureSettings.Operations);
         if (!settingsOnly && (int)doc.Database.Insunits != 4) throw new DomainException("UNSUPPORTED_UNITS", "Geometry and dimensional size writes require Millimeters; no implicit scaling is performed. Display/layer settings and erase do not convert coordinates.");
@@ -43,7 +43,8 @@ internal sealed class CadWriter
         }
         else if (args is ModifyArguments modify)
         {
-            if (CadDynamicBlockProperties.Handles(modify)) CadDynamicBlockProperties.Preflight(modify, state, tr, cancel ?? (() => { }));
+            if (modify.Operations is [WipeoutFrameEdit frame]) CadWipeoutFrame.Check(frame);
+            else if (CadDynamicBlockProperties.Handles(modify)) CadDynamicBlockProperties.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (CadSpdsAxisLabels.Handles(modify)) CadSpdsAxisLabels.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (CadSpdsDimensions.Handles(modify)) CadSpdsDimensions.Preflight(modify, state, tr, cancel ?? (() => { }));
             else if (CadSpdsFormats.Handles(modify)) CadSpdsFormats.Preflight(modify, state, tr, cancel ?? (() => { }));
@@ -434,6 +435,8 @@ internal sealed class CadWriter
             if (referenceStages) Trace("reference_context_preflight_before");
             var state = Preflight(args, true, bound, job.CheckCancellation, admissionOnly: true); context = Context(state);
             if (referenceStages) Trace("reference_context_preflight_returned");
+            if (args is ModifyArguments { Operations: [WipeoutFrameEdit frame] })
+                return CadWipeoutFrame.Execute(frame, state, job, context);
             if (args is ModifyArguments replacementArgs && CadSolidReplacement409.Handles(replacementArgs))
                 return CadSolidReplacement409.Execute(replacementArgs, state, job, context, _log);
             if (args is ModifyArguments rangeArgs && CadTableFormulaRange350.Handles(rangeArgs))

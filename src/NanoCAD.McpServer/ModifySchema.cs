@@ -290,6 +290,13 @@ internal static class ModifySchema
         operations.Add(LegacyPolylineEditingSchema408.Operation());
         operations.Add(MLeaderTopologySchema431.Operation());
         operations.Add(WipeoutSchema431.Edit());
+        operations.Add(JsonNode.Parse("""
+            {"type":"object","additionalProperties":false,
+             "description":"Set WIPEOUTFRAME for ALL masks in this drawing. Read wipeout_frame with get_document. Use handles=[] and scope=drawing. 0 hides frames, 1 shows them, 2 shows them on screen only. Use the previous value to restore.",
+             "required":["operation","handles","scope","expected_value","value"],
+             "properties":{"operation":{"const":"set_wipeout_frame"},"handles":{"type":"array","maxItems":0,"items":{"type":"string"}},
+             "scope":{"const":"drawing"},"expected_value":{"type":"integer","minimum":0,"maximum":2},"value":{"type":"integer","minimum":0,"maximum":2}}}
+            """)!.AsObject());
         operations.Add(AssociativeArraySchema431.Operation(true)); operations.Add(AssociativeArraySchema431.Operation(false));
         foreach (var array441 in AssociativeArraySchema441.Creates()) operations.Add(array441);
         foreach (var array441 in AssociativeArraySchema441.Edits()) operations.Add(array441);

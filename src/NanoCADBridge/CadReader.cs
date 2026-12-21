@@ -202,6 +202,7 @@ internal sealed class CadReader
             ["units"] = new { name = db.Insunits.ToString(), value = (int)db.Insunits },
             ["active_space"] = db.CurrentSpaceId == modelId ? "model" : "paper",
             ["revision"] = state.Revision,
+            ["wipeout_frame"] = CadWipeoutFrame.Read(),
             ["fingerprint_guid"] = db.FingerprintGuid
         };
         if (args.IncludeView)

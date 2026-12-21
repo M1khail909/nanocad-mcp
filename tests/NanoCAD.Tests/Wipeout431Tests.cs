@@ -7,6 +7,16 @@ internal static class Wipeout431Tests
     {
         static void Reject(Action action){try{action();}catch(DomainException){return;}throw new Exception("Ambiguous native mask was accepted.");}
         JsonObject Request()=>new(){["type"]="Wipeout",["boundary"]=new JsonArray(new JsonArray(0,0),new JsonArray(20,0),new JsonArray(20,10),new JsonArray(0,10))};
+        await test("Wipeout frames require drawing scope and an observed native mode", () =>
+        {
+            var input = new { scope = "drawing", expected_value = 1, value = 0 };
+            var accepted = WipeoutValidation431.ParseFrame(Wire.Element(input), "$", []);
+            Reject(() => WipeoutValidation431.ParseFrame(Wire.Element(input with { value = 3 }), "$", []));
+            Reject(() => WipeoutValidation431.ParseFrame(Wire.Element(input with { scope = "object" }), "$", []));
+            Reject(() => WipeoutValidation431.ParseFrame(Wire.Element(input), "$", ["AB"]));
+            Reject(() => WipeoutValidation431.Batch([accepted, accepted]));
+            return Task.CompletedTask;
+        });
         await test("block431 native mask polygon excludes self crossings duplicate closure and fake frame flags",()=>
         {
             var accepted=WipeoutValidation431.ParseCreate(Wire.Element(Request()),"$","0");if(accepted.Type!="Wipeout"||accepted.Boundary.Length!=4)throw new Exception("Native mask shape lost.");
