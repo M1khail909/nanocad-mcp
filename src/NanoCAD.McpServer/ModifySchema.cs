@@ -259,6 +259,7 @@ internal static class ModifySchema
         operations.Add(SpdsSchema.WallPropertyOperation());
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.StairOperation));
         operations.Add(SpdsSchema.DimensionOperation(SpdsDimensions.OpeningOperation));
+        foreach (var operation in SpdsSchema.LifecycleOperations()) operations.Add(operation);
         operations.Add(SpdsSchema.OpeningCopyOperation());
         operations.Add(SpdsSchema.OpeningPropertyOperation());
         operations.Add(SpdsSchema.OpeningCatalogOperation());

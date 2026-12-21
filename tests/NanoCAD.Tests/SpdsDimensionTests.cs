@@ -6,6 +6,38 @@ internal static class SpdsDimensionTests
 {
     internal static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("SPDS native creation, endpoints and explicit erase enforce shape, scope and freshness", () =>
+        {
+            ModifyArguments Parse(params object[] operations) => ModifyValidation.Parse(Wire.Element(new
+            {
+                bridge_instance_id = Guid.NewGuid(), document_id = Guid.NewGuid(), operation_id = Guid.NewGuid(),
+                expected_revision = "1", units = "Millimeters", target_space = "model", operations
+            }));
+            void Reject(params object[] operations)
+            {
+                try { Parse(operations); }
+                catch (DomainException) { return; }
+                throw new Exception("Invalid native operation accepted.");
+            }
+            var wall = new { operation = SpdsLifecycle.CreateWall, handles = Array.Empty<string>(), start = new[] { 0, 0 },
+                end = new[] { 1000, 0 }, height = 3000, thickness = 350, material = "brick" };
+            string[] handles = ["ab"];
+            string expected_spds_token = new('a', 64);
+            var opening = new { operation = SpdsLifecycle.CreateOpening, handles, expected_spds_token,
+                opening_kind = "window", width = 900, height = 1320, start_station = 50, sill_height = 800 };
+            var endpoints = new { operation = SpdsLifecycle.Endpoints, handles, expected_spds_token,
+                start = new[] { 8.55, 0 }, end = new[] { 8.55, 8000 } };
+            var erase = new { operation = SpdsLifecycle.Erase, handles, expected_spds_token };
+            if (Parse(wall).Operations.Single() is not SpdsNewWall { Thickness: 350 } ||
+                Parse(opening).Operations.Single() is not SpdsNewOpening { Handle: "AB", Sill: 800 } ||
+                Parse(endpoints).Operations.Single() is not SpdsEndpoints { Start.X: 8.55 } ||
+                Parse(erase).Operations.Single() is not SpdsErase { Handle: "AB" }) throw new Exception("Lost native parameters.");
+            Reject(wall with { handles = handles }); Reject(wall with { end = wall.start }); Reject(wall with { thickness = 0 });
+            Reject(opening with { opening_kind = "door" }); Reject(opening with { start_station = -1 });
+            Reject(endpoints with { end = endpoints.start }); Reject(erase with { expected_spds_token = "" });
+            Reject(erase with { handles = [] }); Reject(wall, opening); Reject(endpoints, erase);
+            return Task.CompletedTask;
+        });
         await test("SPDS opening copy requires two distinct targets, fresh tokens and a Model displacement", () =>
         {
             var item = new

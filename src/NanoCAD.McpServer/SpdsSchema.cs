@@ -431,6 +431,48 @@ internal static class SpdsSchema
             new JsonObject { ["type"] = "number", ["minimum"] = -SpdsDimensions.Maximum, ["maximum"] = SpdsDimensions.Maximum })
     };
 
+    internal static IEnumerable<JsonObject> LifecycleOperations()
+    {
+        JsonObject Pair() => new() { ["type"] = "array", ["items"] = WallAxisOffset(), ["minItems"] = 2, ["maxItems"] = 2 };
+        JsonObject Size(double min = 1e-6) => new() { ["type"] = "number", ["minimum"] = min, ["maximum"] = SpdsDimensions.Maximum };
+        JsonObject Build(string name, string description, JsonObject fields)
+        {
+            int count = name == SpdsLifecycle.CreateWall ? 0 : 1;
+            fields["operation"] = new JsonObject { ["const"] = name };
+            fields["handles"] = new JsonObject
+            {
+                ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" },
+                ["minItems"] = count, ["maxItems"] = count
+            };
+            if (count != 0) fields["expected_spds_token"] = Token();
+            var schema = Object(fields);
+            schema["description"] = description + " Sole Model operation. Preview first. Inspect sections=[spds] after commit.";
+            return schema;
+        }
+        yield return Build(SpdsLifecycle.CreateWall, "Create a straight centered native wall on the current layer. Use handles=[], WCS XY in mm and an exact catalog material.", new()
+        {
+            ["start"] = Pair(), ["end"] = Pair(), ["height"] = Size(), ["thickness"] = Size(), ["material"] = WallMaterialName()
+        });
+        yield return Build(SpdsLifecycle.Endpoints, "Replace both WCS XY endpoints of one straight wall. Openings follow at their original stations.", new()
+        {
+            ["start"] = Pair(), ["end"] = Pair()
+        });
+        var opening = Build(SpdsLifecycle.CreateOpening, "Cut a native door, passage or window into a straight wall. start_station is the lower jamb station from the wall start. Windows require sill_height.", new()
+        {
+            ["opening_kind"] = new JsonObject { ["enum"] = new JsonArray("door", "passage", "window") },
+            ["start_station"] = Size(0), ["width"] = Size(), ["height"] = Size()
+        });
+        opening["properties"]!["sill_height"] = Size(0);
+        opening["allOf"] = new JsonArray(new JsonObject
+        {
+            ["if"] = new JsonObject { ["properties"] = new JsonObject { ["opening_kind"] = new JsonObject { ["const"] = "window" } } },
+            ["then"] = new JsonObject { ["required"] = new JsonArray("sill_height") },
+            ["else"] = new JsonObject { ["not"] = new JsonObject { ["required"] = new JsonArray("sill_height") } }
+        });
+        yield return opening;
+        yield return Build(SpdsLifecycle.Erase, "Erase one supported SPDS object. No cascade. Remove attached openings separately before their wall.", new());
+    }
+
     internal static JsonObject OpeningCopyOperation()
     {
         var handles = Array(new JsonObject { ["type"] = "string", ["pattern"] = "^[0-9A-Fa-f]{1,16}$" });

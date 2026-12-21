@@ -30,7 +30,7 @@ internal static partial class CadSpdsDimensions
         WallPropertyPreparation? WallProperty = null, CatalogPreparation? Catalog = null, WallLayerOpenings? LayerOpenings = null);
 
     internal static bool Handles(ModifyArguments args) =>
-        args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit or SpdsOpeningCopyEdit];
+        args.Operations is [SpdsDimensionEdit or SpdsOpeningPropertyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit or SpdsOpeningCopyEdit or SpdsNativeEdit];
 
     private static double[] Coordinates(Point point) => [point.X, point.Y, point.Z];
 
@@ -370,7 +370,8 @@ internal static partial class CadSpdsDimensions
     internal static void Preflight(ModifyArguments args, DocumentState state, Db.Transaction tr, Action cancel)
     {
         CadSpdsNative.RequireRuntime();
-        if (args.Operations is [SpdsOpeningCopyEdit copy]) PrepareCopy(args, copy, state, tr, cancel);
+        if (args.Operations is [SpdsNativeEdit native]) PrepareNative(args, native, state, tr, cancel);
+        else if (args.Operations is [SpdsOpeningCopyEdit copy]) PrepareCopy(args, copy, state, tr, cancel);
         else Prepare(args, state, tr, cancel);
     }
 
@@ -564,6 +565,7 @@ internal static partial class CadSpdsDimensions
     {
         bool started = false;
         var operation = args.Operations[0];
+        if (operation is SpdsNativeEdit lifecycle) return ExecuteNative(args, lifecycle, state, job, context);
         if (operation is SpdsOpeningCopyEdit copy) return ExecuteCopy(args, copy, state, job, context);
         var dimension = operation as SpdsDimensionEdit;
         var openingProperty = operation as SpdsOpeningPropertyEdit;

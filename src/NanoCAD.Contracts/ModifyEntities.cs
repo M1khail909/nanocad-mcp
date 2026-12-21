@@ -170,7 +170,7 @@ public static partial class ModifyValidation
             // budget already bounds their storage. Published names can grow.
             string kind = Text(item, "operation", path);
             var targets = Required(item, "handles", path);
-            if (targets.ValueKind != JsonValueKind.Array || targets.GetArrayLength() < 1) throw Invalid(path + ".handles", "Expected a nonempty handle list.");
+            if (targets.ValueKind != JsonValueKind.Array || targets.GetArrayLength() < 1 && kind != SpdsLifecycle.CreateWall) throw Invalid(path + ".handles", "Expected a nonempty handle list.");
             var handles = new List<string>(); var unique = new HashSet<string>(StringComparer.Ordinal);
             foreach (var target in targets.EnumerateArray())
             {
@@ -202,6 +202,8 @@ public static partial class ModifyValidation
                 case SpdsAxisProperties.Operation: edits.Add(SpdsAxisProperties.Parse(item, path, ids)); break;
                 case SpdsDimensions.WallOperation or SpdsDimensions.StairOperation or SpdsDimensions.OpeningOperation:
                     edits.Add(SpdsDimensions.Parse(item, path, ids, kind)); break;
+                case SpdsLifecycle.CreateWall or SpdsLifecycle.Endpoints or SpdsLifecycle.CreateOpening or SpdsLifecycle.Erase:
+                    edits.Add(SpdsLifecycle.Parse(item, path, ids, kind)); break;
                 case SpdsOpeningCopy.Operation: edits.Add(SpdsOpeningCopy.Parse(item, path, ids)); break;
                 case SpdsOpeningProperties.Operation:
                     edits.Add(SpdsOpeningProperties.Parse(item, path, ids)); break;
@@ -471,7 +473,7 @@ public static partial class ModifyValidation
         if (edits.Any(edit => edit is ModelUserVariableEdit) && edits.Count != 1) throw Invalid("$.operations", "Creating a document variable must be the only operation.");
         if (edits.Any(edit => edit is ModelParameterNameEdit) && edits.Count != 1) throw Invalid("$.operations", "Parameter naming must be the only operation in the request.");
         if (edits.Any(edit => edit is SpdsAxisLabelEdit or SpdsAxisPropertyEdit or SpdsDimensionEdit or SpdsOpeningPropertyEdit or
-            SpdsOpeningCopyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit or SpdsFormatEdit)
+            SpdsNativeEdit or SpdsOpeningCopyEdit or SpdsOpeningCatalogEdit or SpdsWallPropertyEdit or SpdsFormatEdit)
             && edits.Count != 1)
             throw Invalid("$.operations", "Edit one native SPDS value per request and inspect the next token after commit.", "INVALID_OPERATION_ORDER");
         if (edits.Any(e => e is SolidFaceEditSpec) && edits.Count != 1) throw Invalid("$.operations", "Face edits require a fresh topology snapshot between operations.");
