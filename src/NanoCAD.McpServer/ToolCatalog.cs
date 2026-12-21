@@ -198,6 +198,12 @@ public static class ToolCatalog
         JsonObject Uuid(string description) { var value = String(36, description); value["format"] = "uuid"; return value; }
         JsonObject ArraySchema(int max, JsonObject items) => new() { ["type"] = "array", ["minItems"] = 1, ["items"] = items };
         properties["bridge_instance_id"] = Uuid("From get_status. Required with multiple bridges.");
+        if (operation is "inspect_objects" or "query_objects")
+            properties["refresh_if_stale"] = new JsonObject
+            {
+                ["type"] = "boolean", ["default"] = false,
+                ["description"] = "Permit one fresh read of the same drawing on STALE_DOCUMENT even with expected_revision. Initial request only, no cursor or erase assessment. Reconcile earlier observations with the returned revision."
+            };
         if (operation == "get_document") properties["include_view"] = new JsonObject { ["type"] = "boolean", ["default"] = false, ["description"] = "Read camera metadata and a context-scoped camera_token for an orthographic, unclipped Model tab or Paper sheet (CVPORT1). A model camera entered through a Paper viewport uses its viewport adapter. Target/direction are WCS; center is in view coordinates; twist is radians. Unsupported projection/layout returns view=null with a reason. No camera change." };
         if (operation is "get_selection" or "query_objects" or "inspect_objects")
         {

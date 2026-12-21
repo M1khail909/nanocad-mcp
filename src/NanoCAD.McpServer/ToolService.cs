@@ -18,6 +18,11 @@ public sealed class ToolService
     private readonly BridgeClient _client = new();
     private readonly JsonLog _log = new("server");
 
+    internal static bool CanRefresh(string operation, JsonElement input, bool optIn) =>
+        operation is "get_document" or "inspect_objects" or "query_objects" &&
+        !input.TryGetProperty("cursor", out _) && !input.TryGetProperty("erase_assessment", out _) &&
+        (!input.TryGetProperty("expected_revision", out _) || optIn && operation != "get_document");
+
     public async Task<CallToolResult> CallAsync(string operation, IDictionary<string, JsonElement>? arguments, CancellationToken cancellationToken)
     {
         if (operation == "get_guidance") return GuidanceCatalog.Read(arguments);
@@ -32,6 +37,17 @@ public sealed class ToolService
         {
             var input = Wire.Element(arguments ?? new Dictionary<string, JsonElement>());
             (input, preparationSelection) = ReadPreparation433.Extract(operation, input);
+            bool refresh = false;
+            if (operation is "inspect_objects" or "query_objects" && input.TryGetProperty("refresh_if_stale", out var option))
+            {
+                if (option.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                    option.GetBoolean() && (input.TryGetProperty("cursor", out _) || input.TryGetProperty("erase_assessment", out _)))
+                    throw new DomainException("INVALID_ARGUMENT", "Use refresh_if_stale only for an initial read without erase assessment.");
+                refresh = option.GetBoolean();
+                var fields = JsonNode.Parse(input.GetRawText())!.AsObject();
+                fields.Remove("refresh_if_stale");
+                input = Wire.Element(fields);
+            }
             if (operation == "capture_view")
             {
                 (result, image) = await VisualCaptureService.CaptureAsync(_client, id, input, cancellationToken);
@@ -58,6 +74,20 @@ public sealed class ToolService
                     if (options?.ValidateOnly == true)
                         request = request with { operation = WritePreviewRequest.Route, arguments = Wire.Element(new WritePreviewRequest(operation, input)) };
                     result = await _client.CallAsync(descriptor, request, cancellationToken);
+                    if (result.error is { code: "STALE_DOCUMENT", retryable: true } && result.context is { } original &&
+                        original.bridge_instance_id == selectedBridge && watch.ElapsedMilliseconds < RequestTimeoutMilliseconds / 2 &&
+                        CanRefresh(operation, input, refresh))
+                    {
+                        var fields = JsonNode.Parse(input.GetRawText())!.AsObject();
+                        fields.Remove("expected_revision");
+                        var retry = request with { requestId = Guid.NewGuid().ToString("D"), arguments = Wire.Element(fields),
+                            timeoutMs = RequestTimeoutMilliseconds - (int)watch.ElapsedMilliseconds };
+                        var current = await _client.CallAsync(descriptor, retry, cancellationToken);
+                        if (current.success && current.context is { } observed && observed.document_id == original.document_id &&
+                            observed.bridge_instance_id == original.bridge_instance_id)
+                            result = current with { request_id = id, warnings = [.. current.warnings,
+                                "STALE_DOCUMENT_REFRESHED: returned a fresh read of the same drawing. Recheck earlier references against this revision."] };
+                    }
                     if (options?.ReturnState == true && result.success)
                     {
                         try
