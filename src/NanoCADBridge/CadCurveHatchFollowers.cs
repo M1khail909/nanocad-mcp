@@ -44,7 +44,8 @@ internal sealed class CadCurveHatchFollowers
     internal bool Collect(Entity source, EditSpec[] operations, Transaction tr, Action cancel)
     {
         var type = source.GetType();
-        if ((type != typeof(Line) && type != typeof(Arc) && type != typeof(Circle)) ||
+        if ((type != typeof(Line) && type != typeof(Arc) && type != typeof(Circle) &&
+            type != typeof(Ellipse) && type != typeof(Spline)) ||
             !operations.Any(op => op is CurveGeometrySpec { Workplane: null })) return false;
 
         using var reactors = source.GetPersistentReactorIds();
@@ -63,6 +64,8 @@ internal sealed class CadCurveHatchFollowers
             }
         }
         if (followers.Count == 0 && !dimensionedArc) return false;
+        if (source is Ellipse or Spline && (!((Curve)source).Closed || operations.Any(op => op is not CurveGeometrySpec)))
+            throw new DomainException("UNSUPPORTED_HATCH_BOUNDARY", "Edit a full ellipse or closed spline boundary with geometry operations only.");
         if (!operations.All(op => op is CurveGeometrySpec { Workplane: null } || LeavesGeometry(op)))
             throw new DomainException("INVALID_OPERATION_ORDER", "Edit the associated contour with its final WCS curve definitions in one request. Apply other changes separately.");
         if (source.HasFields || source.Annotative == AnnotativeStates.True)

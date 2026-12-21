@@ -48,7 +48,8 @@ internal static class CadHatchAssociationTopology362
         if (originals == null || !originals.TryGetValue(observation, out var source)) return observation;
         var kind = observation.GetType();
         bool legacy = kind == typeof(Polyline) && source.GetType() == typeof(Polyline2d);
-        bool primitive = kind == source.GetType() && (kind == typeof(Line) || kind == typeof(Arc) || kind == typeof(Circle));
+        bool primitive = kind == source.GetType() && (kind == typeof(Line) || kind == typeof(Arc) || kind == typeof(Circle) ||
+            kind == typeof(Ellipse) || kind == typeof(Spline));
         var database = hatch.Database?.UnmanagedObject ?? IntPtr.Zero;
         var liveId = source.ObjectId;
         bool local = database != IntPtr.Zero && source.Database?.UnmanagedObject == database &&

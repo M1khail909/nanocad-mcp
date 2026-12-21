@@ -191,7 +191,7 @@ internal static class CadModifier
                         op.Handles.Contains(handle) && op.ExpectedGeometry != op.Geometry));
             if (args.Operations.Any(op => op is CurveGeometrySpec && op.Handles.Contains(handle)) && entity.GetType() != typeof(Line) && entity.GetType() != typeof(Circle) && entity.GetType() != typeof(Arc) && entity.GetType() != typeof(Ellipse) && entity.GetType() != typeof(Spline))
                 throw new DomainException("UNSUPPORTED_ENTITY_TYPE", "Geometry replacement requires an exact native Line, Circle, Arc, Ellipse or Spline.");
-            if (args.Operations.Any(op => op.Handles.Contains(handle) && (CadPolylineTopologyEditor.Handles(op) || op is CurveGeometrySpec && (entity.GetType() == typeof(Arc) && !hatchBoundaryEdit || entity.GetType() == typeof(Ellipse) || entity.GetType() == typeof(Spline)) || op is PolylineVerticesSpec p && PolylineEditFrames431.ChangesSegments(p))))
+            if (args.Operations.Any(op => op.Handles.Contains(handle) && (CadPolylineTopologyEditor.Handles(op) || op is CurveGeometrySpec && !hatchBoundaryEdit && (entity.GetType() == typeof(Arc) || entity.GetType() == typeof(Ellipse) || entity.GetType() == typeof(Spline)) || op is PolylineVerticesSpec p && PolylineEditFrames431.ChangesSegments(p))))
                 CadIndependentCurve.Require(entity, db, tr, cancel);
             if (args.Operations.Any(op => op is SetHatchPatternSpec && op.Handles.Contains(handle)) && !hatchOnly)
                 throw new DomainException("UNSUPPORTED_HATCH_CONTENT", "Pattern edits require only dedicated operations on an exact native Hatch.");
@@ -312,7 +312,7 @@ internal static class CadModifier
             else if (planeTransformFrame != null) CadPlaneCurveTransforms394.Check(entity, planeTransformFrame, cancel);
             else if (polylineFrame != null) CadPolylineWorkplane431.Check(entity, polylineFrame, cancel);
             else if (splinePlacement) NativeSplinePlacement407.CheckSource(entity, sourceOperations, db, tr, cancel);
-            else if (contourAssembly == null) CheckGeometry(entity, cancel, args.Operations.Where(op => op.Handles.Contains(handle)).All(op => op is Mirror2dSpec), curveFrame);
+            else if (contourAssembly == null) CheckGeometry(entity, cancel, args.Operations.Where(op => op.Handles.Contains(handle)).All(op => op is Mirror2dSpec), curveFrame, hatchBoundaryEdit);
             if (args.Operations.Any(op => op is ReplaceTextSpec && op.Handles.Contains(handle))) CheckTextSource(entity);
             if (args.Operations.Any(op => op is ReplaceMTextSpec && op.Handles.Contains(handle))) CadMTextEditor.CheckSource(entity);
             // Dedicated native routes have their own complete source ledgers.
@@ -534,6 +534,11 @@ internal static class CadModifier
                 else
                 {
                     var sourceEntity = (Entity)tr.GetObject(source.Value, OpenMode.ForRead);
+                    if (sourceEntity is Spline spline && resolved.CurveHatches.Contains(source.Value))
+                    {
+                        clones.Add(source.Key, CadHatchSpline443.Detached(spline, cancel));
+                        continue;
+                    }
                     clones.Add(source.Key, CadConstructionCurve443.Is(sourceEntity) ? CadConstructionCurve443.Detached(sourceEntity) : sourceEntity.GetType() == typeof(DBPoint) ? CadPointEditor408.Detached((DBPoint)sourceEntity) : sourceEntity is Dimension ? CadNativeDimensionBinding357.Clone(sourceEntity) : CadAnnotationMirrorEditor340.Supported(sourceEntity.GetType())
                         ? CadAnnotationMirrorEditor340.Detached(sourceEntity) : sourceEntity is Curve ? CadContourBudget344.Detached(sourceEntity) : (sourceEntity.GetType() == typeof(Wipeout) ? CadWipeout431.Detached((Wipeout)sourceEntity) : (Entity)sourceEntity.Clone()));
                 }
@@ -965,7 +970,7 @@ internal static class CadModifier
                     else if (operation is ReplaceMTextSpec mtext) CadMTextEditor.Apply(entity, mtext, job.CheckCancellation, notice => nativeFormatWarnings?.Add(notice));
                     else if (operation is PropertiesSpec properties) ApplyProperties(entity, properties, resolved.Properties[i]);
                     else Transform(entity, operation, tr, job.CheckCancellation, nativeFormatWarnings);
-                    if (operation is not ToleranceEdit356 and not SetMTextFormatSpec and not TableContentsEditing364 and not TableValueEditingSpec and not TableFormulaEditingSpec343 and not TableCellLayoutEdit340 and not TableGridLayoutEdit341 and not DimensionDisplayEdit341 and not DimensionDefinitionEdit341 and not RegionBooleanEditSpec and not PropertiesSpec and not DimensionFormatSpec and not TableEditingSpec and not ReplaceMLeaderTextSpec and not ReplaceTableTextSpec and not ResizeTableSpec and not ReplaceDimensionTextSpec and not SetDimensionLineSpec and not SetDimensionTextPositionSpec and not SetHatchPatternSpec and not SetHatchPropertiesSpec) CheckOperationGeometry(entity, operation, job.CheckCancellation);
+                    if (operation is not ToleranceEdit356 and not SetMTextFormatSpec and not TableContentsEditing364 and not TableValueEditingSpec and not TableFormulaEditingSpec343 and not TableCellLayoutEdit340 and not TableGridLayoutEdit341 and not DimensionDisplayEdit341 and not DimensionDefinitionEdit341 and not RegionBooleanEditSpec and not PropertiesSpec and not DimensionFormatSpec and not TableEditingSpec and not ReplaceMLeaderTextSpec and not ReplaceTableTextSpec and not ResizeTableSpec and not ReplaceDimensionTextSpec and not SetDimensionLineSpec and not SetDimensionTextPositionSpec and not SetHatchPatternSpec and not SetHatchPropertiesSpec) CheckOperationGeometry(entity, operation, job.CheckCancellation, resolved.CurveHatches.Contains(entity.ObjectId));
                     if (modifiedSet.Add(handle)) modified.Add(handle);
                 }
             }
@@ -984,7 +989,7 @@ internal static class CadModifier
                 .OrderBy(created => created.Index).Select(created => created.Reference).ToArray(), copies.ToArray(), "single_command", contourResults.Count == 0 ? null : contourResults.ToArray(), solid_slice_results: slices.Count == 0 ? null : slices.ToArray(), solid_separation_results: separations.Count == 0 ? null : separations.ToArray(), solid_boolean_results: booleanChanges.Count == 0 ? null : booleanChanges.ToArray(), region_boolean_changes: regionChanges.Count == 0 ? null : regionChanges.ToArray(), mtext_format_changes: mtextChanges.Count == 0 ? null : mtextChanges.ToArray(), solid_stock_changes: stockChanges.Count == 0 ? null : stockChanges.ToArray(), table_topology_changes: topologyChanges.Count == 0 ? null : topologyChanges.ToArray(), tolerance_changes: toleranceChanges.Count == 0 ? null : toleranceChanges.ToArray(), repetition_results: repetitions.Length == 0 ? null : repetitions)
         { table_cell_changes = cellChanges.Count == 0 ? null : cellChanges.ToArray() };
     }
-    private static void CheckOperationGeometry(Entity entity, EditSpec operation, Action cancel)
+    private static void CheckOperationGeometry(Entity entity, EditSpec operation, Action cancel, bool hatchBoundary = false)
     {
         if (entity.GetType() == typeof(Wipeout)) { _ = CadWipeout431.Geometry((Wipeout)entity, cancel); return; }
         if (CadConstructionCurve443.Is(entity)) CadConstructionCurve443.CheckGeometry(entity, cancel);
@@ -992,9 +997,9 @@ internal static class CadModifier
         else if (PolylineEditFrames431.Frame(operation) is { } polylineFrame) CadPolylineWorkplane431.Check(entity, polylineFrame, cancel);
         else if (CadPlaneCurveTransforms394.Frame(operation) is { } frame) CadPlaneCurveTransforms394.Check(entity, frame, cancel);
         else if (entity.GetType() == typeof(Spline) && NativeSplinePlacement407.Placement(operation)) NativeSplinePlacement407.CheckGeometry(entity, cancel);
-        else CheckGeometry(entity, cancel, operation is Mirror2dSpec, (operation as CurveGeometrySpec)?.Workplane);
+        else CheckGeometry(entity, cancel, operation is Mirror2dSpec, (operation as CurveGeometrySpec)?.Workplane, hatchBoundary);
     }
-    internal static void CheckGeometry(Entity entity, Action cancel, bool mirroredCurve = false, SketchPlaneSpec? workplane = null)
+    internal static void CheckGeometry(Entity entity, Action cancel, bool mirroredCurve = false, SketchPlaneSpec? workplane = null, bool hatchBoundary = false)
     {
         if (entity.GetType() == typeof(Wipeout)) { _ = CadWipeout431.Geometry((Wipeout)entity, cancel); return; }
         if (CadConstructionCurve443.Is(entity)) { CadConstructionCurve443.CheckGeometry(entity, cancel); return; }
@@ -1031,7 +1036,7 @@ internal static class CadModifier
             case Spline spline:
                 if (spline.Closed)
                 {
-                    if (spline.HasFields || CadDrawingGroups431.HasNonOrganizationalReactors(spline, cancel: cancel)) throw new DomainException("UNSUPPORTED_SPLINE", "Closed spline edits require no fields or geometric persistent dependencies; selection Groups are retained.");
+                    if (spline.HasFields || !hatchBoundary && CadDrawingGroups431.HasNonOrganizationalReactors(spline, cancel: cancel)) throw new DomainException("UNSUPPORTED_SPLINE", "Closed spline edits require no fields or geometric persistent dependencies; selection Groups are retained.");
                 }
                 CurvedEditScope.Require(CadSplineReader.Read(spline, cancel)); break;
             case Arc arc: Position(arc.Center); Position(arc.StartPoint); Position(arc.EndPoint); Number(arc.Radius, true); Normal(arc.Normal); Plane(arc.Thickness); break;
