@@ -112,7 +112,7 @@ function Run-Isolated([string]$Script,[string]$Arguments){
 $cli=Run-Isolated (Join-Path $package 'Setup.ps1') ('-Mode Install -NanoCadPath "'+$cad+'" -Clients ClaudeDesktop -NoElevation')
 [IO.File]::WriteAllText((Join-Path $evidence 'cli-install.json'),($cli|ConvertTo-Json -Depth 4))
 Check ($cli.exit_code -ne 0 -and ($cli.stdout+$cli.stderr) -match 'nanoCAD\s+compatibility\s+check\s+failed\.') 'CLI Install rejects before malformed client config is read'
-Check (!(Test-Path -LiteralPath (Join-Path $local 'Programs\NanoCADMCP')) -and [IO.File]::ReadAllText($claude) -ceq 'malformed-client-config-must-not-be-read') 'Rejected CLI creates no installed files and preserves client config'
+Check (!(Test-Path -LiteralPath (Join-Path $local 'Programs\NanoCADMCP-Fork')) -and [IO.File]::ReadAllText($claude) -ceq 'malformed-client-config-must-not-be-read') 'Rejected CLI creates no installed files and preserves client config'
 $helper=Run-Isolated (Join-Path $package 'Register-Bridge.ps1') ('-Mode Add -IniPath "'+$ini+'" -BridgePath "'+$bridge+'"')
 [IO.File]::WriteAllText((Join-Path $evidence 'registration-helper.json'),($helper|ConvertTo-Json -Depth 4))
 Check ($helper.exit_code -ne 0 -and ($helper.stdout+$helper.stderr) -match 'nanoCAD\s+compatibility\s+check\s+failed\.') 'Standalone/elevated Add helper shares the same rejection'

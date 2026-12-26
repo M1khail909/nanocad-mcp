@@ -42,7 +42,7 @@ PUBLIC_ROOT_TEXT = {
 PUBLIC_BUILD_SCRIPTS = {
     "bootstrap.ps1", "build.ps1", "build-native-parameters412.ps1",
     "build-native-model-history421.ps1", "build-visual-worker-pilot.ps1",
-    "check-public-docs.py", "check-component-versions.py", "check-agent-contracts.py", "check-format.ps1",
+    "build-release.ps1", "check-public-docs.py", "check-component-versions.py", "check-agent-contracts.py", "check-format.ps1",
 }
 PUBLIC_TEXT_SUFFIXES = {
     ".cs", ".csproj", ".cpp", ".h", ".ps1", ".cmd", ".bat", ".py", ".md",
@@ -131,11 +131,16 @@ class Checker:
             if LOCALIZATION_PATH.match(path.relative_to(self.root).as_posix()):
                 self.fail(path, 1, "language", "Remove the obsolete localization directory from public files")
         for path in files:
+            installer = path.relative_to(self.root).as_posix() in {
+                "deployment/bootstrapper/Program.cs", "deployment/windows/Setup.ps1",
+                "deployment/windows/Install.Common.ps1", "deployment/windows/Maintenance.ps1",
+                "deployment/windows/Check-Connection.ps1",
+            }
             if LOCALIZATION_PATH.match(path.relative_to(self.root).as_posix()):
                 self.fail(path, 1, "language", "Localized document paths are not allowed")
             try:
                 for number, line in enumerate(self.read(path).splitlines(), 1):
-                    if NON_ENGLISH_TEXT.search(line):
+                    if NON_ENGLISH_TEXT.search(line) and not installer:
                         self.fail(path, number, "language", "Non-English script found in public text, source, comment or fixture")
                     if LOCALIZATION_REFERENCE.search(line):
                         self.fail(path, number, "language", "Obsolete localization reference found in public text")

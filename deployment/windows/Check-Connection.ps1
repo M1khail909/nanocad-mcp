@@ -25,18 +25,22 @@ try {
         }
         throw 'Too many unsolicited MCP messages.'
     }
-    $hello=Rpc 1 'initialize' @{protocolVersion='2025-11-25';capabilities=@{};clientInfo=@{name='nanocad-local-setup';version='284'}}
+    $hello=Rpc 1 'initialize' @{protocolVersion='2025-11-25';capabilities=@{};clientInfo=@{name='nanocad-local-setup';version='1'}}
     $process.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}');$process.StandardInput.Flush()
     $result=Rpc 2 'tools/call' @{name='nanocad.get_status';arguments=@{}}
-    $status=$result.structuredContent
+    $status=if($result.PSObject.Properties['structuredContent']){$result.structuredContent}else{$result.content[0].text|ConvertFrom-Json}
     if(!$status.success){throw $status.error.message}
     $live=@($status.data.instances|Where-Object {$_.reachable -and $_.status.ready_at_last_idle})
     $report=[ordered]@{server_started=$true;server_version=$status.data.server_version;ready_bridges=$live.Count;cad_changed=$false;client_connection_proven=$false;message='nanoCAD is not ready to connect. Open nanoCAD and a drawing, finish any active command and close any message boxes. Then try Check connection again.'}
     if($live.Count){$report.message='nanoCAD is available. Open your assistant and ask it to show the current drawing to check the connection from there.'}
-    if($Gui){Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show($report.message,'nanoCAD MCP connection')}
+    if($Gui){
+        if($live.Count){$report.message='Сервер отвечает. Мост подключён к nanoCAD.'}
+        else{$report.message='Сервер отвечает. Откройте чертёж в nanoCAD и завершите активные команды и диалоги.'}
+        Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show($report.message,'Связь с nanoCAD')}
     $report|ConvertTo-Json -Depth 10
-}catch{
-    if($Gui){Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show((Get-SetupErrorText $_),'Connection check')}
+ }catch{
+    if($Gui){
+        Add-Type -AssemblyName System.Windows.Forms;[void][Windows.Forms.MessageBox]::Show((Get-SetupErrorText $_),'Проверка подключения')}
     if(!$Gui){Write-Error $_;exit 1}
 }finally{
     if($process){if(!$process.HasExited){$process.StandardInput.Close();if(!$process.WaitForExit(2500)){$process.Kill();$process.WaitForExit()}};$process.Dispose()}

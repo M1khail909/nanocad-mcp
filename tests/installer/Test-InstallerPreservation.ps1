@@ -91,7 +91,10 @@ $defs=$ast.FindAll({param($node) $node -is [Management.Automation.Language.Funct
 Check ($defs.Count -eq 2) 'Both setup actions found'
 foreach($def in $defs){. ([scriptblock]::Create($def.Extent.Text.Replace('$PSScriptRoot','$package')))}
 function Assert-NanoCadCompatibility([string]$Path){return $true}
-function Register-OwnedBridge([string]$Ini,[string]$Bridge,[bool]$Remove){
+function Assert-CadClosed {}
+function Get-RegisteredBridge {if($script:bound.Count){return @($script:bound.Keys)[0]}}
+function Register-OwnedBridge([string]$Ini,[string]$Bridge,[bool]$Remove,[string]$ReplacePath){
+    if($ReplacePath){$script:bound.Remove($ReplacePath)}
     if($Remove){$script:bound.Remove($Bridge)}else{$script:bound[$Bridge]=$true}
 }
 function Register-Uninstaller {$script:installedScript=Join-Path $maintenance 'Setup.ps1'}
@@ -131,7 +134,7 @@ try {
         $initial=[IO.File]::ReadAllText($pathA)
         $initialState=[IO.File]::ReadAllText($statePath)
         $prior=$initialState|ConvertFrom-Json
-        Check ($prior.owned_files.Count -eq 6 -and $bound.Count -eq 1) 'Only four scripts and two manifest files were installed'
+        Check ($prior.owned_files.Count -eq ($maintenanceNames.Count+2) -and $bound.Count -eq 1) 'Only maintenance scripts and two manifest files were installed'
         $notes=Join-Path $productRoot 'Maintenance\my-notes.txt'
         [IO.File]::WriteAllText($notes,'user data')
         $firstScript=$installedScript

@@ -4,13 +4,13 @@
     $command='"'+$powershell+'" -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$script+'" -Mode UninstallGui'
     New-Item -Path $RegistrationKey -Force|Out-Null
     foreach($pair in @{
-        DisplayName='nanoCAD MCP';DisplayVersion=[string]$version;InstallLocation=$productRoot;
+        DisplayName='nanoCAD MCP Fork';DisplayVersion=[string]$version;InstallLocation=$productRoot;
         UninstallString=$command;DisplayIcon=$server
     }.GetEnumerator()) {New-ItemProperty -LiteralPath $RegistrationKey -Name $pair.Key -Value $pair.Value -PropertyType String -Force|Out-Null}
     foreach($name in @('NoModify','NoRepair')){New-ItemProperty -LiteralPath $RegistrationKey -Name $name -Value 1 -PropertyType DWord -Force|Out-Null}
 }
 
-$maintenanceNames=@('Setup.ps1','Install.Common.ps1','Maintenance.ps1','Register-Bridge.ps1')
+$maintenanceNames=@('Setup.ps1','Install.Common.ps1','Maintenance.ps1','Register-Bridge.ps1','Check-Connection.ps1')
 
 function Assert-ProductPath([string]$File) {
     $root=[IO.Path]::GetFullPath($productRoot).TrimEnd('\')
@@ -108,8 +108,8 @@ function Remove-InstalledFiles($State) {
 
 function Show-Uninstaller {
     Add-Type -AssemblyName System.Windows.Forms
-    $answer=[Windows.Forms.MessageBox]::Show('Remove nanoCAD MCP? Save your drawings and close nanoCAD, Codex and Claude Desktop before continuing. Your drawings will be kept.','Uninstall nanoCAD MCP','OKCancel','Question')
+    $answer=[Windows.Forms.MessageBox]::Show('Удалить nanoCAD MCP Fork и восстановить прежние подключения? Сначала сохраните чертежи и закройте nanoCAD и приложения ИИ.','Uninstall nanoCAD MCP','OKCancel','Question')
     if($answer -ne 'OK'){return}
-    try {$message=Remove-LocalPackage;[void][Windows.Forms.MessageBox]::Show($message,'nanoCAD MCP')}
-    catch {[void][Windows.Forms.MessageBox]::Show((Get-SetupErrorText $_),'Uninstall could not finish')}
+    try {$message=Remove-LocalPackage;[void][Windows.Forms.MessageBox]::Show('Удаление завершено. Изменённые и сторонние файлы сохранены.','nanoCAD MCP')}
+    catch {[void][Windows.Forms.MessageBox]::Show((Get-SetupErrorText $_),'Ошибка удаления')}
 }

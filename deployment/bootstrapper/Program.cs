@@ -12,31 +12,30 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("nanoCAD MCP — Setup")]
-[assembly: AssemblyProduct("nanoCAD MCP")]
-[assembly: AssemblyVersion("0.470.0.0")]
-[assembly: AssemblyFileVersion("0.470.0.0")]
+[assembly: AssemblyProduct("nanoCAD MCP Fork")]
 
 internal static class Program
 {
     [STAThread]
     private static int Main(string[] args)
     {
+        bool install = args.Length == 1 && args[0] == "--install-codex";
         bool verify = args.Length == 2 && args[0] == "--verify";
         Form window = null;
         try
         {
-            if (args.Length != 0 && !verify) throw new ArgumentException("Unknown installer arguments.");
+            if (args.Length != 0 && !verify && !install) throw new ArgumentException("Unknown installer arguments.");
             if (!Environment.Is64BitOperatingSystem) throw new InvalidOperationException("Windows x64 is required.");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool cancelled = false;
             ProgressBar progress = null;
-            if (!verify)
+            if (!verify && !install)
             {
-                window = new Form { Text = "nanoCAD MCP Setup", ClientSize = new Size(470, 120),
+                window = new Form { Text = "nanoCAD MCP Fork · Установка", ClientSize = new Size(470, 120),
                     StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog,
                     MaximizeBox = false, MinimizeBox = false };
-                window.Controls.Add(new Label { Text = "Preparing local installation...", Left = 22, Top = 22, Width = 420, Height = 24 });
+                window.Controls.Add(new Label { Text = "Подготовка установщика…", Left = 22, Top = 22, Width = 420, Height = 24 });
                 progress = new ProgressBar { Left = 22, Top = 62, Width = 420, Height = 22 };
                 window.Controls.Add(progress);
                 window.FormClosing += delegate { cancelled = true; };
@@ -44,7 +43,7 @@ internal static class Program
             }
             string directory = verify ? Path.GetFullPath(args[1]) : Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "NanoCADMcp", "SetupCache", "470-" + Guid.NewGuid().ToString("N"));
+                "NanoCADMCP-Fork", "SetupCache", BuildInfo.Build + "-" + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(directory) || File.Exists(directory)) throw new IOException("The preparation folder already exists; its contents will not be changed.");
             Directory.CreateDirectory(directory);
             using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
@@ -84,7 +83,7 @@ internal static class Program
                 "WindowsPowerShell", "v1.0", "powershell.exe");
             var start = new ProcessStartInfo(powershell) { UseShellExecute = false, CreateNoWindow = true,
                 WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true,
-                Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(directory, "Setup.ps1") + "\" -Mode " + (verify ? "Plan" : "Gui") };
+                Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(directory, "Setup.ps1") + "\" -Mode " + (verify ? "Plan" : install ? "Install" : "Gui") };
             // Let Windows PowerShell rebuild its module paths instead of inheriting
             // an incompatible PowerShell 7 module environment from the launcher.
             Environment.SetEnvironmentVariable("PSModulePath", null, EnvironmentVariableTarget.Process);
@@ -105,18 +104,19 @@ internal static class Program
         catch (OperationCanceledException) { return 2; }
         catch (Exception error)
         {
-            if (verify) { try { File.WriteAllText(args[1] + ".error.txt", error.ToString(), Encoding.UTF8); } catch { } }
+            if (install) { Console.Error.WriteLine(error.Message); }
+            else if (verify) { try { File.WriteAllText(args[1] + ".error.txt", error.ToString(), Encoding.UTF8); } catch { } }
             else
             {
-                string message = "Setup could not start. Please try again. If the problem continues, obtain a fresh copy of the installer or contact support.";
-                if (!Environment.Is64BitOperatingSystem) message = "This installer requires 64-bit Windows.";
+                string message = "Не удалось запустить установщик. Проверьте целостность скачанного файла и повторите попытку.";
+                if (!Environment.Is64BitOperatingSystem) message = "Требуется 64-разрядная версия Windows.";
                 try
                 {
-                    string logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NanoCADMCP", "Logs");
+                    string logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NanoCADMCP-Fork", "Logs");
                     Directory.CreateDirectory(logs);
                     string log = Path.Combine(logs, "setup-" + Guid.NewGuid().ToString("N") + ".txt");
                     File.WriteAllText(log, error.ToString(), Encoding.UTF8);
-                    message += "\r\n\r\nDetails for support: " + log;
+                    message += "\r\n\r\nЖурнал: " + log;
                 }
                 catch { }
                 MessageBox.Show(message, "nanoCAD MCP", MessageBoxButtons.OK, MessageBoxIcon.Error);

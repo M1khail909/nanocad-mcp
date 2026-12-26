@@ -43,12 +43,18 @@ function Edit-NetModules([string]$Text,[string]$BridgePath,[bool]$Remove) {
     }
     return [string]::Join($newline,$lines)
 }
-function Set-BridgeRegistration([string]$IniPath,[string]$BridgePath,[bool]$Remove) {
+function Set-BridgeRegistration([string]$IniPath,[string]$BridgePath,[bool]$Remove,[string]$ReplacePath) {
     if(!(Test-Path -LiteralPath $IniPath -PathType Leaf) -or [IO.Path]::GetFileName($IniPath) -ine 'ncad.ini'){throw 'Existing nCad.ini required.'}
     if(!$Remove){[void](Assert-NanoCadCompatibility (Split-Path -Parent ([IO.Path]::GetFullPath($IniPath))))}
     if(!$Remove -and !(Test-Path -LiteralPath $BridgePath -PathType Leaf)){throw 'Bridge DLL missing.'}
     $current=Read-PreservedText $IniPath
-    $changed=Edit-NetModules $current.Text $BridgePath $Remove
+    $text=$current.Text
+    if($ReplacePath -and $ReplacePath -ine $BridgePath){
+        if($Remove -or [IO.Path]::GetFileName($ReplacePath) -ine 'NanoCADBridge.dll'){throw 'Invalid bridge replacement.'}
+        $text=Edit-NetModules $text $ReplacePath $true
+        if($text -ceq $current.Text){throw 'Bridge registration changed. Retry setup.'}
+    }
+    $changed=Edit-NetModules $text $BridgePath $Remove
     if($changed -ceq $current.Text){return}
     $backup=$IniPath+'.nanocad-mcp-'+[guid]::NewGuid().ToString('N')+'.bak'
     [IO.File]::Copy($IniPath,$backup,$false)
@@ -273,39 +279,137 @@ function Find-NanoCad {
         $root=Join-Path $env:ProgramFiles $vendor
         if(Test-Path -LiteralPath $root){Get-ChildItem -LiteralPath $root -Directory | Where-Object Name -Like '*26*' | ForEach-Object{[void]$paths.Add($_.FullName)}}
     }
-    return @($paths|ForEach-Object{[IO.Path]::GetFullPath($_).TrimEnd('\')}|Sort-Object -Unique|Where-Object{
+    $detected=@($paths|ForEach-Object{[IO.Path]::GetFullPath($_).TrimEnd('\')}|Sort-Object -Unique|Where-Object{
         $exe=Join-Path $_ 'nCad.exe';$ini=Join-Path $_ 'nCad.ini'
         (Test-Path -LiteralPath $exe -PathType Leaf) -and (Test-Path -LiteralPath $ini -PathType Leaf)
     })
+    if($detected.Count -gt 1){
+        $eligible=@($detected|Where-Object {(Get-NanoCadCompatibility $_).compatible})
+        if($eligible.Count){return $eligible}
+    }
+    return $detected
 }
 
 function Get-SetupErrorText($Failure) {
     # Keep diagnostic details available without exposing implementation errors in the UI.
     $raw=[string]$Failure.Exception.Message
     $message=switch -Regex ($raw) {
-        '^nanoCAD compatibility check failed' {$raw;break}
-        '^Close nanoCAD|^Run the latest installer' {$raw;break}
-        'Uninstall path validation' {'The installation location has changed. Contact support to remove it safely.';break}
-        'Choose.*nanoCAD|Select nanoCAD|Existing nCad.ini' {'Select the folder where nanoCAD 26 is installed, then try again.';break}
-        'Choose at least one client' {'Select Codex, Claude Desktop, or both before installing.';break}
-        'another nanoCAD exists' {'This connection uses another nanoCAD installation. Disconnect it before choosing a different installation.';break}
-        'include all previously connected' {'Select all the assistants you previously connected, then try again.';break}
-        'settings changed after installation|settings changed during' {$raw;break}
-        'Duplicate Codex|Invalid Codex|Invalid Claude|Multiple NetModules' {'Existing application settings need attention before setup can continue. Contact support for help.';break}
-        'Client profile changed' {$raw;break}
-        'Existing version differs' {'The installed files differ from this installer. Contact support before replacing them.';break}
-        'checksum|Staged installation|missing|damaged' {'Some required files are missing or damaged. Obtain a fresh copy of the installer and try again.';break}
-        'Windows x64|Unsupported package platform' {'This installer requires 64-bit Windows.';break}
-        'registration was not completed' {'Windows did not complete the installation. Try again and approve the Windows permission request, or ask your administrator for help.';break}
-        'timed out|stopped before replying|MCP error|unsolicited' {'The connection check could not finish. Try again. If the problem continues, contact support.';break}
-        default {'This action could not be completed. Try again. If the problem continues, contact support.'}
+        '^Close nanoCAD' {'Сохраните чертежи и закройте nanoCAD перед продолжением.';break}
+        'Choose at least one client' {'Выберите Codex или Claude Desktop.';break}
+        'registration|NetModules|bridge path' {'Проверьте регистрацию моста в nCad.ini и разрешение на изменение файла.';break}
+        'settings|Codex|Claude|Client profile' {'Проверьте настройки выбранного приложения и путь профиля. Установщик не заменяет конфликтующие записи.';break}
+        '^nanoCAD compatibility check failed' {"Проверьте версию nanoCAD. $raw";break}
+        default {'Не удалось завершить операцию. Подробности записаны в журнал.'}
     }
     try {
-        $logs=Join-Path $env:LOCALAPPDATA 'NanoCADMCP\Logs'
+        $logs=Join-Path $env:LOCALAPPDATA 'NanoCADMCP-Fork\Logs'
         [IO.Directory]::CreateDirectory($logs)|Out-Null
         $log=Join-Path $logs ('setup-'+[guid]::NewGuid().ToString('N')+'.txt')
         [IO.File]::WriteAllText($log,($Failure|Out-String),[Text.Encoding]::UTF8)
-        $message+="`r`n`r`nDetails for support: $log"
+        $message+="`r`n`r`nЖурнал: $log"
     } catch { }
     return $message
+}
+
+function Assert-CadClosed {
+    if(Get-Process -Name nCad,nCadS -ErrorAction SilentlyContinue){throw 'Close nanoCAD before changing the bridge.'}
+}
+function Get-RegisteredBridge([string]$Ini) {
+    $inside=$false
+    $paths=@(foreach($line in ((Read-PreservedText $Ini).Text -split '\r?\n')){
+        if($line -match '^\s*\[([^\]]+)\]\s*$'){$inside=$Matches[1] -ieq '\NetModules';continue}
+        if($inside -and $line.Trim() -match '^[^;#].*\\NanoCADBridge\.dll$'){$line.Trim()}
+    })
+    if($paths.Count -gt 1){throw 'Multiple NetModules bridge entries. Keep only the intended bridge before installing.'}
+    if($paths.Count){
+        if($paths[0] -notmatch '^[a-zA-Z]:\\' -or !(Test-Path -LiteralPath $paths[0] -PathType Leaf)){throw 'Invalid bridge path.'}
+        return $paths[0]
+    }
+}
+function Test-BridgePayload([string]$Path,$Manifest) {
+    $dir=Split-Path -Parent $Path
+    $files=@($Manifest.files|Where-Object path -like 'bridge/*')
+    if(!$files.Count){return $false}
+    foreach($file in $files){
+        $local=Join-Path $dir $file.path.Substring(7)
+        if(!(Test-Path -LiteralPath $local -PathType Leaf) -or (Get-FileHash -LiteralPath $local).Hash -ne $file.sha256){return $false}
+    }
+    return $true
+}
+function Restore-Bridge([string]$Ini,[string]$Active,[string]$Previous) {
+    if((Get-RegisteredBridge $Ini) -ine $Active){throw 'Bridge registration changed. Retry setup.'}
+    if($Previous -ieq $Active){return}
+    if($Previous){Register-OwnedBridge $Ini $Previous $false $Active}
+    else{Register-OwnedBridge $Ini $Active $true}
+}
+function Get-UpgradedCodexEntry([string]$Previous,[string]$Server) {
+    $entry=New-CodexEntry $Server
+    if(!$Previous){return $entry}
+    # Preserve flags, timeouts, comments and adjacent client settings.
+    $lines=[regex]::Matches($Previous,'(?m)^[ \t]*command[ \t]*=[ \t]*(?<value>''[^''\r\n]*''|"(?:[^"\\\r\n]|\\.)*")[ \t]*(?:#[^\r\n]*)?\r?$')
+    if($lines.Count -ne 1 -or $Previous.Contains('"""') -or $Previous.Contains("'''")){throw 'Invalid Codex command. Existing settings were preserved.'}
+    $v=$lines[0].Groups['value']
+    return $Previous.Remove($v.Index,$v.Length).Insert($v.Index,"'$Server'")
+}
+function Get-ForkRelease([int]$Current) {
+    $url='https://api.github.com/repos/M1khail909/nanocad-mcp/releases/latest'
+    $release=Invoke-RestMethod -Uri $url -TimeoutSec 20 -UserAgent 'nanoCAD-MCP-Fork'
+    if($release.tag_name -notmatch '^fork-([1-9][0-9]{0,8})$' -or $release.draft -or $release.prerelease){throw 'Unexpected release.'}
+    $number=[int]$Matches[1]
+    if($number -le $Current){return}
+    $name="NanoCAD-MCP-Setup-$number.exe"
+    $download="https://github.com/M1khail909/nanocad-mcp/releases/download/fork-$number/$name"
+    $assets=@($release.assets|Where-Object name -eq $name)
+    if($assets.Count -ne 1 -or $assets[0].browser_download_url -cne $download -or $assets[0].digest -notmatch '^sha256:[0-9a-f]{64}$'){
+        throw 'Missing verified installer.'
+    }
+    return [pscustomobject]@{Version=$number;Name=$name;Url=$download;Hash=$assets[0].digest.Substring(7)}
+}
+function Start-ForkUpdate($Release){
+    $folder=Join-Path $env:LOCALAPPDATA ('NanoCADMCP-Fork\Updates\'+[guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($folder)
+    $target=Join-Path $folder $Release.Name
+    Invoke-WebRequest -UseBasicParsing -Uri $Release.Url -OutFile $target -TimeoutSec 300
+    if((Get-FileHash -LiteralPath $target).Hash -ne $Release.Hash){throw 'Installer checksum mismatch.'}
+    Start-Process -FilePath $target
+}
+
+# Manual installations can have a fixed bridge path in a protected nCad.ini.
+# Only swap a dedicated folder in the current user's known local layout.
+function Test-ManualBridge([string]$Path) {
+    $base=Join-Path $env:LOCALAPPDATA 'Programs\NanoCADMCP-Local'
+    if(!$Path -or ![IO.Path]::GetFullPath($Path).StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase)){return $false}
+    if($Path.Substring($base.Length) -notmatch '^\\[a-zA-Z0-9._-]+\\bridge\\NanoCADBridge\.dll$'){return $false}
+    $cursor=Split-Path -Parent $Path
+    while($cursor.Length -ge $base.Length){
+        if((Get-Item -LiteralPath $cursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){return $false}
+        $cursor=Split-Path -Parent $cursor
+    }
+    return $true
+}
+function Get-BridgeInventory([string]$Directory) {
+    $result=@(Get-ChildItem -LiteralPath $Directory -Force | Sort-Object Name | ForEach-Object {
+        if($_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $_.Name -notmatch '^NanoCAD(Bridge|\.(Contracts|Ipc|NativeAccessibility|NativeModelHistory421|NativeParameters412))\.(dll|pdb|deps\.json|runtimeconfig\.json)$'){
+            throw 'Unexpected files in manual bridge folder. Existing files were preserved.'
+        }
+        $_.Name+'='+(Get-FileHash -LiteralPath $_.FullName).Hash
+    })
+    if(!$result.Count){throw 'Empty bridge folder.'}
+    return ($result -join ';')
+}
+function Switch-ManualBridge([string]$Bridge,[string]$Next,[string]$Expected) {
+    if(!(Test-ManualBridge $Bridge)){throw 'Invalid bridge path.'}
+    $active=Split-Path -Parent $Bridge
+    if([IO.Path]::GetDirectoryName($Next) -ine [IO.Path]::GetDirectoryName($active) -or
+       [IO.Path]::GetFileName($Next) -notmatch '^bridge\.fork-[a-f0-9]{32}$' -or
+       ((Get-Item -LiteralPath $Next -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       !(Test-Path -LiteralPath (Join-Path $Next 'NanoCADBridge.dll') -PathType Leaf)){throw 'Invalid bridge backup path.'}
+    Assert-CadClosed
+    if((Get-BridgeInventory $active) -cne $Expected){throw 'Manual bridge changed. Existing files were preserved.'}
+    $backup=$active+'.fork-'+[guid]::NewGuid().ToString('N')
+    [IO.Directory]::Move($active,$backup)
+    try{[IO.Directory]::Move($Next,$active)}
+    catch{[IO.Directory]::Move($backup,$active);throw}
+    return $backup
 }
