@@ -101,3 +101,15 @@ See [Contributing](contributing.md) for change proposals and [Privacy](privacy.m
 The startup test counts the UTF-8 bytes of the default `tools/list` reply. It warns at 230,400 bytes and fails above 256,000 bytes. This is a project regression check. It does not truncate responses or set the drawing size limit.
 
 By default, identical numeric limits on coordinate arrays in closed creation variants are shared via anchored `patternProperties`. Names, element types and array sizes remain visible. Set `NANOCAD_MCP_CATALOG_MODE=legacy` in the server environment and restart it to restore the previous inline coordinate bounds. The existing `NANOCAD_MCP_RESPONSE_MODE=structured` profile retains its full input and output contracts independently. Use `get_guidance` with `topic=schema` for the detailed contract of one variant.
+
+## Publish a fork release
+
+Use the same main commit on the CAD workstation and on GitHub. Start at fork build 1001 and increment the number for each release. Update the download links and release notes before packaging.
+
+1. Build the Release bridge with the licensed local nanoCAD 26 SDK and its three tested native helpers. Publish NanoCAD.McpServer for win-x64 with the self-contained runtime. Include NanoCAD.VisualWorker.exe. Disable debug symbols and map local source paths. Keep only distributable files in the server and bridge folders under artifacts/runtime.
+2. Run the managed suite, installer tests in both PowerShell versions, agent contracts and a connection check on the workstation. Review the files for private data and host SDK libraries.
+3. Run `./scripts/build-release.ps1 -Build 1001 -Runtime artifacts/runtime` in PowerShell **7** on Windows. The script creates an EXE, portable ZIP and checksums under artifacts/fork-1001. It extracts the EXE into a fresh folder, verifies every file and checks the installation plan without applying changes.
+4. To publish locally, attach those three files to a draft tagged `fork-1001` targeting the full main commit SHA. Verify the GitHub asset digests before publishing.
+5. For automated packaging instead, create the same draft with release notes and only `runtime.zip` containing the two tested folders at its root. Use `Compress-Archive -Path artifacts/runtime/server,artifacts/runtime/bridge -DestinationPath artifacts/runtime.zip` and `Get-FileHash artifacts/runtime.zip`. Run **Publish tested nanoCAD fork** on main with the build number and SHA-256. The workflow checks the draft, packages and tests the installer, verifies all uploads, removes the temporary runtime from the draft and publishes the release. A failed run leaves the draft for review. Hosted runners do not require a nanoCAD license.
+
+Download the published assets, verify their checksums and test the connection from a new client session.

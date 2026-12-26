@@ -2,7 +2,7 @@
 
 [Documentation](../../README.md#documentation)
 
-Use the [build 470 installer](https://github.com/NanocadMCP/nanocad-mcp/releases/download/470/NanoCAD-MCP-Setup-470.exe) or the [matching Windows ZIP](https://github.com/NanocadMCP/nanocad-mcp/releases/download/470/nanocad-mcp-local-470.zip). Keep the server and bridge from the same release.
+Use the [fork 1001 installer](https://github.com/M1khail909/nanocad-mcp/releases/download/fork-1001/NanoCAD-MCP-Setup-1001.exe) or the [matching Windows ZIP](https://github.com/M1khail909/nanocad-mcp/releases/download/fork-1001/NanoCAD-MCP-Portable-1001.zip). Keep the server and bridge from the same release.
 
 Choose **the Windows installer** for normal use. Choose **manual ZIP setup** if you want to control the file location and application settings yourself. Both connect the same local MCP server and nanoCAD bridge.
 
@@ -26,7 +26,7 @@ Download the installer or release ZIP from the [download section](../../README.m
 ## Install with the Windows installer
 
 1. Save **all** open drawings and close nanoCAD. Close the assistant you want to connect.
-2. Run `NanoCAD-MCP-Setup-470.exe` from the distribution.
+2. Run `NanoCAD-MCP-Setup-1001.exe` from the distribution.
 3. Check the nanoCAD 26 installation folder. It must contain `nCad.exe` and `nCad.ini`.
 4. Select **Codex**, **Claude Desktop**, or both, then click **Install**. For an update, select every assistant connected by the previous installation.
 5. Approve the Windows permission request if it appears.
@@ -34,11 +34,15 @@ Download the installer or release ZIP from the [download section](../../README.m
 7. Open nanoCAD, finish its startup dialogs and open a drawing. Start the selected assistant again.
 8. Complete [Verify the connection](#verify-the-connection).
 
-The installer places the program in `%LOCALAPPDATA%\Programs\NanoCADMCP`, registers the bridge for automatic loading and adds the `nanocad` MCP entry to the selected assistant's settings. It backs up changed settings and retains the previous `nanocad` entry for removal. Other MCP entries are preserved. No manual DLL loading is required after normal installation.
+The installer places the program in `%LOCALAPPDATA%\Programs\NanoCADMCP-Fork`, registers the bridge for automatic loading and adds the `nanocad` MCP entry to the selected assistant's settings. It backs up changed settings and retains the previous `nanocad` entry for removal. Other MCP entries are preserved. No manual DLL loading is required after normal installation.
 
 Use the same assistant profile when updating. If you set `CODEX_HOME`, keep it pointed at the original configuration folder. To switch profiles, disconnect the original installation first. The installer in this source tree stops before replacing settings when the target profile has changed or it cannot safely identify the nanoCAD table. Back up your configuration before resolving a conflict.
 
-For build 470, installed documentation starts at `%LOCALAPPDATA%\Programs\NanoCADMCP\versions\470\server\README.md`. Keep the accompanying `docs` and `licenses` folders so their links work offline.
+Open the README in the portable ZIP for offline documentation. Keep its docs and licenses folders together.
+
+If you already use an upstream installer, keep it installed while the fork is connected. Setup records the previous bridge registration. For a recognized manual bridge in the local NanoCADMCP-Local folder, it keeps the registered path and backs up the old folder before switching files. Unexpected files or multiple registrations stop migration. Select every assistant that uses this bridge.
+
+The installer checks GitHub only when you click the update button. After confirmation it downloads the newer EXE and verifies the SHA-256 digest published by GitHub. Review the installation options in the new window. To roll back, run an older fork installer and choose the rollback button. To return to the original connection, uninstall the fork.
 
 The connection reports server **0.302.0**, bridge **0.259.0** and protocol **0.155**. If you see `PROTOCOL_MISMATCH` after updating, save your work and fully exit nanoCAD and both connected assistants. Reopen them and check the versions again. An existing session may still be running the previous server.
 
@@ -170,7 +174,7 @@ Save all drawings and close nanoCAD and connected assistants first. Keep the ser
 ### Uninstall an installer-managed copy
 
 1. Save all drawings and close nanoCAD, Codex and Claude Desktop.
-2. Open **Windows Settings → Apps → Installed apps**, select **nanoCAD MCP**, then **Uninstall**.
+2. Open **Windows Settings → Apps → Installed apps**, select **nanoCAD MCP Fork**, then **Uninstall**.
 3. Follow the prompts. If connection settings were changed manually after installation, the uninstaller may preserve them and stop; see [troubleshooting](troubleshooting.md#uninstall-cannot-finish).
 
 The uninstaller restores the previous connection entries it recorded. The current source build verifies program files against the checksums recorded during installation before removing them. Edited files, user additions and files from older installations without a recorded checksum can remain on disk. Drawings and other applications are preserved.

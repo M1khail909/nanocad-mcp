@@ -2,6 +2,15 @@
 
 [Documentation](docs/en/index.md)
 
+## Fork 1001
+
+First independent Windows x64 release based on upstream build 470. Fork package numbers are independent of the server, bridge and protocol versions.
+
+- Install the bundled server and bridge for nanoCAD 26.0, Codex and Claude Desktop. Setup checks compatibility, backs up connection settings and can restore the previous bridge.
+- Check for updates on request, confirm downloads and verify SHA-256 before launching setup. The Windows executable is unsigned.
+- Use the compact catalog and SPDS wall endpoints, opening creation, eligible copy operations and dimension tools. Native support depends on the loaded module, object type and dependencies.
+- See [installation and recovery](docs/en/installation.md) for migration and rollback.
+
 ## Build 470
 
 - Add an editable uniform scale to a supported part. Choose a fixed point to keep a mounting datum in place. The automatic center can move when you change the factor.
