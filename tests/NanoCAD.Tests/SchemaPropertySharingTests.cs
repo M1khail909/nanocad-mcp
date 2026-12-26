@@ -100,6 +100,30 @@ internal static class SchemaPropertySharingTests
 
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
+        await test("coordinate limit sharing preserves dimensions and skips conflicting or open arrays", () =>
+        {
+            var method = typeof(ToolCatalog).Assembly.GetType("NanoCAD.McpServer.SchemaCompactor")!
+                .GetMethod("ShareCoordinateLimits", BindingFlags.Public | BindingFlags.Static)!;
+            foreach (string mode in new[] { "same", "different", "open", "prefix" })
+            {
+                var source = Input();
+                var branches = source["properties"]!["entities"]!["items"]!["oneOf"]!.AsArray();
+                var extra = branches[0]!.DeepClone();
+                extra["properties"]!["type"]!["const"] = "D";
+                branches.Add(extra);
+                var fields = branches[1]!["properties"]!;
+                if (mode == "open") branches[1]!["additionalProperties"] = true;
+                if (mode == "different") fields["center"]!["items"]!["maximum"] = 100;
+                if (mode == "prefix") fields["center"]!["prefixItems"] = new JsonArray(true);
+                var input = JsonSerializer.SerializeToElement(source);
+                var compact = (JsonElement)method.Invoke(null, [input])!;
+                Need((compact.GetRawText().Length < input.GetRawText().Length) == (mode == "same"),
+                    "Unexpected sharing for " + mode);
+                var restored = AuditServerContractSupport.RestoreCreationKindAlternatives(input, compact);
+                Need(JsonNode.DeepEquals(source, JsonNode.Parse(restored.GetRawText())), "Coordinate schema changed.");
+            }
+            return Task.CompletedTask;
+        });
         await test("schema property sharing retains exact branch validation and discoverable snap inputs", () =>
         {
             var source = Input(); var output = Publish(source);

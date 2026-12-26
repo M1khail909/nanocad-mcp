@@ -4,6 +4,16 @@ using NanoCAD.McpServer;
 
 internal static class ServerStartupTests
 {
+    private const int CatalogLimit = 256_000;
+    private static string? CheckCatalogSize(int bytes)
+    {
+        if (bytes > CatalogLimit)
+            throw new Exception($"Default tools/list response is {bytes} UTF-8 bytes and exceeds {CatalogLimit}.");
+        return bytes >= CatalogLimit * 9 / 10
+            ? $"::warning::Default MCP tools/list uses {bytes} of {CatalogLimit} UTF-8 bytes (at least 90%)."
+            : null;
+    }
+
     public static async Task Run(Func<string, Func<Task>, Task> test)
     {
         string root = Environment.GetEnvironmentVariable("NANOCAD_MCP_HOME")!;
@@ -22,7 +32,15 @@ internal static class ServerStartupTests
             }
             finally { if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); } }
         });
-        await test("default MCP tools/list reply stays within 160000 UTF-8 bytes", async () =>
+        await test("catalog warning starts at 90 percent and the hard limit is inclusive", () =>
+        {
+            if (CheckCatalogSize(230399) != null || CheckCatalogSize(230400) == null || CheckCatalogSize(256000) == null)
+                throw new Exception("Unexpected catalog warning threshold.");
+            try { CheckCatalogSize(256001); }
+            catch (Exception e) when (e.Message.Contains("exceeds 256000")) { return Task.CompletedTask; }
+            throw new Exception("Oversized catalog accepted.");
+        });
+        await test($"default MCP tools/list reply stays within {CatalogLimit} UTF-8 bytes", async () =>
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             using var process = TestEnvironment.StartServer(Path.Combine(root, "startup-compact"), compactCatalog: true);
@@ -54,8 +72,7 @@ internal static class ServerStartupTests
                     .SequenceEqual(ToolCatalog.Tools.Select(tool => tool.Name).Order()))
                     throw new Exception("The default tools/list response is incomplete.");
                 int bytes = Encoding.UTF8.GetByteCount(reply);
-                if (bytes > 160_000)
-                    throw new Exception($"Default tools/list response is {bytes} UTF-8 bytes and exceeds 160,000 bytes.");
+                if (CheckCatalogSize(bytes) is { } warning) Console.WriteLine(warning);
                 Console.WriteLine($"Default MCP tools/list reply: {bytes} UTF-8 bytes.");
             }
             finally

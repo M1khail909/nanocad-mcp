@@ -95,3 +95,9 @@ The project's original code and documentation use the [MIT License](../../LICENS
 A source build can differ from the distributed binaries because of dependency resolution and toolchain versions. Do not claim byte-for-byte reproduction unless you have verified it. A release should contain a complete matching server/bridge/helper set, required runtime files, current guidance, this documentation and license notices. Verify its manifest and packaged MCP publication independently of the source build.
 
 See [Contributing](contributing.md) for change proposals and [Privacy](privacy.md) before sharing diagnostic data.
+
+## MCP catalog budget
+
+The startup test counts the UTF-8 bytes of the default `tools/list` reply. It warns at 230,400 bytes and fails above 256,000 bytes. This is a project regression check. It does not truncate responses or set the drawing size limit.
+
+By default, identical numeric limits on coordinate arrays in closed creation variants are shared via anchored `patternProperties`. Names, element types and array sizes remain visible. Set `NANOCAD_MCP_CATALOG_MODE=legacy` in the server environment and restart it to restore the previous inline coordinate bounds. The existing `NANOCAD_MCP_RESPONSE_MODE=structured` profile retains its full input and output contracts independently. Use `get_guidance` with `topic=schema` for the detailed contract of one variant.

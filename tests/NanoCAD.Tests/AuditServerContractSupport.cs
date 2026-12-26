@@ -28,6 +28,29 @@ internal static class AuditServerContractSupport
         var restored = JsonNode.Parse(published.GetRawText())!.AsObject();
         var originalBranches = source["properties"]!["entities"]!["items"]!["oneOf"]!.AsArray();
         var publishedBranches = restored["properties"]!["entities"]!["items"]!["oneOf"]!.AsArray();
+        // Reverse the published coordinate sharing independently, then compare every
+        // restored alternative (including required fields and numeric bounds).
+        var items = restored["properties"]!["entities"]!["items"]!.AsObject();
+        if (items["patternProperties"] is JsonObject patterns)
+        {
+            foreach (var pattern in patterns.ToArray())
+            {
+                if (pattern.Value?["items"] is not JsonObject limits) continue;
+                if (pattern.Value.AsObject().Count != 1 || limits.Count != 2 || limits["minimum"] == null || limits["maximum"] == null)
+                    throw new Exception("Unexpected shared coordinate constraint.");
+                var matches = 0;
+                foreach (var value in publishedBranches)
+                    foreach (var field in value!["properties"]!.AsObject().Where(p => Regex.IsMatch(p.Key, pattern.Key)))
+                    {
+                        var rules = field.Value!["items"]!.AsObject();
+                        foreach (var limit in limits) rules.Add(limit.Key, limit.Value!.DeepClone());
+                        matches++;
+                    }
+                if (matches < 2) throw new Exception("Coordinate rule is not shared.");
+                patterns.Remove(pattern.Key);
+            }
+            if (patterns.Count == 0) items.Remove("patternProperties");
+        }
         var expanded = new List<JsonObject>();
         foreach (var value in publishedBranches)
         {

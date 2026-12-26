@@ -262,6 +262,53 @@ internal static class SchemaCompactor
         return JsonSerializer.SerializeToElement(root);
     }
 
+    // Factor only identical numeric item bounds. Keep array arity and element types
+    // visible at each call site. Closed alternatives reject any undeclared name.
+    public static JsonElement ShareCoordinateLimits(JsonElement input)
+    {
+        var root = JsonNode.Parse(input.GetRawText())!.AsObject();
+        if (root["properties"]?["entities"]?["items"] is not JsonObject items ||
+            items["oneOf"] is not JsonArray branches ||
+            branches.Any(b => b is not JsonObject obj || !HasClosedProperties(obj) || obj["properties"] is not JsonObject))
+            return input;
+
+        var fields = branches.SelectMany(b => b!["properties"]!.AsObject())
+            .GroupBy(p => p.Key, StringComparer.Ordinal);
+        var groups = new Dictionary<string, List<(string Name, JsonObject[] Rules)>>();
+        foreach (var field in fields)
+        {
+            if (!Regex.IsMatch(field.Key, @"^[a-z][a-z0-9_]*\z") || items["properties"]?[field.Key] != null ||
+                field.Any(p => p.Value is not JsonObject a || a.ContainsKey("prefixItems") ||
+                    a["items"] is not JsonObject r || r.Count != 3 || r["type"]?.ToString() != "number" ||
+                    r["minimum"] == null || r["maximum"] == null)) continue;
+            var rules = field.Select(p => p.Value!["items"]!.AsObject()).ToArray();
+            if (rules.Any(r => !JsonNode.DeepEquals(r, rules[0]))) continue;
+            var key = rules[0].ToJsonString();
+            if (!groups.TryGetValue(key, out var group)) groups[key] = group = [];
+            group.Add((field.Key, rules));
+        }
+        foreach (var group in groups.Values)
+        {
+            var key = "^(?:" + string.Join("|", group.Select(g => g.Name)) + ")$";
+            var patterns = items["patternProperties"] as JsonObject ?? new JsonObject();
+            if (patterns.ContainsKey(key)) continue;
+            var rules = group.SelectMany(g => g.Rules).ToArray();
+            var bounds = rules[0].DeepClone().AsObject();
+            bounds.Remove("type");
+            int size = bounds.ToJsonString().Length;
+            // Include the property name and the wrappers for patternProperties and items.
+            if (rules.Length * (size - 1) <= key.Length + size + 40) continue;
+            items["patternProperties"] ??= patterns;
+            patterns[key] = new JsonObject { ["items"] = bounds };
+            foreach (var rule in rules)
+            {
+                rule.Remove("minimum");
+                rule.Remove("maximum");
+            }
+        }
+        return JsonSerializer.SerializeToElement(root);
+    }
+
     // The default catalog indexes edit operations. Focused help keeps the
     // complete branches, and request validation still uses the typed contracts.
     public static JsonElement PublishOperationIndex(JsonElement input)

@@ -34,7 +34,12 @@ internal static class McpPresentation
         var input = SchemaCompactor.PublishFlatInput(tool.InputSchema);
         if (!structured && tool.Name is "nanocad.get_document" or "nanocad.get_model_variables" or "nanocad.inspect_model_history" or "nanocad.inspect_solid_topology" or "nanocad.set_model_parameter" or "nanocad.analyze_point_cloud" or "nanocad.get_drawing_views" or "nanocad.inspect_sketch_constraints" or "nanocad.inspect_constraints" or "nanocad.query_objects" or "nanocad.inspect_block" or "nanocad.inspect_point_cloud" or "nanocad.inspect_objects" or "nanocad.get_operation_result" or "nanocad.capture_view")
             input = SchemaCompactor.PublishSelectionHelp(tool.Name["nanocad.".Length..], input);
-        if (!structured && tool.Name == "nanocad.create_entities") input = SchemaCompactor.ShareCreationKindAlternatives(input);
+        if (!structured && tool.Name == "nanocad.create_entities")
+        {
+            input = SchemaCompactor.ShareCreationKindAlternatives(input);
+            if (!string.Equals(Environment.GetEnvironmentVariable("NANOCAD_MCP_CATALOG_MODE"), "legacy", StringComparison.OrdinalIgnoreCase))
+                input = SchemaCompactor.ShareCoordinateLimits(input);
+        }
         if (!structured && tool.Name is "nanocad.modify_entities" or "nanocad.modify_structure") input = SchemaCompactor.PublishOperationIndex(input);
         return new Tool
         {
