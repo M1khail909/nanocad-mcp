@@ -79,9 +79,15 @@ internal static partial class CadSpdsDimensions
         }
         else
         {
-            (start, end) = StationExtent(bounds, destination.baseline, axis);
-            start += Dot(shift, axis);
-            end += Dot(shift, axis);
+            if (NativeInterval(source, original, opening.width) != null)
+                (start, end) = SpdsOpeningCopy.JambInterval(Dot(delta, axis), axis.X, axis.Y, angle, opening.width) ??
+                    throw new DomainException("SPDS_COPY_ALIGNMENT", "The opening must follow the destination wall.");
+            else
+            {
+                (start, end) = StationExtent(bounds, destination.baseline, axis);
+                start += Dot(shift, axis);
+                end += Dot(shift, axis);
+            }
             bounds = bounds with
             {
                 MinX = bounds.MinX + shift.X,
@@ -98,12 +104,11 @@ internal static partial class CadSpdsDimensions
             cancel();
             var id = CadStructureWriter.Find(target.Database, other.handle);
             var neighbor = (Db.Entity)tr.GetObject(id, Db.OpenMode.ForRead);
-            var (low, high) = StationExtent(OpeningBounds(neighbor, cancel), destination.baseline, axis);
-            if (start < high - 1e-8 && end > low + 1e-8)
-                throw new DomainException("SPDS_OPENING_STATION_OVERLAP", "The copy would overlap an opening on the destination wall.",
-                    false, new { neighboring_handle = other.handle });
+            using var adjacent = CadSpdsNative.Bind(neighbor, model, state, related => CadSpdsNative.Opening(related) ?? related.GetObjectOfType<McPTWallObjectBase>());
+            var (low, high) = OccupiedInterval(adjacent, destination, OpeningBounds(neighbor, cancel));
+            SpdsOpeningCopy.CheckOverlap(start, end, low, high, other.handle);
         }
-        double[] cuts = [start + opening.width / 4, start + opening.width / 2, start + opening.width * 3 / 4];
+        var cuts = Samples(start, opening.width);
         CheckWallContours(target, destination.baseline, cuts, cancel, expectCut: false);
         return new(entity.ObjectId, target.ObjectId, model, opening, destination, shift, angle, bounds, cuts);
     }

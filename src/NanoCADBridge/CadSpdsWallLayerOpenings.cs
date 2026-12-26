@@ -40,7 +40,6 @@ internal static partial class CadSpdsDimensions
         var target = wall with { thickness = newThickness };
         var axis = AxisVector(wall.baseline).GetNormal();
         var normal = new Vector(-axis.Y, axis.X, 0);
-        double axisAngle = Math.Atan2(axis.Y, axis.X);
         double offset = AxisReferenceOffset(target);
         var openings = new List<RetainedWallOpening>();
         var stations = new List<double>();
@@ -54,13 +53,12 @@ internal static partial class CadSpdsDimensions
                 throw OpeningLayerScope(observed.handle);
             using var native = CadSpdsNative.Bind(openingEntity, entity.OwnerId, state, CadSpdsNative.Opening);
             var opening = ObserveOpeningState(openingEntity, native, state, tr, wall.@ref.bridge_instance_id, cancel, includeWall: false);
-            if (opening.wall_handle != wall.@ref.handle || opening.width <= 0 || opening.height <= 0 || opening.length <= 0 ||
-                !Near(Math.IEEERemainder(opening.angle - axisAngle, 2 * Math.PI), 0))
+            if (opening.wall_handle != wall.@ref.handle || opening.width <= 0 || opening.height <= 0 || opening.length <= 0)
                 throw OpeningLayerScope(observed.handle);
             var delta = new Vector(opening.insertion[0] - wall.baseline[0], opening.insertion[1] - wall.baseline[1],
                 opening.insertion[2] - wall.baseline[2]);
-            double station = Dot(delta, axis);
-            if (station < 0 || station + opening.width > wall.length)
+            var interval = SpdsOpeningCopy.JambInterval(Dot(delta, axis), axis.X, axis.Y, opening.angle, opening.width);
+            if (interval is not { } cut || cut.Start < -1e-8 || cut.End > wall.length + 1e-8)
                 throw OpeningLayerScope(observed.handle);
 
             if (newThickness > wall.thickness)
@@ -76,7 +74,7 @@ internal static partial class CadSpdsDimensions
             var snapshot = new RetainedWallOpening(id, observed.handle, SpdsAxisLabels.Token(opening), OpeningBounds(openingEntity, cancel));
             budget.Add(snapshot.Handle);
             openings.Add(snapshot);
-            stations.AddRange(new[] { station + opening.width / 4, station + opening.width / 2, station + opening.width * 3 / 4 });
+            stations.AddRange(Samples(cut.Start, opening.width));
         }
         stations.Sort();
         var proof = new WallLayerOpenings(wall.baseline, ExpectedWallFootprint(target, bounds), openings.ToArray(), stations.ToArray());

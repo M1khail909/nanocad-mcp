@@ -136,6 +136,23 @@ internal static class SpdsDimensionTests
             return Task.CompletedTask;
         });
 
+        await test("SPDS jambs use degrees and retain a real 100 mm diagonal gap while rejecting overlap", () =>
+        {
+            double u = Math.Sqrt(0.5);
+            var first = SpdsOpeningCopy.JambInterval(1400, u, u, 45, 1120);
+            var second = SpdsOpeningCopy.JambInterval(3740, u, u, 225, 1120);
+            if (first != (1400d, 2520d) || second != (2620d, 3740d) ||
+                SpdsOpeningCopy.JambInterval(1500, 0, 1, 270, 1900) != (-400d, 1500d) ||
+                SpdsOpeningCopy.JambInterval(1500, 0, 1, Math.PI / 2, 900) != null ||
+                SpdsOpeningCopy.JambInterval(0, 1, 0, double.NaN, 900) != null)
+                throw new Exception("Incorrect opening angle or insertion direction.");
+            SpdsOpeningCopy.CheckOverlap(1400, 2520, 2620, 3740, "A");
+            SpdsOpeningCopy.CheckOverlap(1400, 2620, 2620, 3740, "A");
+            try { SpdsOpeningCopy.CheckOverlap(1400, 2621, 2620, 3740, "A"); }
+            catch (DomainException error) when (error.Error.code == "SPDS_OPENING_STATION_OVERLAP") { return Task.CompletedTask; }
+            throw new Exception("A real 1 mm overlap was accepted.");
+        });
+
         await test("SPDS window copy keeps the jamb interval distinct from the rotated WCS envelope", () =>
         {
             double u = Math.Sqrt(0.5);

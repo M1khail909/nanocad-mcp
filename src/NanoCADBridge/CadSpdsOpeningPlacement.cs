@@ -8,7 +8,7 @@ namespace NanoCADBridge;
 
 internal static partial class CadSpdsDimensions
 {
-    private sealed record NeighborOpening(string Handle, QueryEnvelope Bounds, double Height, double Sill, double Width);
+    private sealed record NeighborOpening(string Handle, QueryEnvelope Bounds, double Height, double Sill, double Width, double Start, double End);
     private sealed record OpeningStationObservation(QueryEnvelope Bounds, NeighborOpening[] Neighbors, Vector Shift, double Station);
 
     private static double Dot(Vector a, Vector b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
@@ -41,8 +41,23 @@ internal static partial class CadSpdsDimensions
         return (station - half, station + half);
     }
 
+    private static (double Start, double End)? NativeInterval(McPTWallObjectBase native, WallState wall, double width)
+    {
+        if (native is not (McPTWindow or McPTDoor) || !StraightRun(wall.baseline, wall.length) ||
+            !Near(AxisVector(wall.baseline).Z, 0) || !Near(native.ScaleX, 1) || !Near(native.ScaleY, 1)) return null;
+        var axis = AxisVector(wall.baseline).GetNormal();
+        var p = native.InsertPoint;
+        double station = (p.X - wall.baseline[0]) * axis.X + (p.Y - wall.baseline[1]) * axis.Y;
+        var center = OnCenter(wall, station);
+        if (!Near(p.X, center.X) || !Near(p.Y, center.Y) || !Near(p.Z, center.Z)) return null;
+        return SpdsOpeningCopy.JambInterval(station, axis.X, axis.Y, native.Angle, width);
+    }
+
+    private static (double Start, double End) OccupiedInterval(McPTWallObjectBase native, WallState wall, QueryEnvelope bounds) =>
+        NativeInterval(native, wall, native.Width) ?? StationExtent(bounds, wall.baseline, AxisVector(wall.baseline).GetNormal());
+
     private static NeighborOpening[] OpeningNeighbors(Db.Transaction tr, Db.ObjectId model, Db.Entity selected,
-        McPTWallObjectBase native, Action cancel)
+        McPTWallObjectBase native, WallState wall, Action cancel)
     {
         var budget = new ModelInventoryBudget(cancel);
         var neighbors = new List<NeighborOpening>();
@@ -58,7 +73,9 @@ internal static partial class CadSpdsDimensions
             if (neighbor.ID != id || id.IdHostTopDoc != native.ID.IdHostTopDoc)
                 throw new DomainException("SPDS_OPENING_NEIGHBOR_UNVERIFIED", "A related opening has no verified native identity.");
             var entity = (Db.Entity)tr.GetObject(candidate, Db.OpenMode.ForRead);
-            var snapshot = new NeighborOpening(entity.Handle.ToString(), OpeningBounds(entity, cancel), neighbor.Height, neighbor.Bottom, neighbor.Width);
+            var bounds = OpeningBounds(entity, cancel);
+            var (start, end) = OccupiedInterval(neighbor, wall, bounds);
+            var snapshot = new NeighborOpening(entity.Handle.ToString(), bounds, neighbor.Height, neighbor.Bottom, neighbor.Width, start, end);
             budget.Add(snapshot);
             neighbors.Add(snapshot);
         }
@@ -72,18 +89,14 @@ internal static partial class CadSpdsDimensions
         double travel = target - OpeningStation(opening)!.Value;
         var direction = AxisVector(wall.baseline).GetNormal();
         var bounds = OpeningBounds(entity, cancel);
-        var neighbors = OpeningNeighbors(tr, model, entity, native, cancel);
-        var (start, end) = StationExtent(bounds, wall.baseline, direction);
+        var neighbors = OpeningNeighbors(tr, model, entity, native, wall, cancel);
+        var (start, end) = OccupiedInterval(native, wall, bounds);
         if (travel != 0 && (start + travel < -1e-8 || end + travel > wall.length + 1e-8))
             throw new DomainException("SPDS_OPENING_STATION_RANGE", "The proposed opening footprint would extend beyond the observed wall.",
                 false, new { wall_length = wall.length, minimum_station = target - travel - start, maximum_station = target - travel + wall.length - end });
-        foreach (var neighbor in neighbors)
-        {
-            var (neighborStart, neighborEnd) = StationExtent(neighbor.Bounds, wall.baseline, direction);
-            if (travel != 0 && start + travel < neighborEnd - 1e-8 && end + travel > neighborStart + 1e-8)
-                throw new DomainException("SPDS_OPENING_STATION_OVERLAP", "The proposed opening footprint overlaps a verified opening on the same wall.",
-                    false, new { neighboring_handle = neighbor.Handle });
-        }
+        if (travel != 0)
+            foreach (var neighbor in neighbors)
+                SpdsOpeningCopy.CheckOverlap(start + travel, end + travel, neighbor.Start, neighbor.End, neighbor.Handle);
         return new(bounds, neighbors, direction * travel, target);
     }
 
@@ -96,7 +109,7 @@ internal static partial class CadSpdsDimensions
         if (OpeningStation(after) is not double observed || !Near(observed, before.Station) ||
             !Near(current.MinX, b.MinX + shift.X) || !Near(current.MinY, b.MinY + shift.Y) || !Near(current.MinZ, b.MinZ + shift.Z) ||
             !Near(current.MaxX, b.MaxX + shift.X) || !Near(current.MaxY, b.MaxY + shift.Y) || !Near(current.MaxZ, b.MaxZ + shift.Z) ||
-            !OpeningNeighbors(tr, model, entity, native, cancel).SequenceEqual(before.Neighbors))
+            !OpeningNeighbors(tr, model, entity, native, after.wall!, cancel).SequenceEqual(before.Neighbors))
             throw new DomainException("SPDS_OPENING_STATION_READBACK_MISMATCH",
                 "The moved native opening footprint, wall position or neighboring opening could not be verified.", false,
                 new { expected_station = before.Station, actual_station = OpeningStation(after), before_bounds = b, after_bounds = current });

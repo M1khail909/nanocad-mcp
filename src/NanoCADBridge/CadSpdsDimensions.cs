@@ -420,7 +420,20 @@ internal static partial class CadSpdsDimensions
         if (before is WallState wallWithOpenings && edit.Parameter == "height" && edit.Value < MinimumHeight(wallWithOpenings))
             throw new DomainException("SPDS_WALL_OPENING_CLEARANCE", "Requested height would clip an opening in this wall.",
                 false, new { minimum_height = MinimumHeight(wallWithOpenings) });
-        if (before is OpeningState selected) RequireClearance(selected, edit);
+        if (before is OpeningState selected)
+        {
+            RequireClearance(selected, edit);
+            if (edit.Parameter == "width" && edit.Value > selected.width && selected.wall is { } host)
+            {
+                var opening = (McPTWallObjectBase)native;
+                var (start, end) = NativeInterval(opening, host, edit.Value) ??
+                    throw new DomainException("SPDS_OPENING_SCOPE", "Cannot verify the proposed jambs on the host wall.");
+                if (start < -1e-8 || end > host.length + 1e-8)
+                    throw new DomainException("SPDS_OPENING_STATION_RANGE", "The wider opening would extend beyond the wall.");
+                foreach (var neighbor in OpeningNeighbors(tr, model, entity, opening, host, cancel))
+                    SpdsOpeningCopy.CheckOverlap(start, end, neighbor.Start, neighbor.End, neighbor.Handle);
+            }
+        }
         if (before is WallState linearWall && edit.Parameter == "length" && edit.Value != edit.ExpectedValue)
             RequireIsolatedWall(tr, model, (McPTWall)native, linearWall, edit.Value, cancel);
         WallLayerOpenings? layerOpenings = null;

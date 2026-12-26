@@ -120,16 +120,16 @@ internal static partial class CadSpdsDimensions
             var p = item.insertion;
             double station = (p[0] - wall.baseline[0]) * axis.X + (p[1] - wall.baseline[1]) * axis.Y;
             var center = OnCenter(wall, station);
-            double direction = Near(Math.IEEERemainder(item.angle - Heading(wall, 1), 360), 0) ? 1 : -1;
-            double start = direction > 0 ? station : station - item.width;
+            var (start, end) = SpdsOpeningCopy.JambInterval(station, axis.X, axis.Y, item.angle, item.width) ??
+                throw new DomainException("SPDS_OPENING_SCOPE", "The opening does not follow the host wall.");
+            double direction = start == station ? 1 : -1;
             RequireNative(item.wall_handle == wall.@ref.handle && Near(p[0], center.X) && Near(p[1], center.Y) &&
                 Near(p[2], center.Z) && Near(Math.IEEERemainder(item.angle - Heading(wall, direction), 360), 0) &&
-                item.width > 0 && start >= -1e-8 && start + item.width <= proposed.length + 1e-8 &&
+                start >= -1e-8 && end <= proposed.length + 1e-8 &&
                 (edit is not SpdsEndpoints || item.reactors.Length == 0 && item.children.Length == 0),
                 "Cannot preserve an opening, its dependencies or its jamb stations.", "SPDS_OPENING_SCOPE");
             if (edit is SpdsNewOpening add)
-                RequireNative(add.Start >= start + item.width - 1e-8 || add.Start + add.Width <= start + 1e-8,
-                    "The opening overlaps another cut.", "SPDS_OPENING_STATION_OVERLAP");
+                SpdsOpeningCopy.CheckOverlap(add.Start, add.Start + add.Width, start, end, row.handle);
             jambs.Add(new(item, station, direction, start));
         }
         if (edit is SpdsNewOpening insert)
