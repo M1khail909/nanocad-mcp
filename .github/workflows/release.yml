@@ -1,0 +1,81 @@
+name: Publish tested nanoCAD fork
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Numeric fork build from the draft
+        required: true
+        type: string
+      runtime_sha256:
+        description: SHA-256 of the tested runtime.zip from the CAD workstation
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency: fork-release
+jobs:
+  publish:
+    if: github.repository == 'M1khail909/nanocad-mcp' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      BUILD_NUMBER: ${{ inputs.build }}
+      RUNTIME_HASH: ${{ inputs.runtime_sha256 }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned draft payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          if($env:BUILD_NUMBER -notmatch '^[1-9]\d{3,4}$' -or $env:RUNTIME_HASH -notmatch '^[a-f0-9]{64}$'){throw 'Invalid inputs'}
+          $repo="repos/$env:GITHUB_REPOSITORY"
+          $releases=gh api "$repo/releases?per_page=100" | ConvertFrom-Json
+          $drafts=@($releases |
+            Where-Object { $_.draft -and $_.tag_name -ceq "fork-$env:BUILD_NUMBER" -and $_.target_commitish -eq $env:GITHUB_SHA })
+          if($drafts.Count -ne 1){throw 'Expected one draft pinned to this main commit'}
+          $draft=$drafts[0]
+          if(!$draft.body -or $draft.assets.Count -ne 1 -or $draft.assets[0].name -cne 'runtime.zip'){throw 'Check draft notes and runtime'}
+          $asset=$draft.assets[0]
+          if($asset.digest -ne "sha256:$env:RUNTIME_HASH"){throw 'Draft checksum mismatch'}
+          "DRAFT=$($draft.id)" >> $env:GITHUB_ENV
+          "STAGED=$($asset.id)" >> $env:GITHUB_ENV
+          gh api "$repo/releases/assets/$($asset.id)" -H 'Accept: application/octet-stream' > runtime.zip
+          if($LASTEXITCODE -or (Get-FileHash runtime.zip).Hash -ne $env:RUNTIME_HASH){throw 'Download failed'}
+          Expand-Archive runtime.zip -DestinationPath artifacts/runtime
+      - name: Test installation and recovery in Windows PowerShell
+        shell: powershell
+        run: |
+          ./tests/installer/Test-InstallerPreservation.ps1
+          ./tests/installer/Test-NanoCadCompatibility.ps1
+          ./tests/installer/Test-ForkMigration.ps1
+      - name: Build and verify Windows downloads
+        shell: pwsh
+        run: |
+          ./tests/installer/Test-ForkMigration.ps1
+          ./scripts/build-release.ps1 -Build $env:BUILD_NUMBER -Runtime artifacts/runtime
+      - name: Upload, compare GitHub digests and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $uri="https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases"
+          $headers=@{Authorization="Bearer $env:GH_TOKEN"}
+          $draft=Invoke-RestMethod "$uri/$env:DRAFT" -Headers $headers
+          if(!$draft.draft -or $draft.target_commitish -ne $env:GITHUB_SHA -or $draft.tag_name -cne "fork-$env:BUILD_NUMBER" -or
+             $draft.assets.Count -ne 1 -or $draft.assets[0].id -ne $env:STAGED){throw 'Draft changed'}
+          $files=@(Get-ChildItem "artifacts/fork-$env:BUILD_NUMBER" -File)
+          if($files.Count -ne 3){throw 'Unexpected file count'}
+          foreach($file in $files){
+            $url="https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$env:DRAFT/assets?name=$($file.Name)"
+            $asset=Invoke-RestMethod $url -Headers $headers -Method Post -ContentType application/octet-stream -InFile $file.FullName
+            if($asset.digest -ne "sha256:$((Get-FileHash $file.FullName).Hash)"){throw 'Upload mismatch'}
+          }
+          Invoke-RestMethod "$uri/assets/$env:STAGED" -Method Delete -Headers $headers
+          $check=Invoke-RestMethod "$uri/$env:DRAFT" -Headers $headers
+          if(!$check.draft -or $check.assets.Count -ne 3 -or $check.target_commitish -ne $env:GITHUB_SHA -or
+             $check.tag_name -cne "fork-$env:BUILD_NUMBER" -or (Compare-Object $files.Name $check.assets.name)){throw 'Invalid release'}
+          $result=Invoke-RestMethod "$uri/$env:DRAFT" -Method Patch -Headers $headers -ContentType application/json -Body '{"draft":false,"prerelease":false,"make_latest":"true"}'
+          $result.html_url

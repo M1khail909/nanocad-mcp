@@ -26,10 +26,14 @@ jobs:
         run: python scripts/check-component-versions.py
       - name: Check installer compatibility guard in Windows PowerShell
         shell: powershell
-        run: ./tests/installer/Test-NanoCadCompatibility.ps1
+        run: |
+          ./tests/installer/Test-NanoCadCompatibility.ps1
+          ./tests/installer/Test-ForkMigration.ps1
       - name: Check installer compatibility guard in PowerShell 7
         shell: pwsh
-        run: ./tests/installer/Test-NanoCadCompatibility.ps1
+        run: |
+          ./tests/installer/Test-NanoCadCompatibility.ps1
+          ./tests/installer/Test-ForkMigration.ps1
       - name: Restore managed dependency graph
         run: dotnet restore tests/NanoCAD.Tests/NanoCAD.Tests.csproj
       - name: Build contracts, IPC, server and managed tests
